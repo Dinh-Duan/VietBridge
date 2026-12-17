@@ -1,89 +1,44 @@
-# VietBridge Export — Nền tảng TMĐT Xuất khẩu Vi mô Xuyên biên giới (MERN Stack)
+# VietBridge Export
 
-Đồ án môn **Thương mại điện tử (`ECOM430984`)** — Xây dựng bằng **MERN thuần JavaScript (`MongoDB + Express.js + React Vite + Node.js`) + Tailwind CSS + Apache ECharts + Socket.IO**.
+VietBridge Export là đồ án môn **Thương mại điện tử (ECOM430984)** về xuất khẩu vi mô xuyên biên giới. Website kết nối các xưởng và làng nghề Việt Nam với khách quốc tế mua lẻ hoặc đặt lô nhỏ.
 
-## Tính năng cốt lõi đã cài đặt thực tế
+## Tính năng
 
-### 1. Website & 5 Nhóm Dịch vụ TMĐT Tích hợp
-- **Cửa hàng VI/EN và 11 đồng tiền:** Tìm kiếm, lọc theo danh mục, sắp xếp sản phẩm, chỉnh giỏ tại `/vi/cart` hoặc `/en/cart` rồi xem báo giá theo nơi nhận ở bước thanh toán. Tỷ giá động qua `open.er-api.com` có cache và tỷ giá dự phòng.
-- **Động cơ Ước tính Thuế & Phí vận chuyển quốc tế (`Landed Cost Engine`):**
-  - Tính trọng lượng quy đổi chuẩn hàng không IATA: `max(actualWeight, L × W × H / 5000)` theo nấc 0.5kg.
-  - 4 hãng vận chuyển quốc tế (`DHL Express`, `FedEx Priority`, `UPS Expedited`, `VNPost EMS`) cho **12 quốc gia** (`US, GB, DE, FR, JP, AU, CA, SG, KR, NL, CH, AE`).
-  - Tự động áp biểu thuế nhập khẩu theo **HS Code + ngưỡng miễn thuế De Minimis + VAT/GST** và Incoterms (`DDP` / `DAP`).
-- **Thanh toán điện tử Sandbox & Bảo mật toàn vẹn:**
-  - Thẻ quốc tế Sandbox (ký & xác thực **HMAC-SHA256**) + **VietQR động thật (NAPAS)** tự đổi ra VND.
-  - Cửa hàng hiển thị thanh toán mô phỏng. Backend tính lại chi phí đơn hàng và ghi nhận lỗi toàn vẹn thanh toán vào Security Monitor.
-- **Sinh Bộ Chứng từ Hải quan PDF (Commercial Invoice & Packing List) có Chữ ký số:**
-  - Tự động sinh file **PDF 2 trang** kèm **Chữ ký số RSA-2048 (`RSA-SHA256`)**, **QR Code xác thực**, và **Barcode Code128**.
-  - Cổng xác thực công khai `/verify/:docNumber` (hỗ trợ kiểm thử giả mạo dữ liệu để chứng minh RSA phát hiện thay đổi).
-- **Bản đồ & Dịch vụ Thông minh / Thời gian thực:**
-  - Bản đồ lộ trình bay xuất khẩu (`HCMC Export Hub → Hải quan nước đến`), **Smart Shipping Weight Optimizer** gợi ý sản phẩm nhẹ tận dụng phần dư nấc 0.5kg cước ship miễn phí, và **Socket.IO Real-time** cập nhật Dashboard tức thì.
+- **Cửa hàng VI/EN** có tìm kiếm, lọc danh mục, giỏ hàng, giá theo số lượng và hiển thị giá bằng nhiều đồng tiền.
+- **Thanh toán mô phỏng** có báo giá theo nước nhận, hãng vận chuyển, điều kiện DDP/DAP và mã ưu đãi.
+- **Theo dõi đơn xuất khẩu** từ đóng gói đến giao hàng. Người mua có thể tải Commercial Invoice và Packing List dạng PDF, rồi xác minh chữ ký qua QR.
+- **Tiếp thị và phân tích** gồm chiến dịch UTM, SEO quốc tế, lập lịch email theo múi giờ và dashboard về doanh thu, bỏ giỏ và vận chuyển.
 
-### 2. Tiếp thị số & International SEO
-- **International SEO (`hreflang`, OG tags, Schema JSON-LD):** Express Dynamic SEO HTML Injector cho URL `/en/...` & `/vi/...`, `/robots.txt`, `/sitemap.xml` động kèm `xhtml:link`.
-- **Chiến dịch UTM quốc tế, Voucher theo thị trường & Email Marketing theo múi giờ khách hàng (Timezone-aware):** Tự tính giờ vàng gửi email (`09:30` giờ bản địa tại New York/Berlin/Tokyo/Sydney...) quy đổi sang UTC kèm xem trước HTML.
-- **First-party Event Tracking:** Ghi nhận thực tế vào collection `event_logs`.
+## Các khu vực sử dụng
 
-### 3. Dashboard BI Tương tác (Apache ECharts) & Giám sát An toàn Vận hành
-- **World Choropleth Geo-Map** (click quốc gia để **Cross-filter** toàn bộ Dashboard), **Shipping Impact vs Cart Abandonment by Country**, **Customs Clearance & Transit Time**, **6-Month Revenue Trend**, **UTM Attribution & Timezone Email Lift**, **Drill-down Orders Drawer**, và **Security & Fraud Monitor (Audit Logs)**.
+| Khu vực | Đường dẫn | Chức năng |
+| --- | --- | --- |
+| Khách mua | `/vi`, `/en` | Xem sản phẩm, tạo tài khoản, mua hàng và theo dõi đơn cá nhân |
+| Seller | `/seller/login` | Quản lý sản phẩm, tồn kho và đơn hàng của xưởng |
+| Ops | `/operator/login` | Xử lý đơn xuất khẩu, cập nhật vận chuyển, thông quan và xác minh chứng từ |
+| Admin | `/admin/login` | Xem dashboard, quản lý tiếp thị, cấu hình và phân quyền |
 
----
+## Chạy trên máy local
 
-## Cấu trúc thư mục
+Cần có Node.js, npm và MongoDB. Từ thư mục gốc, cài thư viện bằng `npm run install:all`. Tạo `backend/.env` từ [file cấu hình mẫu](backend/.env.example) rồi kiểm tra `MONGODB_URI`. Backend tự nạp dữ liệu minh họa khi cơ sở dữ liệu chưa có sản phẩm.
 
-```text
-vietbridge-export/
-├── frontend/                        React, Vite, Tailwind
-│   └── src/
-│       ├── features/
-│       │   ├── storefront/         Cửa hàng, giỏ hàng và đơn của khách
-│       │   ├── auth/               Đăng nhập, phiên và kiểm tra vai trò
-│       │   ├── admin/              Dashboard, tiếp thị và cấu hình
-│       │   ├── seller/             Sản phẩm, tồn kho và đơn của xưởng
-│       │   ├── ops/                Đơn xuất khẩu và thông quan
-│       │   └── documents/          Xác minh chứng từ
-│       ├── layouts/                Khung giao diện nội bộ
-│       └── App.jsx                 Tuyến trang của ứng dụng
-├── backend/                         Node.js, Express, MongoDB
-│   ├── .env.example                Mẫu cấu hình
-│   └── src/
-│       ├── config/                 Kết nối CSDL, khóa và đường dẫn bản build
-│       ├── middleware/             Xác thực JWT, phân quyền và bảo vệ request
-│       ├── routes/                 Các nhóm API và SEO
-│       ├── services/               Nghiệp vụ chi phí, tỷ giá, chứng từ và email
-│       ├── models/                 Schema Mongoose
-│       └── seed/                   Dữ liệu demo
-├── docs/                            Tài liệu đồ án
-└── scripts/                         Kiểm tra luồng tích hợp
-```
-
-## Hướng dẫn chạy dự án
-
-Chạy các lệnh từ thư mục gốc. Nếu mới tải mã nguồn, cài thư viện bằng `npm run install:all` và dùng `backend/.env.example` để tạo `backend/.env`.
-
-### 1. Chạy chế độ Development (API + React Vite)
 ```bash
 npm run dev
 ```
-- Chạy riêng frontend bằng `npm run dev:frontend` hoặc backend bằng `npm run dev:backend`.
-- **Frontend Storefront:** http://localhost:5173
-- **Backend API & SEO Server:** http://localhost:5000
-- **MongoDB:** Tự kết nối `mongodb://127.0.0.1:27017/vietbridge_export` (có thể đổi sang MongoDB Atlas trong `backend/.env`) và tự động seed dữ liệu 6 tháng (64 sản phẩm, 8 xưởng xuất khẩu, 450+ đơn hàng, 3.600+ event logs) ngay lần chạy đầu!
 
-### 2. Chạy chế độ Production (để kiểm tra `Ctrl + U` Dynamic `hreflang` SEO & Lighthouse)
-```bash
-npm run build
-npm start
-```
-Express phục vụ bản build từ `frontend/dist/`. Mở http://localhost:5000/en hoặc http://localhost:5000/vi rồi bấm `Ctrl + U` để xem `hreflang`, Open Graph và JSON-LD trong HTML.
+- Cửa hàng chạy tại [localhost:5173/vi](http://localhost:5173/vi).
+- API chạy tại [localhost:5000/api/health](http://localhost:5000/api/health).
+- Có thể chạy riêng từng phần bằng `npm run dev:frontend` và `npm run dev:backend`.
 
-### 3. Cổng đăng nhập và tài khoản demo
+Để chạy bản build qua Express, dùng `npm run build` rồi `npm start`. Cửa hàng sẽ có tại [localhost:5000/vi](http://localhost:5000/vi).
 
-| Vai trò | Email | Mật khẩu | Cổng đăng nhập và chức năng |
-| :--- | :--- | :--- | :--- |
-| **Admin** | `admin@vietbridge.vn` | `Admin@123` | `/admin/login` · BI, email marketing, cấu hình thị trường và tài khoản |
-| **Ops** | `operator@vietbridge.vn` | `Operator@123` | `/operator/login` · đơn xuất khẩu, hàng thông quan và xác minh chứng từ |
-| **Seller** | `seller@vietbridge.vn` | `Seller@123` | `/seller/login` · tổng quan, sản phẩm/tồn kho và đơn của xưởng |
-| **Khách mua** | `buyer@vietbridge.com` | `Buyer@123` | `/vi/auth` hoặc `/en/auth` · mua hàng và xem đơn của mình |
+## Cấu trúc mã nguồn
 
-Mỗi cổng đăng nhập gửi đến `POST /api/auth/login/:portal` với `portal` là `customer`, `admin`, `seller` hoặc `operator`. Backend xác minh mật khẩu và vai trò trước khi cấp JWT qua cookie HttpOnly. Một trình duyệt dùng một phiên, hãy đăng xuất khi chuyển vai trò. Đăng ký công khai tạo tài khoản khách mua. Admin có thể gán vai trò trong Cấu hình hệ thống. Đặt `JWT_SECRET` riêng trong môi trường triển khai để giữ phiên hợp lệ qua lần khởi động lại.
+| Thư mục | Nội dung |
+| --- | --- |
+| [`frontend/`](frontend) | React, Vite và Tailwind CSS. Các tính năng storefront, auth, admin, seller, ops và chứng từ nằm trong `src/features/`. |
+| [`backend/`](backend) | Express, MongoDB và Socket.IO. API, nghiệp vụ và mô hình dữ liệu nằm trong `src/`. |
+| [`docs/`](docs) | Tài liệu đồ án, sơ đồ và kịch bản bảo vệ. |
+| [`scripts/`](scripts) | Kịch bản kiểm tra tích hợp API. |
+
+Xem thiết kế và phạm vi triển khai trong [tài liệu đồ án VietBridge Export](docs/DO_AN_VIETBRIDGE_EXPORT.md).

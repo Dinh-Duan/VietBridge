@@ -164,7 +164,7 @@ Dashboard đã có bộ lọc theo số ngày, quốc gia, danh mục và nguồ
 1. Bảo đảm có Node.js, npm và MongoDB. Nếu thiếu dependencies, từ thư mục gốc chạy `npm.cmd run install:all`. Dùng `backend/.env.example` làm mẫu cấu hình khi cài trên máy mới.
 2. Dùng `npm.cmd run dev` để phát triển. Mặc định Vite dùng `localhost:5173`, API dùng `localhost:5000`.
 3. Để quay demo và đo SEO, chạy `npm.cmd run build`, sau đó `npm.cmd start`. Mở `http://localhost:5000/en` hoặc `/vi`. Khi trình diễn qua Express, cấu hình `CLIENT_URL` và `PUBLIC_BASE_URL` theo đúng địa chỉ demo để QR và SEO trỏ đúng.
-4. Dùng tài khoản thử theo vai trò trong [README](../README.md). Chuẩn bị cơ sở dữ liệu demo riêng vì backend tự seed khi chưa có sản phẩm và script kiểm tra hiện có tạo dữ liệu thử.
+4. Dùng các cổng đăng nhập theo vai trò trong [README](../README.md). Chuẩn bị cơ sở dữ liệu demo riêng vì backend tự seed khi chưa có sản phẩm và script kiểm tra hiện có tạo dữ liệu thử.
 
 ### Kịch bản bảo vệ
 
@@ -187,5 +187,5 @@ Dashboard đã có bộ lọc theo số ngày, quốc gia, danh mục và nguồ
 ## 8. Tài liệu tham khảo và hồ sơ nộp
 
 - Đề bài môn Thương mại điện tử ECOM430984, 4 trang. Yêu cầu chung nằm ở mục I. Nội dung chuyên biệt đề tài số 5 lấy từ ảnh chụp đính kèm.
-- [README của VietBridge Export](../README.md) cung cấp cách chạy và tài khoản demo theo vai trò. Các đường dẫn mã nguồn ở trên là căn cứ xác nhận triển khai hiện tại.
+- [README của VietBridge Export](../README.md) cung cấp cách chạy và đường dẫn vào từng khu vực. Các đường dẫn mã nguồn ở trên là căn cứ xác nhận triển khai hiện tại.
 - Ở bản nộp, lập danh mục IEEE cho tài liệu công nghệ và nguồn dữ liệu thực sự sử dụng, thêm trích dẫn tương ứng trong các chương. Bổ sung bảng thống kê mô tả, ảnh Lighthouse, kết quả kiểm thử và video HD trước ngày bảo vệ.
