@@ -1,0 +1,113 @@
+import mongoose from 'mongoose';
+
+const orderItemSchema = new mongoose.Schema(
+  {
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    sku: { type: String, required: true },
+    slug: { type: String, default: '' },
+    nameEn: { type: String, required: true },
+    nameVi: { type: String, required: true },
+    category: { type: String, required: true },
+    hsCode: { type: String, required: true },
+    sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    sellerName: { type: String, required: true },
+    originProvince: { type: String, required: true },
+    qty: { type: Number, required: true, min: 1 },
+    unitPriceUSD: { type: Number, required: true },
+    lineTotalUSD: { type: Number, required: true },
+    weightKg: { type: Number, required: true },
+    dimensionsCm: {
+      length: Number,
+      width: Number,
+      height: Number
+    }
+  },
+  { _id: false }
+);
+
+const timelineSchema = new mongoose.Schema(
+  {
+    status: String,
+    location: String,
+    note: String,
+    timestamp: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
+
+const orderSchema = new mongoose.Schema(
+  {
+    orderNumber: { type: String, required: true, unique: true, index: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    buyerName: { type: String, required: true },
+    buyerEmail: { type: String, required: true },
+    buyerTimezone: { type: String, default: 'America/New_York' },
+    shippingAddress: {
+      fullName: String,
+      street: String,
+      city: String,
+      postalCode: String,
+      country: String,
+      phone: String
+    },
+    items: { type: [orderItemSchema], required: true },
+    destinationCountry: { type: String, required: true, uppercase: true, index: true },
+    currency: { type: String, required: true, uppercase: true },
+    exchangeRateAtOrder: { type: Number, required: true },
+    incoterms: { type: String, enum: ['DDP', 'DAP'], default: 'DDP' },
+    carrier: { type: String, required: true },
+    carrierName: { type: String, required: true },
+    actualWeightKg: { type: Number, required: true },
+    volumetricWeightKg: { type: Number, required: true },
+    chargeableWeightKg: { type: Number, required: true },
+    subtotalUSD: { type: Number, required: true },
+    shippingFeeUSD: { type: Number, required: true },
+    importDutyUSD: { type: Number, required: true },
+    vatUSD: { type: Number, required: true },
+    discountUSD: { type: Number, default: 0 },
+    voucherCode: { type: String, default: '' },
+    totalUSD: { type: Number, required: true },
+    totalLocal: { type: Number, required: true },
+    shippingToOrderRatio: { type: Number, required: true }, // shippingFeeUSD / subtotalUSD
+    status: {
+      type: String,
+      enum: [
+        'pending_payment',
+        'paid',
+        'processing',
+        'packed',
+        'customs_clearance',
+        'cleared',
+        'in_transit',
+        'delivered',
+        'cancelled'
+      ],
+      default: 'paid',
+      index: true
+    },
+    customsHours: { type: Number, default: 0 },
+    transitHours: { type: Number, default: 0 },
+    timeline: { type: [timelineSchema], default: [] },
+    payment: {
+      provider: { type: String, enum: ['stripe_sandbox', 'vietqr_dynamic', 'vnpay_sandbox'], default: 'stripe_sandbox' },
+      sandboxRef: String,
+      hmacSignature: String,
+      integrityVerified: { type: Boolean, default: true },
+      paidAt: Date,
+      status: { type: String, enum: ['pending', 'succeeded', 'failed'], default: 'succeeded' }
+    },
+    utm: {
+      source: { type: String, default: 'direct' },
+      medium: { type: String, default: 'none' },
+      campaign: { type: String, default: 'organic' }
+    },
+    documentId: { type: mongoose.Schema.Types.ObjectId, ref: 'CustomsDocument', default: null },
+    documentNumber: { type: String, default: '' }
+  },
+  { timestamps: true }
+);
+
+orderSchema.index({ createdAt: -1 });
+orderSchema.index({ 'items.sellerId': 1 });
+
+export default mongoose.model('Order', orderSchema);

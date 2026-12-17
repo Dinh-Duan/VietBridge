@@ -1,0 +1,33 @@
+import mongoose from 'mongoose';
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: {
+      type: String,
+      enum: ['customer', 'seller', 'operator', 'admin'],
+      default: 'customer'
+    },
+    shopName: { type: String, default: '' },
+    originProvince: { type: String, default: '' },
+    preferredLang: { type: String, enum: ['vi', 'en'], default: 'en' },
+    preferredCurrency: { type: String, default: 'USD' },
+    country: { type: String, default: 'US' },
+    timezone: { type: String, default: 'America/New_York' },
+    shippingAddress: {
+      street: { type: String, default: '' },
+      city: { type: String, default: '' },
+      postalCode: { type: String, default: '' },
+      phone: { type: String, default: '' }
+    },
+    emailMarketingOptIn: { type: Boolean, default: true },
+    failedLoginAttempts: { type: Number, default: 0 },
+    lockUntil: { type: Date, default: null },
+    isActive: { type: Boolean, default: true }
+  },
+  { timestamps: true }
+);
+
+export default mongoose.model('User', userSchema);

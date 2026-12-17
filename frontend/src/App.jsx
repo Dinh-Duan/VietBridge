@@ -1,0 +1,133 @@
+import React, { lazy, Suspense, useEffect } from 'react';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { StorefrontProvider, useStorefront } from './features/storefront/StorefrontContext.jsx';
+import { AuthProvider, useAuth } from './features/auth/AuthContext.jsx';
+import { NoticeProvider } from './context/NoticeContext.jsx';
+import Navbar from './features/storefront/components/Navbar.jsx';
+import Footer from './features/storefront/components/Footer.jsx';
+import PortalLayout from './layouts/PortalLayout.jsx';
+import RequirePortal from './features/auth/RequirePortal.jsx';
+import SessionLoading from './components/SessionLoading.jsx';
+import { portals, roleHome } from './layouts/portals.js';
+import { translations } from './i18n/translations.js';
+
+import HomePage from './features/storefront/pages/HomePage.jsx';
+import CatalogPage from './features/storefront/pages/CatalogPage.jsx';
+import ProductDetailPage from './features/storefront/pages/ProductDetailPage.jsx';
+import CheckoutPage from './features/storefront/pages/CheckoutPage.jsx';
+import CartPage from './features/storefront/pages/CartPage.jsx';
+import OrdersPage from './features/storefront/pages/OrdersPage.jsx';
+import { DocumentVerification } from './features/documents/VerifyDocumentPage.jsx';
+import CampaignLandingPage from './features/storefront/pages/CampaignLandingPage.jsx';
+import AuthPage from './features/auth/AuthPage.jsx';
+import './features/storefront/storefront.css';
+
+const SellerPortalPage = lazy(() => import('./features/seller/SellerPortalPage.jsx'));
+const OperatorPortalPage = lazy(() => import('./features/ops/OperatorPortalPage.jsx'));
+const AdminDashboardPage = lazy(() => import('./features/admin/AdminDashboardPage.jsx'));
+
+function StorefrontLayout({ locale }) {
+  const { setLang } = useStorefront();
+  const { pathname } = useLocation();
+  useEffect(() => setLang(locale), [locale, setLang]);
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+
+  return (
+    <div className="vb-shop flex min-h-screen flex-col">
+      <a href="#shop-content" className="sr-only focus:not-sr-only">{locale === 'vi' ? 'Đến nội dung chính' : 'Skip to content'}</a>
+      <Navbar />
+      <main id="shop-content" className="flex-1"><Outlet /></main>
+      <Footer />
+    </div>
+  );
+}
+
+function StorefrontGate() {
+  const { locale } = useParams();
+  const { user, authLoading } = useAuth();
+  if (!['en', 'vi'].includes(locale)) return <Navigate to="/en" replace />;
+  if (authLoading) return <SessionLoading />;
+  if (user && user.role !== 'customer') return <Navigate to={roleHome(user.role)} replace />;
+  return <StorefrontProvider><StorefrontLayout locale={locale} /></StorefrontProvider>;
+}
+
+function BuyerAuth() {
+  const { lang, countries } = useStorefront();
+  return <AuthPage lang={lang} countries={countries} />;
+}
+
+function VerifyPage({ prefix = '/verify', standalone = false }) {
+  const { locale } = useParams();
+  const lang = locale === 'vi' || prefix.startsWith('/operator') ? 'vi' : 'en';
+  const page = <DocumentVerification lang={lang} t={translations[lang]} basePath={locale ? `/${locale}/verify` : prefix} />;
+  return standalone ? <main className="min-h-screen">{page}</main> : page;
+}
+
+function IndexRedirect() {
+  const { user, authLoading } = useAuth();
+  if (authLoading) return <SessionLoading />;
+  return <Navigate to={user && portals[user.role] ? roleHome(user.role) : '/en'} replace />;
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <NoticeProvider>
+          <Suspense fallback={<SessionLoading />}>
+            <Routes>
+              <Route index element={<IndexRedirect />} />
+              <Route path="/:locale" element={<StorefrontGate />}>
+                <Route index element={<HomePage />} />
+                <Route path="catalog" element={<CatalogPage />} />
+                <Route path="products/:slug" element={<ProductDetailPage />} />
+                <Route path="cart" element={<CartPage />} />
+                <Route path="checkout" element={<CheckoutPage />} />
+                <Route path="orders" element={<OrdersPage />} />
+                <Route path="verify/:docNumber?" element={<VerifyPage />} />
+                <Route path="campaigns/:slug" element={<CampaignLandingPage />} />
+                <Route path="auth" element={<BuyerAuth />} />
+              </Route>
+              <Route path="/verify/:docNumber?" element={<VerifyPage standalone />} />
+
+              <Route path="/admin">
+                <Route path="login" element={<AuthPage role="admin" />} />
+                <Route element={<RequirePortal role="admin" />}>
+                  <Route element={<PortalLayout role="admin" />}>
+                    <Route index element={<AdminDashboardPage activeTab="bi" />} />
+                    <Route path="marketing" element={<AdminDashboardPage activeTab="emails" />} />
+                    <Route path="settings" element={<AdminDashboardPage activeTab="seo_ops" />} />
+                    <Route path="*" element={<Navigate to="/admin" replace />} />
+                  </Route>
+                </Route>
+              </Route>
+              <Route path="/seller">
+                <Route path="login" element={<AuthPage role="seller" />} />
+                <Route element={<RequirePortal role="seller" />}>
+                  <Route element={<PortalLayout role="seller" />}>
+                    <Route index element={<SellerPortalPage section="overview" />} />
+                    <Route path="products" element={<SellerPortalPage section="products" />} />
+                    <Route path="orders" element={<SellerPortalPage section="orders" />} />
+                    <Route path="*" element={<Navigate to="/seller" replace />} />
+                  </Route>
+                </Route>
+              </Route>
+              <Route path="/operator">
+                <Route path="login" element={<AuthPage role="operator" />} />
+                <Route element={<RequirePortal role="operator" />}>
+                  <Route element={<PortalLayout role="operator" />}>
+                    <Route index element={<OperatorPortalPage key="shipments" />} />
+                    <Route path="customs" element={<OperatorPortalPage key="customs" customsOnly />} />
+                    <Route path="verify/:docNumber?" element={<VerifyPage prefix="/operator/verify" />} />
+                    <Route path="*" element={<Navigate to="/operator" replace />} />
+                  </Route>
+                </Route>
+              </Route>
+              <Route path="*" element={<IndexRedirect />} />
+            </Routes>
+          </Suspense>
+        </NoticeProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}

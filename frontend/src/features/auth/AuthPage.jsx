@@ -1,0 +1,109 @@
+import React, { useState } from 'react';
+import { KeyRound } from 'lucide-react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from './AuthContext.jsx';
+import SessionLoading from '../../components/SessionLoading.jsx';
+import { portals, roleHome } from '../../layouts/portals.js';
+
+export default function AuthPage({ role = 'customer', lang = 'vi', countries = [] }) {
+  const { user, authLoading, authenticate } = useAuth();
+  const location = useLocation();
+  const portal = portals[role];
+  const vi = lang === 'vi';
+  const [register, setRegister] = useState(false);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [country, setCountry] = useState('US');
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const fields = { email: form.get('email').trim(), password: form.get('password') };
+    if (register) {
+      const market = countries.find(({ code }) => code === country);
+      Object.assign(fields, {
+        name: form.get('name').trim(),
+        country,
+        timezone: market?.timezone || 'America/New_York',
+        preferredCurrency: market?.currency || 'USD',
+        preferredLang: lang
+      });
+    }
+    setError('');
+    setSubmitting(true);
+    try {
+      await authenticate(role, fields, register);
+    } catch (err) {
+      const wrongPortal = vi && err.code === 'FORBIDDEN_ROLE';
+      setError(wrongPortal ? 'Tài khoản này không có quyền đăng nhập vào khu vực này.' : err.message);
+      setSubmitting(false);
+    }
+  };
+
+  if (authLoading) return <SessionLoading />;
+  if (user) {
+    const from = location.state?.from;
+    const scope = portal?.home || `/${lang}`;
+    const requested = user.role === role && typeof from === 'string' && from.startsWith(`${scope}/`) &&
+      !from.includes('\\') && !from.startsWith(`${scope}/login`) && !from.startsWith(`${scope}/auth`);
+    return <Navigate to={requested ? from : roleHome(user.role, lang)} replace />;
+  }
+
+  const Icon = portal?.icon || KeyRound;
+  const title = portal?.title || (vi ? 'Tài khoản mua hàng' : 'Buyer account');
+  const submitLabel = register ? (vi ? 'Tạo tài khoản' : 'Create account') : (vi ? 'Đăng nhập' : 'Sign in');
+
+  return (
+    <section className={portal ? `portal-login portal-${role}` : 'mx-auto max-w-lg px-4 py-12'}>
+      <div className={portal ? 'portal-login-panel' : 'card-glass space-y-5 p-6 sm:p-8'}>
+        <div>
+          <span className={portal ? 'portal-mark mb-4' : 'mb-4 inline-flex rounded-xl bg-brand-100 p-3 text-brand-700'}>
+            <Icon size={22} aria-hidden="true" />
+          </span>
+          <h1 className="text-2xl font-extrabold">{title}</h1>
+          {portal && <p className="mt-2 text-sm text-slate-600">{portal.description}</p>}
+        </div>
+        {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+          {register && (
+            <>
+              <label className="block space-y-1 font-semibold">
+                <span>{vi ? 'Họ và tên' : 'Full name'}</span>
+                <input required name="name" autoComplete="name" className="auth-input" />
+              </label>
+              {countries.length > 0 && (
+                <label className="block space-y-1 font-semibold">
+                  <span>{vi ? 'Quốc gia' : 'Country'}</span>
+                  <select value={country} onChange={(event) => setCountry(event.target.value)} className="auth-input">
+                    {countries.map((market) => <option key={market.code} value={market.code}>{market.name[lang]}</option>)}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+          <label className="block space-y-1 font-semibold">
+            <span>Email</span>
+            <input required type="email" name="email" autoComplete="username" className="auth-input" />
+          </label>
+          <label className="block space-y-1 font-semibold">
+            <span>{vi ? 'Mật khẩu' : 'Password'}</span>
+            <input required type="password" name="password" minLength={register ? 6 : undefined} autoComplete={register ? 'new-password' : 'current-password'} className="auth-input" />
+          </label>
+          <button type="submit" disabled={submitting} className="auth-submit">
+            {submitting ? (vi ? 'Đang xử lý…' : 'Please wait…') : submitLabel}
+          </button>
+        </form>
+        {!portal && (
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => { setRegister(!register); setError(''); }}
+            className="text-sm font-semibold text-brand-700 hover:underline"
+          >
+            {register ? (vi ? 'Đã có tài khoản? Đăng nhập' : 'Already have an account? Sign in') : (vi ? 'Tạo tài khoản mua hàng' : 'Create a buyer account')}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

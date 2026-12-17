@@ -1,0 +1,43 @@
+import {
+  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, Package, Settings2, ShieldCheck, Store, Truck
+} from 'lucide-react';
+
+export const portals = {
+  admin: {
+    home: '/admin',
+    title: 'Quản trị hệ thống',
+    description: 'Phân tích doanh thu, quản lý chiến dịch và cấu hình VietBridge.',
+    icon: ShieldCheck,
+    links: [
+      { to: '/admin', label: 'Tổng quan BI', icon: BarChart3 },
+      { to: '/admin/marketing', label: 'Tiếp thị email', icon: Mail },
+      { to: '/admin/settings', label: 'Cấu hình hệ thống', icon: Settings2 }
+    ]
+  },
+  seller: {
+    home: '/seller',
+    title: 'Kênh người bán',
+    description: 'Quản lý danh mục, tồn kho và đơn hàng của xưởng.',
+    icon: Store,
+    links: [
+      { to: '/seller', label: 'Tổng quan xưởng', icon: Globe2 },
+      { to: '/seller/products', label: 'Sản phẩm và tồn kho', icon: Boxes },
+      { to: '/seller/orders', label: 'Đơn hàng của xưởng', icon: ClipboardList }
+    ]
+  },
+  operator: {
+    home: '/operator',
+    title: 'Trung tâm vận hành',
+    description: 'Xử lý lô hàng xuất khẩu, kiểm tra chứng từ và cập nhật tiến độ giao hàng.',
+    icon: Truck,
+    links: [
+      { to: '/operator', label: 'Đơn xuất khẩu', icon: Package },
+      { to: '/operator/customs', label: 'Thông quan', icon: Truck },
+      { to: '/operator/verify', label: 'Xác minh chứng từ', icon: FileCheck2 }
+    ]
+  }
+};
+
+export function roleHome(role, lang = 'en') {
+  return portals[role]?.home || `/${lang}/catalog`;
+}

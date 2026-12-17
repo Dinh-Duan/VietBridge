@@ -1,0 +1,223 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 font-sans;
+  }
+}
+
+.card-glass {
+  @apply bg-white border border-slate-200/80 rounded-2xl shadow-sm;
+}
+
+.portal-admin {
+  --portal-bg: #edf0f7;
+  --portal-accent: #4338a1;
+  --portal-tint: #e8e6ff;
+  --chrome-bg: #171c32;
+  --chrome-text: #eef0ff;
+  --chrome-hover: #2c3355;
+}
+
+.portal-seller {
+  --portal-bg: #faf6f0;
+  --portal-accent: #944320;
+  --portal-tint: #fae9dd;
+  --chrome-bg: #fffaf4;
+  --chrome-text: #492c1e;
+  --chrome-hover: #f3e8de;
+}
+
+.portal-operator {
+  --portal-bg: #edf7f8;
+  --portal-accent: #096879;
+  --portal-tint: #cff2f3;
+  --chrome-bg: #0b3945;
+  --chrome-text: #edfdff;
+  --chrome-hover: #195261;
+}
+
+.portal-shell {
+  min-height: 100vh;
+  background: var(--portal-bg);
+}
+
+.portal-chrome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 2rem;
+  padding: 1rem clamp(1rem, 3vw, 2rem);
+  background: var(--chrome-bg);
+  color: var(--chrome-text);
+}
+
+.portal-seller .portal-chrome {
+  border-bottom: 1px solid #e9d8cc;
+}
+
+.portal-brand,
+.portal-nav-link,
+.portal-signout,
+.portal-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.portal-brand small {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.portal-mark {
+  display: inline-grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  place-items: center;
+  border-radius: 0.85rem;
+  color: var(--portal-accent);
+  background: var(--portal-tint);
+}
+
+.portal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.portal-nav-link {
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.6rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.portal-nav-link:hover {
+  background: var(--chrome-hover);
+}
+
+.portal-nav-link[aria-current='page'] {
+  color: var(--portal-accent);
+  background: var(--portal-tint);
+}
+
+.portal-workarea {
+  min-width: 0;
+}
+
+.portal-account {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  min-height: 3.75rem;
+  padding: 0.65rem clamp(1rem, 3vw, 2rem);
+  border-bottom: 1px solid var(--portal-tint);
+  background: white;
+}
+
+.portal-signout {
+  flex: none;
+  border: 1px solid var(--portal-tint);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  color: var(--portal-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.portal-signout:hover {
+  background: var(--portal-tint);
+}
+
+.portal-content {
+  max-width: 90rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  margin-inline: auto;
+}
+
+.portal-operator table thead {
+  background: #deeff1;
+  color: #244c56;
+}
+
+.portal-login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--portal-bg);
+}
+
+.portal-admin.portal-login,
+.portal-operator.portal-login {
+  background: linear-gradient(155deg, var(--chrome-bg) 0 35%, var(--portal-bg) 35%);
+}
+
+.portal-login-panel {
+  width: min(100%, 27rem);
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  border: 1px solid var(--portal-tint);
+  border-radius: 1.35rem;
+  background: white;
+  box-shadow: 0 20px 60px #17233e1f;
+}
+
+.portal-login-panel > * + * {
+  margin-top: 1.25rem;
+}
+
+.auth-input {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.65rem;
+  background: white;
+  padding: 0.65rem 0.75rem;
+}
+
+.auth-submit,
+.portal-primary {
+  border-radius: 0.65rem;
+  background: var(--portal-accent, #167758);
+  color: white;
+  padding: 0.7rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.auth-submit {
+  width: 100%;
+}
+
+.auth-submit:disabled {
+  opacity: 0.65;
+}
+
+@media (min-width: 62rem) {
+  .portal-shell.portal-admin {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+
+  .portal-admin .portal-chrome {
+    position: sticky;
+    top: 0;
+    align-content: start;
+    align-items: stretch;
+    min-height: 100vh;
+    align-self: start;
+    padding: 1.25rem 0.8rem;
+    gap: 2rem;
+  }
+
+  .portal-admin .portal-nav {
+    width: 100%;
+    flex-direction: column;
+  }
+}

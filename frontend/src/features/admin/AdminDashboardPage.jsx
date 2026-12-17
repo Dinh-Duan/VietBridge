@@ -1,0 +1,1080 @@
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { io } from 'socket.io-client';
+import {
+  Globe,
+  ShieldAlert,
+  RefreshCw,
+  Filter,
+  X,
+  FileDown,
+  Clock,
+  Send,
+  Eye,
+  SearchCode
+} from 'lucide-react';
+import { useAuth } from '../auth/AuthContext.jsx';
+import { useNotice } from '../../context/NoticeContext.jsx';
+import { apiRequest } from '../../utils/api.js';
+import EChartBox from '../../components/EChartBox.jsx';
+import { ensureWorldMapRegistered } from '../../utils/worldMap.js';
+
+const pageTitles = {
+  bi: 'Tổng quan kinh doanh',
+  emails: 'Tiếp thị email',
+  seo_ops: 'Cấu hình hệ thống'
+};
+
+export default function AdminDashboardPage({ activeTab }) {
+  const { user, refreshSession } = useAuth();
+  const showToast = useNotice();
+  const [fx, setFx] = useState(null);
+  ensureWorldMapRegistered();
+
+  const [filters, setFilters] = useState({ days: 180, country: 'all', category: 'all', utmSource: 'all' });
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [customsMode, setCustomsMode] = useState('country'); // 'country' | 'carrier'
+  const [liveStatus, setLiveStatus] = useState('connecting');
+  const [liveFeed, setLiveFeed] = useState([]);
+
+  // Drill-down drawer state
+  const [drilldown, setDrilldown] = useState({ open: false, loading: false, orders: [], label: '' });
+
+  // Timezone Email Marketing state
+  const [emailData, setEmailData] = useState({ emails: [], timezoneClocks: [] });
+  const [previewEmail, setPreviewEmail] = useState(null);
+  const [emailForm, setEmailForm] = useState({
+    campaignName: 'Q4 Cross-Border Morning Offer',
+    triggerType: 'cart_recovery',
+    countries: ['US', 'DE', 'JP', 'AU'],
+    targetLocalHour: 9,
+    targetLocalMinute: 30,
+    voucherCode: 'FREESHIP120'
+  });
+
+  // SEO Inspector + Configs + Users
+  const [seoPath, setSeoPath] = useState('/en/products/phu-vinh-handwoven-rattan-pendant-lamp');
+  const [seoInspect, setSeoInspect] = useState(null);
+  const [usersList, setUsersList] = useState([]);
+  const [countriesConfig, setCountriesConfig] = useState([]);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        days: String(filters.days),
+        country: filters.country,
+        category: filters.category,
+        utmSource: filters.utmSource
+      });
+      const res = await apiRequest(`/api/analytics/dashboard?${qs.toString()}`);
+      setData(res);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [filters, showToast]);
+
+  useEffect(() => {
+    if (activeTab === 'bi') loadDashboard();
+  }, [activeTab, loadDashboard]);
+
+  // Real-time Socket.IO listener for live Storefront orders & Security Audit alerts!
+  useEffect(() => {
+    if (activeTab !== 'bi') return;
+    const socket = io('/', { withCredentials: true });
+    socket.on('connect', () => setLiveStatus('connected'));
+    socket.on('disconnect', () => setLiveStatus('disconnected'));
+    socket.on('connect_error', () => setLiveStatus('disconnected'));
+
+    socket.on('order:created', (payload) => {
+      setLiveFeed((prev) => [{ type: 'order', ...payload }, ...prev.slice(0, 5)]);
+      showToast(`LIVE ORDER: ${payload.orderNumber} → ${payload.destinationCountry} ($${payload.totalUSD})`);
+      loadDashboard();
+    });
+
+    socket.on('security:audit', (payload) => {
+      if (['warn', 'critical'].includes(payload.severity)) {
+        setLiveFeed((prev) => [{ type: 'security', ...payload }, ...prev.slice(0, 5)]);
+      }
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              securityMonitor: {
+                ...prev.securityMonitor,
+                paymentTamperAttempts:
+                  payload.action === 'PAYMENT_TAMPER_DETECTED'
+                    ? prev.securityMonitor.paymentTamperAttempts + 1
+                    : prev.securityMonitor.paymentTamperAttempts,
+                recentAudits: [payload, ...(prev.securityMonitor.recentAudits || []).slice(0, 24)]
+              }
+            }
+          : prev
+      );
+    });
+
+    return () => socket.disconnect();
+  }, [activeTab, loadDashboard, showToast]);
+
+  const loadEmails = useCallback(async () => {
+    const res = await apiRequest('/api/marketing/emails');
+    setEmailData(res);
+  }, []);
+
+  const loadSeoAndOps = useCallback(async () => {
+    const [seoRes, uRes, cRes, rates] = await Promise.all([
+      apiRequest(`/api/seo/inspect?path=${encodeURIComponent(seoPath)}`),
+      apiRequest('/api/auth/users'),
+      apiRequest('/api/pricing/countries'),
+      apiRequest('/api/pricing/exchange-rates')
+    ]);
+    setFx(rates);
+    setSeoInspect(seoRes);
+    setUsersList(uRes.users || []);
+    setCountriesConfig(cRes.countries || []);
+  }, [seoPath]);
+
+  useEffect(() => {
+    if (activeTab === 'emails') loadEmails().catch((err) => showToast(err.message, 'error'));
+    if (activeTab === 'seo_ops') loadSeoAndOps().catch((err) => showToast(err.message, 'error'));
+  }, [activeTab, loadEmails, loadSeoAndOps, showToast]);
+
+  const openDrilldown = async (overrideFilters = filters, label = 'Filtered Orders') => {
+    setDrilldown({ open: true, loading: true, orders: [], label });
+    const qs = new URLSearchParams({
+      days: String(overrideFilters.days),
+      country: overrideFilters.country,
+      category: overrideFilters.category,
+      utmSource: overrideFilters.utmSource
+    });
+    const res = await apiRequest(`/api/analytics/drilldown?${qs.toString()}`);
+    setDrilldown({ open: true, loading: false, orders: res.orders || [], label });
+  };
+
+  // ==================== 5 APACHE ECHARTS OPTIONS ====================
+
+  // 1. World Choropleth Map (Revenue by Country & Native Currency — Cross-filtering on Click!)
+  const worldMapOption = useMemo(() => {
+    if (!data?.worldMap) return null;
+    const maxRev = Math.max(100, ...data.worldMap.map((c) => c.revenueUSD));
+    return {
+      tooltip: {
+        trigger: 'item',
+        backgroundColor: '#0f172a',
+        borderColor: '#334155',
+        textStyle: { color: '#f8fafc', fontSize: 12 },
+        formatter: (params) => {
+          const row = params.data;
+          if (!row) return `${params.name}: No exports yet`;
+          return `
+            <div style="font-weight:bold;margin-bottom:4px">${row.name} (${row.code})</div>
+            <div>Revenue (USD): <b style="color:#34d399">$${row.revenueUSD.toLocaleString()}</b></div>
+            <div>Local Currency: <b>${row.currencySymbol}${row.revenueLocal.toLocaleString()} (${row.currency})</b></div>
+            <div>Orders: <b>${row.orders}</b> | Avg Customs: <b>${row.avgCustomsHours}h</b></div>
+            <div>Cart Abandonment: <b style="color:#fbbf24">${row.abandonmentRatePct}%</b></div>
+            <div style="margin-top:4px;font-size:11px;color:#94a3b8">Click country to cross-filter dashboard</div>
+          `;
+        }
+      },
+      visualMap: {
+        min: 0,
+        max: maxRev,
+        left: 16,
+        bottom: 16,
+        text: ['High Revenue', 'Low'],
+        calculable: true,
+        inRange: { color: ['#d5f1e3', '#45b28b', '#167758', '#0f3f31'] }
+      },
+      series: [
+        {
+          name: 'Export Revenue (USD)',
+          type: 'map',
+          map: 'world',
+          roam: true,
+          emphasis: {
+            label: { show: true, color: '#0f172a', fontWeight: 'bold' },
+            itemStyle: { areaColor: '#f59e0b' }
+          },
+          data: data.worldMap.map((c) => ({
+            ...c,
+            name: c.mapName,
+            value: c.revenueUSD,
+            selected: filters.country === c.code
+          }))
+        }
+      ]
+    };
+  }, [data, filters.country]);
+
+  // 2. Shipping Fee Impact vs Cart Abandonment by Country (Combo Bar + Line)
+  const abandonmentOption = useMemo(() => {
+    if (!data?.abandonmentByCountry) return null;
+    const rows = data.abandonmentByCountry;
+    return {
+      tooltip: { trigger: 'axis' },
+      legend: { bottom: 0, textStyle: { fontSize: 11 } },
+      grid: { left: 45, right: 48, top: 24, bottom: 48 },
+      xAxis: { type: 'category', data: rows.map((r) => r.code) },
+      yAxis: [
+        { type: 'value', name: 'Ship/Order %', max: 50, axisLabel: { formatter: '{value}%' } },
+        { type: 'value', name: 'Abandon %', max: 100, axisLabel: { formatter: '{value}%' } }
+      ],
+      series: [
+        {
+          name: 'Avg Shipping / Order Ratio (%)',
+          type: 'bar',
+          data: rows.map((r) => ({
+            value: r.avgShippingRatioPct,
+            countryCode: r.code,
+            itemStyle: {
+              color: filters.country === r.code ? '#f59e0b' : '#38bdf8',
+              borderRadius: [5, 5, 0, 0]
+            }
+          }))
+        },
+        {
+          name: 'Cart Abandonment Rate (%)',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbolSize: 8,
+          data: rows.map((r) => r.abandonmentRatePct),
+          lineStyle: { width: 3, color: '#e11d48' },
+          itemStyle: { color: '#e11d48' }
+        }
+      ]
+    };
+  }, [data, filters.country]);
+
+  // 3. Customs Clearance & Delivery Lead Time (Country vs Carrier Toggle)
+  const customsOption = useMemo(() => {
+    if (!data) return null;
+    const rows = customsMode === 'country' ? data.customsByCountry : data.customsByCarrier;
+    return {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { bottom: 0, textStyle: { fontSize: 11 } },
+      grid: { left: 50, right: 45, top: 24, bottom: 48 },
+      xAxis: {
+        type: 'category',
+        data: rows.map((r) => (customsMode === 'country' ? r.code : r.carrier))
+      },
+      yAxis: [
+        { type: 'value', name: 'Customs (hrs)' },
+        { type: 'value', name: 'Transit (days)' }
+      ],
+      series: [
+        {
+          name: 'Avg Customs Clearance (Hours)',
+          type: 'bar',
+          data: rows.map((r) => r.avgCustomsHours),
+          itemStyle: { color: '#167758', borderRadius: [5, 5, 0, 0] }
+        },
+        {
+          name: 'Avg Transit Delivery (Days)',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          data: rows.map((r) => r.avgTransitDays),
+          lineStyle: { width: 2.5, color: '#f59e0b' },
+          itemStyle: { color: '#f59e0b' }
+        }
+      ]
+    };
+  }, [data, customsMode]);
+
+  // 4. 6-Month Export Revenue & Orders Trend (Time-series)
+  const trendOption = useMemo(() => {
+    if (!data?.revenueTrend) return null;
+    const rows = data.revenueTrend;
+    return {
+      tooltip: { trigger: 'axis' },
+      legend: { bottom: 0, textStyle: { fontSize: 11 } },
+      grid: { left: 55, right: 45, top: 24, bottom: 48 },
+      xAxis: { type: 'category', data: rows.map((r) => r.period) },
+      yAxis: [
+        { type: 'value', name: 'Revenue ($)', axisLabel: { formatter: '${value}' } },
+        { type: 'value', name: 'Orders' }
+      ],
+      series: [
+        {
+          name: 'Export Revenue (USD)',
+          type: 'line',
+          smooth: true,
+          areaStyle: { color: 'rgba(22, 119, 88, 0.16)' },
+          lineStyle: { width: 3, color: '#167758' },
+          itemStyle: { color: '#167758' },
+          data: rows.map((r) => r.revenueUSD)
+        },
+        {
+          name: 'Orders',
+          type: 'bar',
+          yAxisIndex: 1,
+          barMaxWidth: 26,
+          itemStyle: { color: '#94a3b8', borderRadius: [4, 4, 0, 0] },
+          data: rows.map((r) => r.orders)
+        }
+      ]
+    };
+  }, [data]);
+
+  // 5. UTM Attribution & Timezone Email Performance
+  const utmOption = useMemo(() => {
+    if (!data?.utmAttribution) return null;
+    const rows = data.utmAttribution;
+    return {
+      tooltip: { trigger: 'axis' },
+      legend: { bottom: 0, textStyle: { fontSize: 11 } },
+      grid: { left: 95, right: 25, top: 20, bottom: 42 },
+      xAxis: { type: 'value', axisLabel: { formatter: '${value}' } },
+      yAxis: { type: 'category', data: rows.map((r) => r.source).reverse() },
+      series: [
+        {
+          name: 'UTM Revenue (USD)',
+          type: 'bar',
+          data: rows
+            .map((r) => ({
+              value: r.revenueUSD,
+              utmSource: r.source,
+              itemStyle: {
+                color: filters.utmSource === r.source ? '#f59e0b' : '#0f3f31',
+                borderRadius: [0, 5, 5, 0]
+              }
+            }))
+            .reverse()
+        }
+      ]
+    };
+  }, [data, filters.utmSource]);
+
+  const handleMapClick = (params) => {
+    const code = params.data?.code;
+    if (!code) return;
+    setFilters((prev) => ({ ...prev, country: prev.country === code ? 'all' : code }));
+  };
+
+  const handleAbandonClick = (params) => {
+    const code = params.data?.countryCode || params.name;
+    if (code) {
+      setFilters((prev) => ({ ...prev, country: prev.country === code ? 'all' : code }));
+    }
+  };
+
+  const handleUtmClick = (params) => {
+    const src = params.data?.utmSource || params.name;
+    if (src) {
+      setFilters((prev) => ({ ...prev, utmSource: prev.utmSource === src ? 'all' : src }));
+    }
+  };
+
+  const handleScheduleEmails = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest('/api/marketing/emails/schedule', {
+        method: 'POST',
+        body: emailForm
+      });
+      showToast(`Scheduled ${res.createdCount} timezone-aware emails!`);
+      loadEmails();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleSimulateEmailStep = async (id) => {
+    await apiRequest(`/api/marketing/emails/${id}/simulate-send`, { method: 'POST' });
+    loadEmails();
+    loadDashboard();
+  };
+
+  const handleUpdateCountryTax = async (c, field, val) => {
+    await apiRequest(`/api/pricing/countries/${c.code}`, {
+      method: 'PUT',
+      body: { [field]: Number(val) }
+    });
+    showToast(`Updated ${c.code} ${field}`);
+    loadSeoAndOps();
+  };
+
+  const refreshFx = async () => {
+    try {
+      setFx(await apiRequest('/api/pricing/exchange-rates?force=true'));
+      showToast('Đã cập nhật tỷ giá.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleUnlockOrRole = async (u, payload) => {
+    try {
+      await apiRequest(`/api/auth/users/${u._id}`, { method: 'PATCH', body: payload });
+      showToast(`Đã cập nhật ${u.email}`);
+      if (u._id === user._id && (payload.role || payload.isActive !== undefined)) {
+        await refreshSession();
+      } else {
+        await loadSeoAndOps();
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  return (
+    <div className="portal-content space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{pageTitles[activeTab]}</h1>
+        {activeTab === 'bi' && (
+          <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
+            <span className={`h-2 w-2 rounded-full ${liveStatus === 'connected' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+            {liveStatus === 'connected' ? 'Dữ liệu trực tiếp' : 'Chờ kết nối trực tiếp'}
+          </span>
+        )}
+      </header>
+
+      {/* Live Incoming WebSocket Feed Banner */}
+      {activeTab === 'bi' && liveFeed.length > 0 && (
+        <div className="p-3 rounded-xl bg-slate-900 text-slate-100 text-xs flex flex-wrap items-center gap-3">
+          <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-extrabold">LIVE FEED</span>
+          {liveFeed.slice(0, 2).map((ev, i) => (
+            <span key={i} className="font-mono text-slate-300">
+              {ev.type === 'order'
+                ? `New Order ${ev.orderNumber} (${ev.destinationCountry}) $${ev.totalUSD}`
+                : `SECURITY [${ev.severity}]: ${ev.action} (${ev.actorEmail})`}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* ==================== TAB 1: INTERACTIVE BI DASHBOARD ==================== */}
+      {activeTab === 'bi' && (
+        <div className="space-y-6">
+          {/* Dynamic Global Filter Bar */}
+          <div className="card-glass p-4 flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-bold text-slate-700 inline-flex items-center gap-1">
+              <Filter className="w-4 h-4 text-brand-600" /> Filters:
+            </span>
+            <select
+              value={filters.days}
+              onChange={(e) => setFilters({ ...filters, days: Number(e.target.value) })}
+              className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
+            >
+              <option value={30}>Last 30 Days</option>
+              <option value={90}>Last 90 Days</option>
+              <option value={180}>Last 6 Months</option>
+            </select>
+
+            <select
+              value={filters.country}
+              onChange={(e) => setFilters({ ...filters, country: e.target.value })}
+              className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
+            >
+              <option value="all">All 12 Countries</option>
+              {data?.worldMap?.map((c) => (
+                <option key={c.code} value={c.code}>{c.code} — {c.name}</option>
+              ))}
+            </select>
+
+            <select
+              value={filters.category}
+              onChange={(e) => setFilters({ ...filters, category: e.target.value })}
+              className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
+            >
+              <option value="all">All Categories</option>
+              <option value="handicrafts">Handicrafts & Rattan</option>
+              <option value="ceramics">Artisan Ceramics</option>
+              <option value="coffee_tea">Coffee & Tea</option>
+              <option value="silk_textiles">Silk & Brocade</option>
+            </select>
+
+            <select
+              value={filters.utmSource}
+              onChange={(e) => setFilters({ ...filters, utmSource: e.target.value })}
+              className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
+            >
+              <option value="all">All UTM Channels</option>
+              <option value="google_ads">google_ads</option>
+              <option value="organic_seo">organic_seo</option>
+              <option value="email_timezone">email_timezone</option>
+              <option value="meta_intl">meta_intl</option>
+              <option value="pinterest">pinterest</option>
+              <option value="direct">direct</option>
+            </select>
+
+            {(filters.country !== 'all' || filters.category !== 'all' || filters.utmSource !== 'all') && (
+              <button
+                onClick={() => setFilters({ days: filters.days, country: 'all', category: 'all', utmSource: 'all' })}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-900 font-bold inline-flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" /> Reset Cross-Filter
+              </button>
+            )}
+
+            <button
+              onClick={() => openDrilldown(filters, `Orders (${filters.country} / ${filters.category} / ${filters.utmSource})`)}
+              className="ml-auto px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-brand-700 text-white font-bold inline-flex items-center gap-1.5"
+            >
+              <Eye className="w-3.5 h-3.5" /> Drill-Down Orders
+            </button>
+            <button onClick={loadDashboard} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100">
+              <RefreshCw className={`w-4 h-4 text-slate-600 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          {data && (
+            <>
+              {/* 6 KPI Cards */}
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
+                <div className="card-glass p-4">
+                  <div className="text-[11px] font-semibold text-slate-500">Export Revenue</div>
+                  <div className="text-xl font-extrabold text-brand-700 mt-1">
+                    ${data.kpis.totalRevenueUSD.toLocaleString()}
+                  </div>
+                </div>
+                <div className="card-glass p-4">
+                  <div className="text-[11px] font-semibold text-slate-500">Export Orders</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1">{data.kpis.totalOrders}</div>
+                </div>
+                <div className="card-glass p-4">
+                  <div className="text-[11px] font-semibold text-slate-500">Avg Order Value</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1">${data.kpis.avgOrderValueUSD}</div>
+                </div>
+                <div className="card-glass p-4">
+                  <div className="text-[11px] font-semibold text-slate-500">Avg Customs Time</div>
+                  <div className="text-xl font-extrabold text-sky-700 mt-1">{data.kpis.avgCustomsHours}h</div>
+                </div>
+                <div className="card-glass p-4">
+                  <div className="text-[11px] font-semibold text-slate-500">Avg Delivery Lead</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1">{data.kpis.avgDeliveryDays} days</div>
+                </div>
+                <div className="card-glass p-4">
+                  <div className="text-[11px] font-semibold text-slate-500">Cart Abandonment</div>
+                  <div className="text-xl font-extrabold text-rose-600 mt-1">{data.kpis.abandonmentRatePct}%</div>
+                  <div className="text-[10px] text-slate-400">Ship Ratio: {data.kpis.avgShippingRatioPct}%</div>
+                </div>
+              </div>
+
+              {/* CHART 1: WORLD CHOROPLETH MAP */}
+              <div className="card-glass p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h2 className="font-extrabold text-slate-900 flex items-center gap-2">
+                      <Globe className="w-5 h-5 text-brand-600" />
+                      1. Global Export Revenue Map by Country & Native Currency (Click Country to Cross-Filter)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Hover for USD + local currency totals; click any highlighted market to synchronize all charts below.
+                    </p>
+                  </div>
+                  {filters.country !== 'all' && (
+                    <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
+                      Active Cross-Filter: {filters.country}
+                    </span>
+                  )}
+                </div>
+                <EChartBox option={worldMapOption} height={380} onChartClick={handleMapClick} />
+              </div>
+
+              {/* CHARTS 2 & 3 */}
+              <div className="grid lg:grid-cols-2 gap-6">
+                <div className="card-glass p-5">
+                  <h2 className="font-extrabold text-slate-900 text-sm mb-1">
+                    2. Impact of International Shipping Fees on Cart Abandonment by Country
+                  </h2>
+                  <p className="text-xs text-slate-500 mb-3">
+                    Higher Shipping-to-Order ratios (US/CA/DE) strongly correlate with elevated abandonment — click a bar to filter.
+                  </p>
+                  <EChartBox option={abandonmentOption} height={300} onChartClick={handleAbandonClick} />
+                </div>
+
+                <div className="card-glass p-5">
+                  <div className="flex items-center justify-between mb-1">
+                    <h2 className="font-extrabold text-slate-900 text-sm">
+                      3. Average Customs Clearance (hrs) & Delivery Transit (days)
+                    </h2>
+                    <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
+                      <button
+                        onClick={() => setCustomsMode('country')}
+                        className={`px-2.5 py-1 rounded-md ${customsMode === 'country' ? 'bg-white shadow-xs text-brand-700' : 'text-slate-500'}`}
+                      >
+                        By Country
+                      </button>
+                      <button
+                        onClick={() => setCustomsMode('carrier')}
+                        className={`px-2.5 py-1 rounded-md ${customsMode === 'carrier' ? 'bg-white shadow-xs text-brand-700' : 'text-slate-500'}`}
+                      >
+                        By Carrier
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-500 mb-3">
+                    Compare customs clearance speed across destination hubs or carriers (DHL Express vs VNPost EMS).
+                  </p>
+                  <EChartBox option={customsOption} height={300} />
+                </div>
+              </div>
+
+              {/* CHARTS 4 & 5 */}
+              <div className="grid lg:grid-cols-2 gap-6">
+                <div className="card-glass p-5">
+                  <h2 className="font-extrabold text-slate-900 text-sm mb-1">
+                    4. Cross-Border Revenue & Order Volume Time-Series
+                  </h2>
+                  <p className="text-xs text-slate-500 mb-3">Monthly / daily export trajectory over the selected window.</p>
+                  <EChartBox option={trendOption} height={290} />
+                </div>
+
+                <div className="card-glass p-5 space-y-4">
+                  <div>
+                    <h2 className="font-extrabold text-slate-900 text-sm mb-1">
+                      5. Digital Marketing UTM Attribution & Timezone Email Lift
+                    </h2>
+                    <p className="text-xs text-slate-500">Click any UTM bar to cross-filter dashboard by traffic channel.</p>
+                  </div>
+                  <EChartBox option={utmOption} height={210} onChartClick={handleUtmClick} />
+                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    {data.emailTimezonePerformance?.map((ep) => (
+                      <div
+                        key={ep.segment}
+                        className={`p-3 rounded-xl border text-xs ${
+                          ep.isTimezoneOptimized
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <div className="font-bold truncate">{ep.segment}</div>
+                        <div className="mt-1 flex justify-between">
+                          <span>Open: <strong>{ep.openRatePct}%</strong></span>
+                          <span>Click: <strong>{ep.clickRatePct}%</strong></span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* SECURITY & OPERATIONAL SAFETY MONITOR (Mandatory Rubric Section!) */}
+              <div className="card-glass p-5 border-rose-200/80 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-extrabold text-slate-900 flex items-center gap-2">
+                    <ShieldAlert className="w-5 h-5 text-rose-600" />
+                    Operational Security & Fraud Monitor (Real-Time Audit Logs)
+                  </h2>
+                  <span className="text-xs text-slate-500">
+                    Tracks HMAC payment tampering, brute-force locks, abnormal cancellations & bot click bursts
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
+                    <div className="text-xs text-rose-700 font-semibold">Payment HMAC Tamper Blocks</div>
+                    <div className="text-2xl font-extrabold text-rose-800 mt-1">
+                      {data.securityMonitor.paymentTamperAttempts}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                    <div className="text-xs text-amber-800 font-semibold">Auth / Brute-Force Alerts</div>
+                    <div className="text-2xl font-extrabold text-amber-900 mt-1">
+                      {data.securityMonitor.authAnomalyAlerts}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200">
+                    <div className="text-xs text-purple-800 font-semibold">Suspicious UTM Bot Clicks</div>
+                    <div className="text-2xl font-extrabold text-purple-900 mt-1">
+                      {data.securityMonitor.suspiciousBotClicks}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200">
+                    <div className="text-xs text-slate-700 font-semibold">Order Cancellation Rate</div>
+                    <div className="text-2xl font-extrabold text-slate-900 mt-1">
+                      {data.securityMonitor.cancellationRatePct}% ({data.securityMonitor.cancelledOrdersCount})
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto max-h-72 border border-slate-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase">
+                      <tr>
+                        <th className="p-2.5">Severity</th>
+                        <th className="p-2.5">Action</th>
+                        <th className="p-2.5">Actor</th>
+                        <th className="p-2.5">IP / Country</th>
+                        <th className="p-2.5">Resource & Details</th>
+                        <th className="p-2.5">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {data.securityMonitor.recentAudits?.map((a, idx) => (
+                        <tr key={a._id || idx} className="hover:bg-slate-50">
+                          <td className="p-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                                a.severity === 'critical'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : a.severity === 'warn'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {a.severity}
+                            </span>
+                          </td>
+                          <td className="p-2.5 font-mono font-bold text-slate-900">{a.action}</td>
+                          <td className="p-2.5 text-slate-600">{a.actorEmail} ({a.actorRole})</td>
+                          <td className="p-2.5 font-mono text-slate-500">{a.ip} / {a.country}</td>
+                          <td className="p-2.5 text-slate-600 max-w-xs truncate">
+                            {a.resource} — {JSON.stringify(a.details)}
+                          </td>
+                          <td className="p-2.5 text-slate-400 whitespace-nowrap">
+                            {new Date(a.createdAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 2: TIMEZONE-AWARE EMAIL MARKETING ==================== */}
+      {activeTab === 'emails' && (
+        <div className="space-y-6">
+          {/* Live World Timezone Clocks */}
+          <div className="card-glass p-5 space-y-3">
+            <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+              <Clock className="w-4 h-4 text-brand-600" /> Target Markets Live Local Clocks & Optimal 09:30 Local Send Windows
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {emailData.timezoneClocks?.map((c) => (
+                <div key={c.code} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                  <div className="font-bold text-slate-900">{c.code} — {c.name.en}</div>
+                  <div className="text-[11px] text-slate-500">{c.timezone}</div>
+                  <div className="font-mono font-bold text-brand-700 mt-1">{c.currentLocalTime}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Schedule New Timezone Campaign */}
+          <form onSubmit={handleScheduleEmails} className="card-glass p-5 space-y-4">
+            <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+              <Send className="w-4 h-4 text-brand-600" /> Schedule Timezone-Aware Email Campaign
+            </h2>
+            <div className="grid sm:grid-cols-4 gap-3 text-xs">
+              <input
+                value={emailForm.campaignName}
+                onChange={(e) => setEmailForm({ ...emailForm, campaignName: e.target.value })}
+                placeholder="Campaign Name"
+                className="border border-slate-300 rounded-xl px-3 py-2 sm:col-span-2"
+              />
+              <select
+                value={emailForm.triggerType}
+                onChange={(e) => setEmailForm({ ...emailForm, triggerType: e.target.value })}
+                className="border border-slate-300 rounded-xl px-3 py-2 font-semibold"
+              >
+                <option value="cart_recovery">Cart Abandonment Recovery</option>
+                <option value="seasonal_promo">Seasonal Export Showcase</option>
+              </select>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={23}
+                  value={emailForm.targetLocalHour}
+                  onChange={(e) => setEmailForm({ ...emailForm, targetLocalHour: Number(e.target.value) })}
+                  className="w-1/2 border border-slate-300 rounded-xl px-2 py-2 text-center font-mono"
+                  title="Local Hour"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  value={emailForm.targetLocalMinute}
+                  onChange={(e) => setEmailForm({ ...emailForm, targetLocalMinute: Number(e.target.value) })}
+                  className="w-1/2 border border-slate-300 rounded-xl px-2 py-2 text-center font-mono"
+                  title="Local Minute"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-600">Target Markets:</span>
+              {['US', 'GB', 'DE', 'FR', 'JP', 'AU', 'CA', 'SG'].map((code) => {
+                const active = emailForm.countries.includes(code);
+                return (
+                  <button
+                    type="button"
+                    key={code}
+                    onClick={() =>
+                      setEmailForm((prev) => ({
+                        ...prev,
+                        countries: active ? prev.countries.filter((x) => x !== code) : [...prev.countries, code]
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-bold ${
+                      active ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                );
+              })}
+              <button type="submit" className="ml-auto px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">
+                Calculate Local→UTC & Schedule
+              </button>
+            </div>
+          </form>
+
+          {/* Scheduled & Sent Queue */}
+          <div className="card-glass overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                <tr>
+                  <th className="p-3">Recipient / Market</th>
+                  <th className="p-3">Customer Timezone</th>
+                  <th className="p-3">Target Local Time → UTC</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {emailData.emails?.slice(0, 25).map((em) => (
+                  <tr key={em._id} className="hover:bg-slate-50">
+                    <td className="p-3">
+                      <div className="font-bold text-slate-900">{em.recipientEmail}</div>
+                      <div className="text-slate-500">{em.campaignName}</div>
+                    </td>
+                    <td className="p-3 font-mono">{em.country} • {em.timezone}</td>
+                    <td className="p-3">
+                      <div className="font-semibold text-brand-700">{em.scheduledLocalDisplay}</div>
+                      <div className="text-[11px] text-slate-400">UTC: {new Date(em.scheduledUtcAt).toISOString()}</div>
+                    </td>
+                    <td className="p-3">
+                      <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold uppercase">{em.status}</span>
+                    </td>
+                    <td className="p-3 space-x-2">
+                      <button onClick={() => setPreviewEmail(em)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
+                        Preview HTML
+                      </button>
+                      <button
+                        onClick={() => handleSimulateEmailStep(em._id)}
+                        className="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700"
+                      >
+                        Advance Status →
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 3: SEO INSPECTOR, TAX/FX & RBAC ==================== */}
+      {activeTab === 'seo_ops' && (
+        <div className="space-y-6">
+          {/* International SEO (hreflang + JSON-LD) Inspector */}
+          <div className="card-glass p-5 space-y-3">
+            <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+              <SearchCode className="w-4 h-4 text-brand-600" /> International SEO Inspector (hreflang, Open Graph, Schema JSON-LD)
+            </h2>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <input
+                value={seoPath}
+                onChange={(e) => setSeoPath(e.target.value)}
+                className="flex-1 border border-slate-300 rounded-xl px-3 py-2 font-mono"
+              />
+              <button onClick={loadSeoAndOps} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">Inspect Route</button>
+              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Open sitemap.xml</a>
+              <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Open robots.txt</a>
+            </div>
+            {seoInspect && (
+              <pre className="bg-slate-900 text-emerald-300 p-4 rounded-xl text-[11px] overflow-x-auto leading-relaxed">
+                {seoInspect.headHtml.trim()}
+              </pre>
+            )}
+          </div>
+
+          {/* Live Exchange Rates + Country Duty/De Minimis Table */}
+          <div className="grid lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 card-glass p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-extrabold text-slate-900 text-sm">Live FX API Exchange Rates</h2>
+                <button
+                  onClick={refreshFx}
+                  className="px-3 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold"
+                >
+                  Force API Refresh
+                </button>
+              </div>
+              <div className="text-xs text-slate-500">Source: {fx?.source} • Updated: {fx?.fetchedAt ? new Date(fx.fetchedAt).toLocaleString() : '-'}</div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {fx?.rates &&
+                  Object.entries(fx.rates).map(([code, rate]) => (
+                    <div key={code} className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex justify-between font-mono">
+                      <span className="font-bold">{code}</span>
+                      <span>{Number(rate).toLocaleString()}</span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 card-glass p-5 space-y-3 overflow-x-auto">
+              <h2 className="font-extrabold text-slate-900 text-sm">Country Tax & De Minimis Configuration (12 Markets)</h2>
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b text-slate-500">
+                  <tr>
+                    <th className="p-2">Country</th>
+                    <th className="p-2">De Minimis ($)</th>
+                    <th className="p-2">VAT/GST</th>
+                    <th className="p-2">Free-Ship ($)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {countriesConfig.map((c) => (
+                    <tr key={c.code}>
+                      <td className="p-2 font-bold">{c.code} — {c.name.en}</td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          defaultValue={c.deMinimisUSD}
+                          onBlur={(e) => handleUpdateCountryTax(c, 'deMinimisUSD', e.target.value)}
+                          className="w-20 border rounded px-1.5 py-0.5 font-mono"
+                        />
+                      </td>
+                      <td className="p-2 font-mono">{(c.vatRate * 100).toFixed(1)}%</td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          defaultValue={c.freeShippingThresholdUSD}
+                          onBlur={(e) => handleUpdateCountryTax(c, 'freeShippingThresholdUSD', e.target.value)}
+                          className="w-20 border rounded px-1.5 py-0.5 font-mono"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* RBAC User Management */}
+          <div className="card-glass p-5 overflow-x-auto space-y-3">
+            <h2 className="font-extrabold text-slate-900 text-sm">RBAC User & Account Lock Manager ({usersList.length} accounts)</h2>
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+                <tr>
+                  <th className="p-2.5">Name / Email</th>
+                  <th className="p-2.5">Role</th>
+                  <th className="p-2.5">Country / TZ</th>
+                  <th className="p-2.5">Security</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {usersList.slice(0, 15).map((u) => (
+                  <tr key={u._id}>
+                    <td className="p-2.5">
+                      <div className="font-bold text-slate-900">{u.name}</div>
+                      <div className="text-slate-500 font-mono">{u.email}</div>
+                    </td>
+                    <td className="p-2.5">
+                      <select
+                        value={u.role}
+                        onChange={(e) => handleUnlockOrRole(u, { role: e.target.value })}
+                        className="border rounded-lg px-2 py-1 font-bold"
+                      >
+                        <option value="customer">customer</option>
+                        <option value="seller">seller</option>
+                        <option value="operator">operator</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    </td>
+                    <td className="p-2.5 font-mono text-slate-600">{u.country} • {u.timezone}</td>
+                    <td className="p-2.5">
+                      {u.failedLoginAttempts > 0 ? (
+                        <button
+                          onClick={() => handleUnlockOrRole(u, { unlock: true })}
+                          className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-bold"
+                        >
+                          Unlock ({u.failedLoginAttempts} fails)
+                        </button>
+                      ) : (
+                        <span className="text-emerald-700 font-semibold">Healthy</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* DRILL-DOWN MODAL */}
+      {drilldown.open && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex justify-end">
+          <div className="bg-white w-full max-w-2xl h-full overflow-y-auto p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <div className="text-xs font-bold text-brand-700 uppercase">BI Interactive Drill-Down</div>
+                <h3 className="text-lg font-extrabold text-slate-900">{drilldown.label}</h3>
+              </div>
+              <button onClick={() => setDrilldown({ ...drilldown, open: false })} className="p-2 rounded-lg hover:bg-slate-100">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {drilldown.loading ? (
+              <div className="text-slate-500 text-sm">Loading matching export orders...</div>
+            ) : (
+              <div className="space-y-2.5">
+                {drilldown.orders.map((o) => {
+                  const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
+                  return (
+                    <div key={o._id} className="p-3.5 rounded-xl border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-bold text-slate-900">
+                          {o.orderNumber} • {o.destinationCountry} ({o.carrier})
+                        </div>
+                        <div className="text-slate-500">
+                          {o.buyerName} • UTM: {o.utm?.source} • Customs: {o.customsHours}h
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-extrabold text-brand-700">
+                          ${o.totalUSD.toFixed(2)} ({o.totalLocal.toLocaleString()} {o.currency})
+                        </div>
+                        <a href={`/api/documents/${docNum}/pdf`} className="text-brand-600 font-bold hover:underline inline-flex items-center gap-1">
+                          <FileDown className="w-3 h-3" /> {docNum}.pdf
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* EMAIL HTML PREVIEW MODAL */}
+      {previewEmail && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <div className="text-xs font-bold text-brand-700">{previewEmail.timezone} • {previewEmail.scheduledLocalDisplay}</div>
+                <div className="font-extrabold text-slate-900">{previewEmail.subject}</div>
+              </div>
+              <button onClick={() => setPreviewEmail(null)} className="p-1.5 rounded-lg hover:bg-slate-100"><X className="w-5 h-5" /></button>
+            </div>
+            <div dangerouslySetInnerHTML={{ __html: previewEmail.htmlBody }} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

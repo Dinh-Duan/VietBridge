@@ -1,0 +1,257 @@
+import express from 'express';
+import EventLog from '../models/EventLog.js';
+import EmailCampaign from '../models/EmailCampaign.js';
+import CountryConfig from '../models/CountryConfig.js';
+import User from '../models/User.js';
+import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
+import { scheduleTimezoneEmail, computeTimezoneSchedule } from '../services/emailService.js';
+import { recordAudit } from '../services/auditService.js';
+import { emitRealtime } from '../services/realtimeService.js';
+
+const router = express.Router();
+
+// First-party Event Tracking (measures UTM sources & shipping abandonment)
+router.post('/events', optionalAuth, async (req, res) => {
+  try {
+    const {
+      sessionId = 'anon',
+      eventType = 'page_view',
+      path = '/',
+      productId = null,
+      category = '',
+      country = 'US',
+      currency = 'USD',
+      cartValueUSD = 0,
+      shippingFeeUSD = 0,
+      shippingRatio = 0,
+      utmSource = 'direct',
+      utmMedium = 'none',
+      utmCampaign = 'organic',
+      deviceType = 'desktop'
+    } = req.body;
+
+    // Simple bot/click-fraud burst heuristic: > 25 events from same session in 15 seconds
+    const recentCount = await EventLog.countDocuments({
+      sessionId,
+      createdAt: { $gte: new Date(Date.now() - 15000) }
+    });
+    const isSuspiciousBot = recentCount > 25;
+
+    const ev = await EventLog.create({
+      sessionId,
+      userId: req.user?._id || null,
+      eventType,
+      path,
+      productId: productId || null,
+      category,
+      country: String(country).toUpperCase(),
+      currency: String(currency).toUpperCase(),
+      cartValueUSD: Number(cartValueUSD) || 0,
+      shippingFeeUSD: Number(shippingFeeUSD) || 0,
+      shippingRatio: Number(shippingRatio) || 0,
+      utmSource: utmSource || 'direct',
+      utmMedium: utmMedium || 'none',
+      utmCampaign: utmCampaign || 'organic',
+      deviceType,
+      ip: req.ip,
+      isSuspiciousBot
+    });
+
+    if (isSuspiciousBot) {
+      await recordAudit({
+        action: 'BOT_CLICK_BURST',
+        severity: 'critical',
+        ip: req.ip,
+        country: ev.country,
+        resource: ev.path,
+        details: { sessionId, recentCount, utmSource: ev.utmSource }
+      });
+    }
+
+    if (['add_to_cart', 'cart_abandoned', 'begin_checkout'].includes(eventType)) {
+      emitRealtime('funnel:event', {
+        eventType,
+        country: ev.country,
+        utmSource: ev.utmSource,
+        cartValueUSD: ev.cartValueUSD,
+        shippingRatio: ev.shippingRatio
+      });
+    }
+
+    res.status(201).json({ ok: true, id: ev._id });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// International UTM Landing Pages catalog
+router.get('/campaigns', (_req, res) => {
+  res.json({
+    campaigns: [
+      {
+        slug: 'us-handicrafts',
+        country: 'US',
+        currency: 'USD',
+        lang: 'en',
+        category: 'handicrafts',
+        voucherCode: 'WELCOMEUS10',
+        utmSource: 'google_ads',
+        utmMedium: 'cpc',
+        utmCampaign: 'us_craft_q4',
+        headline: {
+          en: 'Vietnamese handwoven rattan for the US market',
+          vi: 'Mây tre đan Việt Nam giao sang Mỹ'
+        },
+        subheadline: {
+          en: 'Discover pieces from Phu Vinh and Quang Nam workshops. Check estimated delivery costs at checkout.',
+          vi: 'Khám phá sản phẩm từ xưởng Phú Vinh và Quảng Nam. Xem phí giao hàng ước tính khi thanh toán.'
+        }
+      },
+      {
+        slug: 'eu-specialty-coffee',
+        country: 'DE',
+        currency: 'EUR',
+        lang: 'en',
+        category: 'coffee_tea',
+        voucherCode: 'EUCRAFT15',
+        utmSource: 'meta_intl',
+        utmMedium: 'paid_social',
+        utmCampaign: 'eu_coffee_export',
+        headline: {
+          en: 'Vietnamese specialty coffee and tea for Germany',
+          vi: 'Cà phê và trà đặc sản Việt Nam giao sang Đức'
+        },
+        subheadline: {
+          en: 'Explore Cau Dat coffee and Shan Tuyet tea. Save the offer code for eligible orders.',
+          vi: 'Khám phá cà phê Cầu Đất và trà Shan Tuyết. Lưu mã ưu đãi để dùng cho đơn đủ điều kiện.'
+        }
+      },
+      {
+        slug: 'jp-artisan-ceramics',
+        country: 'JP',
+        currency: 'JPY',
+        lang: 'en',
+        category: 'ceramics',
+        voucherCode: 'JPTEA10',
+        utmSource: 'pinterest',
+        utmMedium: 'social',
+        utmCampaign: 'apac_specialty',
+        headline: {
+          en: 'Ceramics from Bat Trang and Chu Dau for Japan',
+          vi: 'Gốm Bát Tràng và Chu Đậu giao sang Nhật'
+        },
+        subheadline: {
+          en: 'Shock-proof export packaging with automated Narita customs documentation & JPY pricing.',
+          vi: 'Đóng gói chống sốc chuẩn xuất khẩu, thông quan nhanh tại Narita và niêm yết giá theo Yên Nhật.'
+        }
+      }
+    ]
+  });
+});
+
+// Admin: List Timezone-aware Email Marketing campaigns + TZ vs Generic stats
+router.get('/emails', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    const emails = await EmailCampaign.find().sort({ createdAt: -1 }).limit(120).lean();
+    const countries = await CountryConfig.find().select('code name timezone').lean();
+
+    // Live timezone clock snapshot for each target market
+    const timezoneClocks = countries.map((c) => {
+      const s = computeTimezoneSchedule(c.timezone, 9, 30);
+      return {
+        code: c.code,
+        name: c.name,
+        timezone: c.timezone,
+        currentLocalTime: s.currentLocalTime,
+        nextOptimalSendLocal: s.scheduledLocalDisplay,
+        nextOptimalSendUtc: s.scheduledUtcAt
+      };
+    });
+
+    res.json({ emails, timezoneClocks });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Admin: Create & Schedule a Timezone-Aware Email Campaign across chosen target countries
+router.post('/emails/schedule', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    const {
+      campaignName = 'Global Morning Showcase',
+      triggerType = 'seasonal_promo',
+      countries = ['US', 'DE', 'JP'],
+      targetLocalHour = 9,
+      targetLocalMinute = 30,
+      voucherCode = 'FREESHIP120',
+      language = 'en'
+    } = req.body;
+
+    const targetCountries = Array.isArray(countries) && countries.length ? countries : ['US'];
+    const configs = await CountryConfig.find({ code: { $in: targetCountries } }).lean();
+    const cfgMap = new Map(configs.map((c) => [c.code, c]));
+
+    const buyers = await User.find({
+      role: 'customer',
+      country: { $in: targetCountries },
+      emailMarketingOptIn: true
+    }).lean();
+
+    const created = [];
+    for (const countryCode of targetCountries) {
+      const cfg = cfgMap.get(countryCode);
+      if (!cfg) continue;
+      const countryBuyers = buyers.filter((b) => b.country === countryCode);
+      const targets =
+        countryBuyers.length > 0
+          ? countryBuyers
+          : [{ email: `buyer.${countryCode.toLowerCase()}@vietbridge.test`, name: `${cfg.name.en} Buyer` }];
+
+      for (const recipient of targets.slice(0, 2)) {
+        const rec = await scheduleTimezoneEmail({
+          campaignName: `${campaignName} (${countryCode})`,
+          triggerType,
+          recipientEmail: recipient.email,
+          recipientName: recipient.name,
+          country: countryCode,
+          timezone: cfg.timezone,
+          language,
+          targetLocalHour: Number(targetLocalHour),
+          targetLocalMinute: Number(targetLocalMinute),
+          voucherCode,
+          utmCampaign: 'tz_morning_recovery',
+          isTimezoneOptimized: true
+        });
+        created.push(rec);
+      }
+    }
+
+    res.status(201).json({ createdCount: created.length, campaigns: created });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Admin: Simulate sending / opening / clicking a scheduled email for live demo
+router.post('/emails/:id/simulate-send', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    const email = await EmailCampaign.findById(req.params.id);
+    if (!email) return res.status(404).json({ message: 'Email campaign not found' });
+
+    const nextMap = {
+      scheduled: 'sent',
+      sent: 'opened',
+      opened: 'clicked',
+      clicked: 'clicked'
+    };
+    email.status = req.body.status || nextMap[email.status] || 'sent';
+    if (!email.sentAt) email.sentAt = new Date();
+    await email.save();
+
+    res.json({ email });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+export default router;

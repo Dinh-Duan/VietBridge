@@ -1,0 +1,136 @@
+import 'dotenv/config';
+import http from 'http';
+import fs from 'fs';
+import express from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { Server as SocketIOServer } from 'socket.io';
+
+import { connectDB, disconnectDB } from './config/db.js';
+import { getRsaKeys } from './config/keys.js';
+import { frontendDist, frontendIndex } from './config/paths.js';
+import { runSeed } from './seed/seedData.js';
+import { setSocketIO } from './services/realtimeService.js';
+import { readAuthSession } from './middleware/auth.js';
+import { sanitizeMiddleware, csrfOriginCheck, apiRateLimiter } from './middleware/security.js';
+
+import authRoutes from './routes/auth.js';
+import productRoutes from './routes/products.js';
+import pricingRoutes from './routes/pricing.js';
+import orderRoutes from './routes/orders.js';
+import documentRoutes from './routes/documents.js';
+import marketingRoutes from './routes/marketing.js';
+import analyticsRoutes from './routes/analytics.js';
+import seoRoutes, { serveSeoInjectedSpa } from './routes/seo.js';
+
+const app = express();
+const server = http.createServer(app);
+
+const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const PORT = Number(process.env.PORT || 5000);
+
+// Socket.IO Real-time Bridge (Storefront <-> Admin BI Dashboard & Security Monitor)
+const io = new SocketIOServer(server, {
+  cors: {
+    origin: [CLIENT_URL, process.env.PUBLIC_BASE_URL || 'http://localhost:5000', 'http://localhost:5173', 'http://localhost:5000'],
+    credentials: true
+  }
+});
+setSocketIO(io);
+io.engine.use(cookieParser());
+
+io.use(async (socket, next) => {
+  try {
+    const session = await readAuthSession(socket.request.cookies?.vb_token);
+    if (session?.user.role === 'admin') {
+      socket.data.userId = String(session.user._id);
+      socket.data.expiresAt = session.expiresAt;
+      return next();
+    }
+  } catch {
+    // An invalid JWT never joins the private admin stream.
+  }
+  return next(new Error('Admin session required'));
+});
+
+io.on('connection', (socket) => {
+  socket.join(['admin', `user:${socket.data.userId}`]);
+  const expiration = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.expiresAt - Date.now()));
+  socket.once('disconnect', () => clearTimeout(expiration));
+  socket.emit('realtime:connected', { status: 'connected', id: socket.id });
+});
+
+// Security Headers + CORS + Body & Cookie Parsers + Sanitization + CSRF Check
+app.use(
+  helmet({
+    contentSecurityPolicy: false, // allow Google Fonts, Unsplash & VietQR images cleanly
+    crossOriginEmbedderPolicy: false
+  })
+);
+app.use(
+  cors({
+    origin: [CLIENT_URL, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5000'],
+    credentials: true
+  })
+);
+app.use(express.json({ limit: '2mb' }));
+app.use(cookieParser());
+app.use(sanitizeMiddleware);
+app.use('/api', apiRateLimiter);
+app.use('/api', csrfOriginCheck);
+
+// SEO routes (/robots.txt, /sitemap.xml, /api/seo/inspect)
+app.use('/', seoRoutes);
+
+// Health Check
+app.get('/api/health', (_req, res) => {
+  const { fingerprint } = getRsaKeys();
+  res.json({
+    status: 'ok',
+    service: 'VietBridge Export API',
+    rsaPublicKeyFingerprint: fingerprint,
+    timestamp: new Date().toISOString()
+  });
+});
+
+// REST API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/pricing', pricingRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/documents', documentRoutes);
+app.use('/api/marketing', marketingRoutes);
+app.use('/api/analytics', analyticsRoutes);
+
+// Serve built React SPA with Dynamic International SEO (hreflang, OG, JSON-LD) Injection
+if (fs.existsSync(frontendIndex)) {
+  app.use(express.static(frontendDist, { index: false }));
+  app.get('*', serveSeoInjectedSpa);
+}
+
+async function start() {
+  try {
+    getRsaKeys();
+    await connectDB();
+    await runSeed({ force: false });
+
+    server.listen(PORT, () => {
+      console.log(`\n=======================================================`);
+      console.log(` VietBridge Export Server running on http://localhost:${PORT}`);
+      console.log(` Health Check : http://localhost:${PORT}/api/health`);
+      console.log(` Sitemap XML  : http://localhost:${PORT}/sitemap.xml`);
+      console.log(`=======================================================\n`);
+    });
+  } catch (err) {
+    console.error('[Startup Error]', err);
+    process.exit(1);
+  }
+}
+
+process.on('SIGINT', async () => {
+  await disconnectDB();
+  process.exit(0);
+});
+
+start();

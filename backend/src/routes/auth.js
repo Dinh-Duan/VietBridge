@@ -1,0 +1,261 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import User from '../models/User.js';
+import {
+  signAuthToken,
+  setAuthCookie,
+  clearAuthCookie,
+  optionalAuth,
+  requireAuth,
+  requireRoles
+} from '../middleware/auth.js';
+import { authRateLimiter } from '../middleware/security.js';
+import { recordAudit } from '../services/auditService.js';
+import { disconnectUserSockets } from '../services/realtimeService.js';
+
+const router = express.Router();
+const portalRoles = new Map([
+  ['customer', 'customer'],
+  ['admin', 'admin'],
+  ['seller', 'seller'],
+  ['operator', 'operator']
+]);
+
+function sanitizeUser(u) {
+  return {
+    id: u._id,
+    _id: u._id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    shopName: u.shopName,
+    originProvince: u.originProvince,
+    preferredLang: u.preferredLang,
+    preferredCurrency: u.preferredCurrency,
+    country: u.country,
+    timezone: u.timezone,
+    shippingAddress: u.shippingAddress,
+    emailMarketingOptIn: u.emailMarketingOptIn,
+    isActive: u.isActive,
+    createdAt: u.createdAt
+  };
+}
+
+router.post('/register', authRateLimiter, async (req, res) => {
+  try {
+    const {
+      name,
+      email,
+      password,
+      role = 'customer',
+      country = 'US',
+      timezone = 'America/New_York',
+      preferredCurrency = 'USD',
+      preferredLang = 'en'
+    } = req.body;
+
+    if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' || !email.trim() ||
+        typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ message: 'Name, valid email, and password (min 6 chars) are required.' });
+    }
+
+    if (role !== 'customer') {
+      return res.status(403).json({ error: 'FORBIDDEN_ROLE', message: 'Public registration is for buyer accounts.' });
+    }
+
+    const existing = await User.findOne({ email: String(email).toLowerCase().trim() });
+    if (existing) {
+      return res.status(409).json({ message: 'Email is already registered.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      name: String(name).trim(),
+      email: String(email).toLowerCase().trim(),
+      passwordHash,
+      role: 'customer',
+      country,
+      timezone,
+      preferredCurrency,
+      preferredLang
+    });
+
+    const token = signAuthToken(user);
+    setAuthCookie(res, token);
+
+    await recordAudit({
+      action: 'USER_REGISTERED',
+      severity: 'info',
+      actor: user,
+      ip: req.ip,
+      country: user.country,
+      resource: 'POST /api/auth/register',
+      details: { role: user.role }
+    });
+
+    return res.status(201).json({ user: sanitizeUser(user) });
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ message: 'Email is already registered.' });
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/login/:portal?', authRateLimiter, async (req, res) => {
+  try {
+    const portalRole = portalRoles.get(req.params.portal || 'customer');
+    if (!portalRole) return res.status(404).json({ message: 'Sign-in portal not found.' });
+    const { email, password } = req.body;
+    if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
+      return res.status(400).json({ message: 'Email and password are required.' });
+    }
+
+    const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+    if (!user) {
+      await recordAudit({
+        action: 'LOGIN_FAILED',
+        severity: 'warn',
+        ip: req.ip,
+        resource: 'POST /api/auth/login',
+        details: { email, reason: 'User not found' }
+      });
+      return res.status(401).json({ message: 'Invalid email or password.' });
+    }
+
+    if (user.lockUntil && user.lockUntil > new Date()) {
+      const waitMin = Math.ceil((user.lockUntil - new Date()) / 60000);
+      return res.status(423).json({
+        error: 'ACCOUNT_LOCKED',
+        message: `Account temporarily locked due to repeated failed attempts. Try again in ${waitMin} min.`
+      });
+    }
+
+    if (!user.isActive) {
+      return res.status(403).json({ message: 'Account has been suspended by administrator.' });
+    }
+
+    const ok = await bcrypt.compare(password, user.passwordHash);
+    if (!ok) {
+      user.failedLoginAttempts += 1;
+      if (user.failedLoginAttempts >= 5) {
+        user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+        await user.save();
+        await recordAudit({
+          action: 'BRUTE_FORCE_LOCK',
+          severity: 'critical',
+          actor: user,
+          ip: req.ip,
+          country: user.country,
+          resource: 'POST /api/auth/login',
+          details: { failedAttempts: user.failedLoginAttempts, lockedMinutes: 15 }
+        });
+        return res.status(423).json({
+          error: 'BRUTE_FORCE_LOCK',
+          message: 'Account locked for 15 minutes after 5 failed login attempts.'
+        });
+      }
+      await user.save();
+      await recordAudit({
+        action: 'LOGIN_FAILED',
+        severity: 'warn',
+        actor: user,
+        ip: req.ip,
+        country: user.country,
+        resource: 'POST /api/auth/login',
+        details: { attempt: user.failedLoginAttempts }
+      });
+      return res.status(401).json({
+        message: `Invalid email or password (${user.failedLoginAttempts}/5 attempts).`
+      });
+    }
+
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    await user.save();
+
+    if (user.role !== portalRole) {
+      return res.status(403).json({
+        error: 'FORBIDDEN_ROLE',
+        message: 'This account does not have access to this sign-in portal.'
+      });
+    }
+
+    const token = signAuthToken(user);
+    setAuthCookie(res, token);
+
+    return res.json({ user: sanitizeUser(user) });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/logout', optionalAuth, (req, res) => {
+  if (req.user) disconnectUserSockets(req.user._id);
+  clearAuthCookie(res);
+  res.json({ ok: true });
+});
+
+router.get('/me', requireAuth, (req, res) => {
+  res.json({ user: sanitizeUser(req.user) });
+});
+
+router.patch('/profile', requireAuth, async (req, res) => {
+  try {
+    const allowed = [
+      'name',
+      'shopName',
+      'originProvince',
+      'preferredLang',
+      'preferredCurrency',
+      'country',
+      'timezone',
+      'shippingAddress',
+      'emailMarketingOptIn'
+    ];
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) req.user[key] = req.body[key];
+    }
+    await req.user.save();
+    res.json({ user: sanitizeUser(req.user) });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Admin RBAC user management
+router.get('/users', requireAuth, requireRoles('admin'), async (_req, res) => {
+  const users = await User.find().select('-passwordHash').sort({ createdAt: -1 }).lean();
+  res.json({ users });
+});
+
+router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    const { role, isActive, unlock } = req.body;
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ message: 'User not found' });
+
+    const previousRole = target.role;
+    if (portalRoles.has(role)) target.role = role;
+    if (typeof isActive === 'boolean') target.isActive = isActive;
+    if (unlock) {
+      target.failedLoginAttempts = 0;
+      target.lockUntil = null;
+    }
+    await target.save();
+    if (previousRole !== target.role || !target.isActive) disconnectUserSockets(target._id);
+
+    await recordAudit({
+      action: 'ADMIN_USER_UPDATED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      resource: `PATCH /api/auth/users/${target._id}`,
+      details: { targetEmail: target.email, role: target.role, isActive: target.isActive }
+    });
+
+    res.json({ user: sanitizeUser(target) });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+export default router;
