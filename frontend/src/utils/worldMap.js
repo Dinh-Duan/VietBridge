@@ -4,14 +4,43 @@ import worldAtlas from 'world-atlas/countries-110m.json';
 
 let registered = false;
 
+function hasAntimeridianJump(ring) {
+  for (let i = 1; i < ring.length; i++) {
+    if (Math.abs(ring[i][0] - ring[i - 1][0]) > 180) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sanitizeGeometry(geometry) {
+  if (!geometry) return geometry;
+  if (geometry.type === 'Polygon') {
+    const cleanRings = geometry.coordinates.filter((ring) => !hasAntimeridianJump(ring));
+    return cleanRings.length ? { ...geometry, coordinates: cleanRings } : null;
+  }
+  if (geometry.type === 'MultiPolygon') {
+    const cleanPolys = geometry.coordinates
+      .map((poly) => poly.filter((ring) => !hasAntimeridianJump(ring)))
+      .filter((poly) => poly.length > 0);
+    return cleanPolys.length ? { ...geometry, coordinates: cleanPolys } : null;
+  }
+  return geometry;
+}
+
 export function ensureWorldMapRegistered() {
   if (registered) return;
   const geoJson = topojson.feature(worldAtlas, worldAtlas.objects.countries);
-  // Normalize names for clean matching with CountryConfig.mapName
-  geoJson.features.forEach((f) => {
-    if (!f.properties) f.properties = {};
-    if (!f.properties.name && f.id) f.properties.name = String(f.id);
-  });
-  echarts.registerMap('world', geoJson);
+  const cleanFeatures = geoJson.features
+    .map((f) => {
+      const properties = { ...(f.properties || {}) };
+      if (!properties.name && f.id) properties.name = String(f.id);
+      const geometry = sanitizeGeometry(f.geometry);
+      if (!geometry) return null;
+      return { ...f, properties, geometry };
+    })
+    .filter(Boolean);
+
+  echarts.registerMap('world', { ...geoJson, features: cleanFeatures });
   registered = true;
 }

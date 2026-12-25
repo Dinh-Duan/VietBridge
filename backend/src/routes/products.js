@@ -1,7 +1,11 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
+import Review from '../models/Review.js';
+import ProductQuestion from '../models/ProductQuestion.js';
+import Order from '../models/Order.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { createNotification } from '../services/notificationService.js';
 
 const router = express.Router();
 
@@ -18,6 +22,8 @@ router.get('/', async (req, res) => {
       category,
       search,
       sellerId,
+      originProvince,
+      minRating,
       minPrice,
       maxPrice,
       featured,
@@ -30,6 +36,12 @@ router.get('/', async (req, res) => {
     const filter = { isActive: true };
     if (category && category !== 'all') filter.category = category;
     if (sellerId && mongoose.isValidObjectId(sellerId)) filter.sellerId = sellerId;
+    if (originProvince && originProvince !== 'all') {
+      filter.originProvince = new RegExp(`^${String(originProvince).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    }
+    if (minRating !== undefined && minRating !== '' && Number(minRating) > 0) {
+      filter.rating = { $gte: Number(minRating) };
+    }
     if (featured === 'true') filter.featured = true;
     if (inStock === 'true') filter.stock = { $gt: 0 };
 
@@ -53,6 +65,7 @@ router.get('/', async (req, res) => {
 
     const sortMap = {
       featured: { featured: -1, rating: -1 },
+      rating_desc: { rating: -1, reviewCount: -1 },
       price_asc: { priceUSD: 1 },
       price_desc: { priceUSD: -1 },
       weight_asc: { weightKg: 1 },
@@ -62,23 +75,108 @@ router.get('/', async (req, res) => {
     const pageNum = Math.max(1, Math.min(10000, parseInt(page, 10) || 1));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 24));
 
-    const [products, total] = await Promise.all([
+    const [products, total, provinces] = await Promise.all([
       Product.find(filter)
         .sort({ ...(Object.hasOwn(sortMap, sort) ? sortMap[sort] : sortMap.featured), _id: 1 })
         .skip((pageNum - 1) * limitNum)
         .limit(limitNum)
         .lean(),
-      Product.countDocuments(filter)
+      Product.countDocuments(filter),
+      Product.distinct('originProvince', { isActive: true })
     ]);
 
     res.json({
       products,
+      facets: { provinces: provinces.filter(Boolean).sort() },
       pagination: {
         page: pageNum,
         limit: limitNum,
         total,
         totalPages: Math.ceil(total / limitNum)
       }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Fast live search autocomplete suggestions (must precede /:slugOrId)
+router.get('/suggest', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 1) return res.json({ suggestions: [] });
+    const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const suggestions = await Product.find({
+      isActive: true,
+      $or: [{ 'name.en': rx }, { 'name.vi': rx }, { hsCode: rx }, { sellerName: rx }, { originProvince: rx }]
+    })
+      .select('slug name priceUSD category images originProvince rating')
+      .limit(6)
+      .lean();
+    res.json({ suggestions });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Seller answers a product Q&A question (must precede /:slugOrId)
+router.patch('/questions/:questionId/answer', requireAuth, requireRoles('seller', 'admin'), async (req, res) => {
+  try {
+    const { questionId } = req.params;
+    if (!mongoose.isValidObjectId(questionId)) {
+      return res.status(404).json({ message: 'Question not found.' });
+    }
+    const qDoc = await ProductQuestion.findById(questionId);
+    if (!qDoc) return res.status(404).json({ message: 'Question not found.' });
+
+    const product = await Product.findById(qDoc.productId).select('sellerId slug name').lean();
+    if (req.user.role === 'seller' && String(product?.sellerId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'Only the owning workshop or admin can answer this question.' });
+    }
+
+    const answer = String(req.body.answer || '').trim();
+    if (answer.length < 2) return res.status(400).json({ message: 'Answer cannot be empty.' });
+
+    qDoc.answer = answer.slice(0, 1200);
+    qDoc.answeredByName = req.user.shopName || req.user.name;
+    qDoc.answeredByRole = req.user.role;
+    qDoc.answeredAt = new Date();
+    await qDoc.save();
+
+    await createNotification({
+      userId: qDoc.askerId,
+      type: 'qa',
+      title: `Câu hỏi về "${product?.name?.vi || 'sản phẩm'}" đã được trả lời`,
+      message: `${qDoc.answeredByName}: ${qDoc.answer.slice(0, 120)}`,
+      link: product?.slug ? `/vi/products/${product.slug}` : '/vi/catalog'
+    });
+
+    res.json({ question: qDoc });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Seller's Product Q&A inbox (must precede /:slugOrId)
+router.get('/seller/questions', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    const myProducts = await Product.find({ sellerId: req.user._id }).select('_id name slug').lean();
+    const productMap = new Map(myProducts.map((p) => [String(p._id), p]));
+    const productIds = myProducts.map((p) => p._id);
+
+    const questions = await ProductQuestion.find({ productId: { $in: productIds } })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.json({
+      questions: questions.map((q) => {
+        const prod = productMap.get(String(q.productId));
+        return {
+          ...q,
+          productName: prod?.name || { en: 'Product', vi: 'Sản phẩm' },
+          productSlug: prod?.slug || ''
+        };
+      })
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -92,6 +190,137 @@ router.get('/seller/mine', requireAuth, requireRoles('seller'), async (req, res)
     res.json({ products });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+router.get('/:slugOrId/reviews', async (req, res) => {
+  try {
+    const key = req.params.slugOrId;
+    const query = mongoose.isValidObjectId(key) ? { _id: key } : { slug: key };
+    const product = await Product.findOne(query).select('_id rating reviewCount').lean();
+    if (!product) return res.status(404).json({ message: 'Product not found' });
+
+    const reviews = await Review.find({ productId: product._id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({
+      reviews,
+      summary: {
+        avg: product.rating || 0,
+        count: product.reviewCount || reviews.length
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/:slugOrId/reviews', requireAuth, async (req, res) => {
+  try {
+    const key = req.params.slugOrId;
+    const query = mongoose.isValidObjectId(key) ? { _id: key } : { slug: key };
+    const product = await Product.findOne({ ...query, isActive: true });
+    if (!product) return res.status(404).json({ message: 'Product not found' });
+
+    const rating = Math.round(Number(req.body.rating));
+    const comment = String(req.body.comment || '').trim();
+    const title = String(req.body.title || '').trim().slice(0, 120);
+
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ message: 'Rating must be between 1 and 5.' });
+    }
+    if (comment.length < 3) {
+      return res.status(400).json({ message: 'Please write a short review (at least 3 characters).' });
+    }
+
+    const purchased = await Order.exists({
+      userId: req.user._id,
+      'items.productId': product._id,
+      status: { $ne: 'cancelled' }
+    });
+
+    const review = await Review.findOneAndUpdate(
+      { productId: product._id, userId: req.user._id },
+      {
+        $set: {
+          authorName: req.user.name,
+          country: req.user.country || 'US',
+          rating,
+          title,
+          comment: comment.slice(0, 1500),
+          verifiedPurchase: Boolean(purchased)
+        }
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    );
+
+    const agg = await Review.aggregate([
+      { $match: { productId: product._id } },
+      { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }
+    ]);
+    if (agg[0]) {
+      product.rating = Number(agg[0].avg.toFixed(1));
+      product.reviewCount = agg[0].count;
+      await product.save();
+    }
+
+    res.status(201).json({
+      review,
+      summary: { avg: product.rating, count: product.reviewCount }
+    });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+router.get('/:slugOrId/questions', async (req, res) => {
+  try {
+    const key = req.params.slugOrId;
+    const query = mongoose.isValidObjectId(key) ? { _id: key } : { slug: key };
+    const product = await Product.findOne(query).select('_id').lean();
+    if (!product) return res.status(404).json({ message: 'Product not found.' });
+
+    const questions = await ProductQuestion.find({ productId: product._id })
+      .sort({ createdAt: -1 })
+      .limit(40)
+      .lean();
+    res.json({ questions });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/:slugOrId/questions', requireAuth, async (req, res) => {
+  try {
+    const key = req.params.slugOrId;
+    const query = mongoose.isValidObjectId(key) ? { _id: key } : { slug: key };
+    const product = await Product.findOne({ ...query, isActive: true }).select('_id sellerId slug name').lean();
+    if (!product) return res.status(404).json({ message: 'Product not found.' });
+
+    const questionText = String(req.body.question || '').trim();
+    if (questionText.length < 4) {
+      return res.status(400).json({ message: 'Question must be at least 4 characters.' });
+    }
+
+    const created = await ProductQuestion.create({
+      productId: product._id,
+      askerId: req.user._id,
+      askerName: req.user.name,
+      question: questionText.slice(0, 800)
+    });
+
+    await createNotification({
+      userId: product.sellerId,
+      type: 'qa',
+      title: `Câu hỏi mới về ${product.name.vi || product.name.en}`,
+      message: `${req.user.name}: ${created.question.slice(0, 120)}`,
+      link: `/vi/products/${product.slug}`
+    });
+
+    res.status(201).json({ question: created });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
 });
 
@@ -175,8 +404,20 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
       'featured',
       'isActive'
     ];
+    const previousPriceUSD = product.priceUSD;
     for (const k of editable) {
       if (req.body[k] !== undefined) product[k] = req.body[k];
+    }
+    if (
+      req.body.priceUSD !== undefined &&
+      req.body.tierPricing === undefined &&
+      Number(req.body.priceUSD) !== previousPriceUSD
+    ) {
+      const nextPrice = Number(product.priceUSD);
+      product.tierPricing = [
+        { minQty: 5, priceUSD: Number((nextPrice * 0.92).toFixed(2)) },
+        { minQty: 15, priceUSD: Number((nextPrice * 0.85).toFixed(2)) }
+      ];
     }
     await product.save();
     res.json({ product });

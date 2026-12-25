@@ -1,25 +1,72 @@
-import React, { useState } from 'react';
-import { ArrowRight, Globe2, LogOut, Search, ShoppingBag, UserRound } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Globe2, Heart, LogOut, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
+import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
+import NotificationBell from './NotificationBell.jsx';
 
 export default function Navbar() {
-  const { user, logout, lang, t, country, setCountry, countries, currency, setCurrency, fx, cartCount, showToast } = useStorefront();
+  const {
+    user,
+    logout,
+    lang,
+    t,
+    country,
+    setCountry,
+    countries,
+    currency,
+    setCurrency,
+    fx,
+    formatPrice,
+    cartCount,
+    wishlistIds,
+    compareItems,
+    showToast
+  } = useStorefront();
   const { pathname, search } = useLocation();
   const [keyword, setKeyword] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const searchBoxRef = useRef(null);
   const navigate = useNavigate();
   const prefix = `/${lang}`;
   const vi = lang === 'vi';
   const currencies = fx?.currencies || [{ code: currency }];
 
+  useEffect(() => {
+    const q = keyword.trim();
+    if (q.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      apiRequest(`/api/products/suggest?q=${encodeURIComponent(q)}`)
+        .then((d) => setSuggestions(d.suggestions || []))
+        .catch(() => setSuggestions([]));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [keyword]);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setSuggestOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
   const submitSearch = (event) => {
     event.preventDefault();
     const term = keyword.trim();
+    setSuggestOpen(false);
     navigate(`${prefix}/catalog${term ? '?' + new URLSearchParams({ search: term }) : ''}`);
     setKeyword('');
   };
 
-  const navClass = ({ isActive }) => `whitespace-nowrap border-b-2 py-2.5 ${isActive ? 'border-brand-700 font-bold text-brand-800' : 'border-transparent hover:text-brand-700'}`;
+  const navClass = ({ isActive }) =>
+    `whitespace-nowrap border-b-2 py-2.5 text-xs sm:text-sm ${isActive ? 'border-brand-700 font-bold text-brand-800' : 'border-transparent hover:text-brand-700'}`;
 
   return (
     <header className="border-b border-[#e3e4d9] bg-white">
@@ -49,47 +96,104 @@ export default function Navbar() {
         </div>
       </div>
 
-      <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-4 md:grid-cols-[auto_1fr_auto] md:gap-6">
+      <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-3.5 md:grid-cols-[auto_1fr_auto] md:gap-5">
         <Link to={prefix} className="inline-flex w-fit items-center gap-2.5" aria-label="VietBridge Export">
           <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#234332] font-serif text-sm font-bold text-white">VB</span>
           <span className="font-serif text-xl font-bold tracking-tight text-[#234332]">VietBridge<span className="hidden sm:inline"> Export</span></span>
         </Link>
-        <form onSubmit={submitSearch} className="order-last col-span-2 flex min-w-0 items-center rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] md:order-none md:col-span-1">
-          <Search size={18} className="ml-3 shrink-0 text-brand-700" aria-hidden="true" />
-          <input
-            aria-label={vi ? 'Tìm sản phẩm' : 'Search products'}
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder={vi ? 'Tìm gốm, mây tre, cà phê…' : 'Search ceramics, rattan, coffee…'}
-            className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm"
-          />
-          <button type="submit" aria-label={vi ? 'Tìm kiếm' : 'Search'} className="p-2.5 text-brand-800 hover:bg-brand-50"><ArrowRight size={17} /></button>
-        </form>
-        <div className="flex items-center gap-3 text-sm font-semibold">
+
+        <div ref={searchBoxRef} className="relative order-last col-span-2 md:order-none md:col-span-1">
+          <form onSubmit={submitSearch} className="flex min-w-0 items-center rounded-lg border border-[#d9e0d5] bg-[#f7f8f4]">
+            <Search size={18} className="ml-3 shrink-0 text-brand-700" aria-hidden="true" />
+            <input
+              aria-label={vi ? 'Tìm sản phẩm' : 'Search products'}
+              value={keyword}
+              onFocus={() => setSuggestOpen(true)}
+              onChange={(e) => { setKeyword(e.target.value); setSuggestOpen(true); }}
+              placeholder={vi ? 'Tìm gốm, mây tre, cà phê, mã HS…' : 'Search ceramics, rattan, coffee, HS code…'}
+              className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
+            />
+            <button type="submit" aria-label={vi ? 'Tìm kiếm' : 'Search'} className="p-2.5 text-brand-800 hover:bg-brand-50"><ArrowRight size={17} /></button>
+          </form>
+
+          {suggestOpen && suggestions.length > 0 && (
+            <div className="absolute left-0 right-0 z-50 mt-1 overflow-hidden rounded-xl border border-[#e3e4d9] bg-white shadow-xl">
+              {suggestions.map((s) => {
+                const fallback = getFallbackProductImage(s.category);
+                return (
+                  <Link
+                    key={s._id}
+                    to={`${prefix}/products/${s.slug}`}
+                    onClick={() => { setSuggestOpen(false); setKeyword(''); }}
+                    className="flex items-center gap-3 px-3 py-2 hover:bg-[#f4f7f1] border-b last:border-b-0 border-slate-100"
+                  >
+                    <img
+                      src={s.images?.[0] || fallback}
+                      onError={(e) => { if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback; }}
+                      alt=""
+                      className="h-10 w-10 rounded-md object-cover bg-[#ebe9df] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold text-slate-900">{s.name[lang]}</div>
+                      <div className="text-[11px] text-slate-500">{s.originProvince}</div>
+                    </div>
+                    <strong className="text-xs font-bold text-brand-800 shrink-0">{formatPrice(s.priceUSD)}</strong>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-3 text-sm font-semibold">
+          {user && <NotificationBell lang={lang} />}
+          <Link to={`${prefix}/wishlist`} aria-label={vi ? 'Yêu thích' : 'Wishlist'} className="relative p-1.5 hover:text-rose-600" title={vi ? 'Yêu thích' : 'Wishlist'}>
+            <Heart size={19} aria-hidden="true" />
+            {wishlistIds.length > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white tabular-nums">
+                {wishlistIds.length}
+              </span>
+            )}
+          </Link>
+          {compareItems.length > 0 && (
+            <Link to={`${prefix}/compare`} aria-label={vi ? 'So sánh' : 'Compare'} className="relative p-1.5 hover:text-brand-700" title={vi ? 'So sánh' : 'Compare'}>
+              <Scale size={19} aria-hidden="true" />
+              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#234332] px-1 text-[10px] font-bold text-white tabular-nums">
+                {compareItems.length}
+              </span>
+            </Link>
+          )}
           {user ? (
             <>
-              <Link to={`${prefix}/orders`} aria-label={t.nav.orders} className="flex items-center gap-1.5 hover:text-brand-700">
-                <UserRound size={20} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.orders}</span>
+              <Link to={`${prefix}/orders`} aria-label={t.nav.orders} className="flex items-center gap-1 hover:text-brand-700">
+                <UserRound size={19} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.orders}</span>
+              </Link>
+              <Link to={`${prefix}/profile`} aria-label={vi ? 'Hồ sơ' : 'Profile'} className="hidden xl:inline text-xs font-bold text-brand-800 hover:underline">
+                {vi ? 'Hồ sơ' : 'Profile'}
               </Link>
               <button type="button" aria-label={t.nav.logout} onClick={() => logout().catch((err) => showToast(err.message, 'error'))} className="p-1 hover:text-brand-700"><LogOut size={18} /></button>
             </>
           ) : (
-            <Link to={`${prefix}/auth`} aria-label={t.nav.login} className="flex items-center gap-1.5 hover:text-brand-700">
-              <UserRound size={20} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.login}</span>
+            <Link to={`${prefix}/auth`} aria-label={t.nav.login} className="flex items-center gap-1 hover:text-brand-700">
+              <UserRound size={19} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.login}</span>
             </Link>
           )}
-          <Link to={`${prefix}/cart`} aria-label={`${t.nav.cart} (${cartCount})`} className="flex items-center gap-1.5 hover:text-brand-700">
-            <ShoppingBag size={20} aria-hidden="true" />
-            <span className="hidden lg:inline">{t.nav.cart}</span>
+          <Link to={`${prefix}/cart`} aria-label={`${t.nav.cart} (${cartCount})`} className="flex items-center gap-1 hover:text-brand-700">
+            <ShoppingBag size={19} aria-hidden="true" />
             <span className="rounded-full bg-[#e9efe5] px-1.5 py-0.5 text-xs tabular-nums">{cartCount}</span>
           </Link>
         </div>
       </div>
 
-      <nav aria-label={vi ? 'Điều hướng cửa hàng' : 'Shop navigation'} className="border-t border-[#e9ede4]">
-        <div className="shop-container flex gap-5 text-sm md:gap-7">
+      <nav aria-label={vi ? 'Điều hướng cửa hàng' : 'Shop navigation'} className="border-t border-[#e9ede4] overflow-x-auto">
+        <div className="shop-container flex gap-4 sm:gap-6">
           <NavLink to={prefix} end className={navClass}>{t.nav.home}</NavLink>
           <NavLink to={`${prefix}/catalog`} end className={navClass}>{vi ? 'Tất cả sản phẩm' : 'All products'}</NavLink>
+          <NavLink to={`${prefix}/workshops`} className={navClass}>{vi ? 'Xưởng & Làng nghề' : 'Workshops'}</NavLink>
+          <NavLink to={`${prefix}/vouchers`} className={navClass}>{vi ? 'Kho ưu đãi' : 'Vouchers'}</NavLink>
+          <NavLink to={`${prefix}/track`} className={navClass}>{vi ? 'Tra cứu đơn' : 'Track order'}</NavLink>
+          <NavLink to={`${prefix}/compare`} className={navClass}>{vi ? 'So sánh' : 'Compare'}</NavLink>
+          <NavLink to={`${prefix}/protection`} className={navClass}>{vi ? 'Bảo vệ người mua' : 'Buyer protection'}</NavLink>
         </div>
       </nav>
     </header>

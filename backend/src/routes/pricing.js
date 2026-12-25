@@ -73,19 +73,73 @@ router.get('/vouchers', async (_req, res) => {
   res.json({ vouchers });
 });
 
+router.get('/vouchers/all', requireAuth, requireRoles('admin'), async (_req, res) => {
+  try {
+    const vouchers = await Voucher.find().sort({ createdAt: -1 }).lean();
+    res.json({ vouchers });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 router.post('/vouchers', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
     const v = await Voucher.create({
       code: String(req.body.code).toUpperCase().trim(),
       description: req.body.description || { vi: req.body.code, en: req.body.code },
       discountType: req.body.discountType || 'percent',
-      discountValue: Number(req.body.discountValue || 10),
+      discountValue: Number(req.body.discountValue ?? 10),
       minOrderUSD: Number(req.body.minOrderUSD || 0),
-      applicableCountries: req.body.applicableCountries || [],
+      applicableCountries: Array.isArray(req.body.applicableCountries)
+        ? req.body.applicableCountries.map((c) => String(c).toUpperCase().trim()).filter(Boolean)
+        : [],
       utmCampaign: req.body.utmCampaign || '',
+      maxUses: Number(req.body.maxUses || 1000),
       expiresAt: req.body.expiresAt ? new Date(req.body.expiresAt) : new Date(Date.now() + 90 * 86400000)
     });
+    await recordAudit({
+      action: 'VOUCHER_CREATED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      country: 'VN',
+      resource: v.code,
+      details: { discountType: v.discountType, discountValue: v.discountValue, minOrderUSD: v.minOrderUSD }
+    });
     res.status(201).json({ voucher: v });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+router.patch('/vouchers/:id', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    const patch = {};
+    if (req.body.isActive !== undefined) patch.isActive = Boolean(req.body.isActive);
+    if (req.body.discountValue !== undefined) patch.discountValue = Number(req.body.discountValue);
+    if (req.body.minOrderUSD !== undefined) patch.minOrderUSD = Number(req.body.minOrderUSD);
+    if (req.body.maxUses !== undefined) patch.maxUses = Number(req.body.maxUses);
+    if (req.body.expiresAt) patch.expiresAt = new Date(req.body.expiresAt);
+    if (req.body.applicableCountries !== undefined && Array.isArray(req.body.applicableCountries)) {
+      patch.applicableCountries = req.body.applicableCountries
+        .map((c) => String(c).toUpperCase().trim())
+        .filter(Boolean);
+    }
+
+    const updated = await Voucher.findByIdAndUpdate(req.params.id, patch, { new: true });
+    if (!updated) return res.status(404).json({ message: 'Voucher not found' });
+
+    await recordAudit({
+      action: 'VOUCHER_UPDATED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      country: 'VN',
+      resource: updated.code,
+      details: patch
+    });
+
+    res.json({ voucher: updated });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

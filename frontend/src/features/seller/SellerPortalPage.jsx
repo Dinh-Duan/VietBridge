@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
-import { Plus, Globe } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Archive, ExternalLink, Eye, Globe, Pencil, Plus, Printer, RotateCcw, Search, X } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useAuth } from '../auth/AuthContext.jsx';
 import { apiRequest } from '../../utils/api.js';
 import EChartBox from '../../components/EChartBox.jsx';
 
@@ -10,25 +12,68 @@ const sectionTitles = {
   orders: 'Đơn hàng của xưởng'
 };
 
+const orderStatusMeta = {
+  pending_payment: { label: 'Chờ thanh toán', cls: 'bg-slate-100 text-slate-700' },
+  paid: { label: 'Đã thanh toán', cls: 'bg-sky-100 text-sky-800' },
+  processing: { label: 'Đang xử lý', cls: 'bg-amber-100 text-amber-800' },
+  packed: { label: 'Đã đóng gói', cls: 'bg-indigo-100 text-indigo-800' },
+  customs_clearance: { label: 'Đang thông quan', cls: 'bg-violet-100 text-violet-800' },
+  cleared: { label: 'Đã thông quan', cls: 'bg-teal-100 text-teal-800' },
+  in_transit: { label: 'Đang vận chuyển', cls: 'bg-blue-100 text-blue-800' },
+  delivered: { label: 'Đã giao', cls: 'bg-emerald-100 text-emerald-800' },
+  cancelled: { label: 'Đã hủy', cls: 'bg-rose-100 text-rose-800' }
+};
+
+const emptyForm = {
+  sku: '',
+  nameEn: '',
+  nameVi: '',
+  shortDescEn: '',
+  shortDescVi: '',
+  descriptionEn: '',
+  descriptionVi: '',
+  category: 'handicrafts',
+  hsCode: '4602.12',
+  priceUSD: 35,
+  tier5USD: '',
+  tier15USD: '',
+  weightKg: 0.6,
+  length: 30,
+  width: 24,
+  height: 12,
+  stock: 40,
+  imagesText: '',
+  isActive: true
+};
+
+const PAGE_SIZE = 15;
+
 export default function SellerPortalPage({ section }) {
   const showToast = useNotice();
+  const { user, refreshSession } = useAuth();
   const [products, setProducts] = useState([]);
   const [orderData, setOrderData] = useState({ orders: [], summary: { totalOrders: 0, totalSellerRevenueUSD: 0, byCountry: [] } });
-  const [showAdd, setShowAdd] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
 
-  const [form, setForm] = useState({
-    sku: '',
-    nameEn: '',
-    nameVi: '',
-    category: 'handicrafts',
-    hsCode: '4602.12',
-    priceUSD: 35,
-    weightKg: 0.6,
-    length: 30,
-    width: 24,
-    height: 12,
-    stock: 40
-  });
+  // Filters & Pagination
+  const [productSearch, setProductSearch] = useState('');
+  const [productStatusFilter, setProductStatusFilter] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderPage, setOrderPage] = useState(1);
+  const [packingOrder, setPackingOrder] = useState(null);
+
+  // Workshop bio editor
+  const [bioVi, setBioVi] = useState('');
+  const [bioEn, setBioEn] = useState('');
+  const [bioSaving, setBioSaving] = useState(false);
+
+  useEffect(() => {
+    setBioVi(user?.workshopBio?.vi || '');
+    setBioEn(user?.workshopBio?.en || '');
+  }, [user?.workshopBio?.vi, user?.workshopBio?.en]);
 
   const loadData = useCallback(async () => {
     const [catalog, sales] = await Promise.all([
@@ -40,20 +85,58 @@ export default function SellerPortalPage({ section }) {
   }, [section]);
 
   useEffect(() => {
-    setShowAdd(false);
+    setShowForm(false);
+    setEditingId(null);
+    setOrderPage(1);
     loadData().catch((err) => showToast(err.message, 'error'));
   }, [loadData, showToast]);
+
+  const activeProductsCount = useMemo(() => products.filter((p) => p.isActive !== false).length, [products]);
+  const archivedProductsCount = products.length - activeProductsCount;
+
+  const validOrdersCount = useMemo(
+    () => (orderData.orders || []).filter((o) => o.status !== 'cancelled').length,
+    [orderData.orders]
+  );
+  const cancelledOrdersCount = (orderData.orders || []).length - validOrdersCount;
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (productStatusFilter === 'active' && p.isActive === false) return false;
+      if (productStatusFilter === 'archived' && p.isActive !== false) return false;
+      if (!q) return true;
+      return `${p.sku} ${p.hsCode} ${p.name?.vi || ''} ${p.name?.en || ''}`.toLowerCase().includes(q);
+    });
+  }, [products, productSearch, productStatusFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return (orderData.orders || []).filter((o) => {
+      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+      if (!q) return true;
+      const itemText = (o.sellerItems || []).map((it) => `${it.nameVi} ${it.nameEn} ${it.sku || ''}`).join(' ');
+      return `${o.orderNumber} ${o.destinationCountry} ${o.carrierName} ${itemText}`.toLowerCase().includes(q);
+    });
+  }, [orderData.orders, orderSearch, orderStatusFilter]);
+
+  const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const safeOrderPage = Math.min(orderPage, totalOrderPages);
+  const paginatedOrders = useMemo(
+    () => filteredOrders.slice((safeOrderPage - 1) * PAGE_SIZE, safeOrderPage * PAGE_SIZE),
+    [filteredOrders, safeOrderPage]
+  );
 
   const countryChartOption = useMemo(() => {
     const rows = orderData.summary?.byCountry || [];
     return {
-      tooltip: { trigger: 'axis' },
-      grid: { left: 45, right: 20, top: 20, bottom: 30 },
+      tooltip: { trigger: 'axis', valueFormatter: (val) => `$${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` },
+      grid: { left: 55, right: 20, top: 20, bottom: 30 },
       xAxis: { type: 'category', data: rows.map((r) => r.country) },
       yAxis: { type: 'value', axisLabel: { formatter: '${value}' } },
       series: [
         {
-          name: 'Workshop Export Revenue (USD)',
+          name: 'Doanh thu xưởng (USD)',
           type: 'bar',
           data: rows.map((r) => r.revenueUSD),
           itemStyle: { color: '#a6512b', borderRadius: [6, 6, 0, 0] }
@@ -62,26 +145,137 @@ export default function SellerPortalPage({ section }) {
     };
   }, [orderData]);
 
-  const handleCreateProduct = async (e) => {
+  const handleSaveBio = async (e) => {
     e.preventDefault();
+    setBioSaving(true);
     try {
-      await apiRequest('/api/products', {
-        method: 'POST',
-        body: {
-          sku: form.sku || undefined,
-          name: { en: form.nameEn, vi: form.nameVi || form.nameEn },
-          shortDesc: { en: `Export-grade ${form.nameEn} from Vietnam`, vi: `${form.nameVi || form.nameEn} xuất khẩu` },
-          description: { en: `Direct workshop export product (${form.hsCode}).`, vi: `Sản phẩm xuất khẩu trực tiếp từ xưởng (${form.hsCode}).` },
-          category: form.category,
-          hsCode: form.hsCode,
-          priceUSD: Number(form.priceUSD),
-          weightKg: Number(form.weightKg),
-          dimensionsCm: { length: Number(form.length), width: Number(form.width), height: Number(form.height) },
-          stock: Number(form.stock)
-        }
+      await apiRequest('/api/auth/profile', {
+        method: 'PATCH',
+        body: { workshopBio: { vi: bioVi.trim(), en: bioEn.trim() } }
       });
-      showToast('Created new workshop export product!');
-      setShowAdd(false);
+      await refreshSession();
+      showToast('Đã cập nhật giới thiệu xưởng!');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setBioSaving(false);
+    }
+  };
+
+  const openCreateForm = () => {
+    setEditingId(null);
+    setForm(emptyForm);
+    setShowForm(true);
+  };
+
+  const openEditForm = (p) => {
+    const tier5 = (p.tierPricing || []).find((t) => t.minQty === 5);
+    const tier15 = (p.tierPricing || []).find((t) => t.minQty === 15);
+    setEditingId(p._id);
+    setForm({
+      sku: p.sku || '',
+      nameEn: p.name?.en || '',
+      nameVi: p.name?.vi || '',
+      shortDescEn: p.shortDesc?.en || '',
+      shortDescVi: p.shortDesc?.vi || '',
+      descriptionEn: p.description?.en || '',
+      descriptionVi: p.description?.vi || '',
+      category: p.category || 'handicrafts',
+      hsCode: p.hsCode || '4602.12',
+      priceUSD: p.priceUSD ?? 35,
+      tier5USD: tier5 ? String(tier5.priceUSD) : '',
+      tier15USD: tier15 ? String(tier15.priceUSD) : '',
+      weightKg: p.weightKg ?? 0.5,
+      length: p.dimensionsCm?.length ?? 25,
+      width: p.dimensionsCm?.width ?? 20,
+      height: p.dimensionsCm?.height ?? 12,
+      stock: p.stock ?? 0,
+      imagesText: (p.images || []).join('\n'),
+      isActive: p.isActive !== false
+    });
+    setShowForm(true);
+  };
+
+  const handleSaveProduct = async (e) => {
+    e.preventDefault();
+    const numericPrice = Number(form.priceUSD);
+    const images = form.imagesText
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const hasCustomTier = form.tier5USD !== '' || form.tier15USD !== '';
+    const tierPricing = hasCustomTier
+      ? [
+          { minQty: 5, priceUSD: Number(form.tier5USD || (numericPrice * 0.92).toFixed(2)) },
+          { minQty: 15, priceUSD: Number(form.tier15USD || (numericPrice * 0.85).toFixed(2)) }
+        ]
+      : undefined;
+
+    const payload = {
+      name: { en: form.nameEn.trim(), vi: (form.nameVi || form.nameEn).trim() },
+      shortDesc: {
+        en: form.shortDescEn.trim() || `Export-grade ${form.nameEn.trim()} from Vietnam`,
+        vi: form.shortDescVi.trim() || `${(form.nameVi || form.nameEn).trim()} xuất khẩu`
+      },
+      description: {
+        en: form.descriptionEn.trim() || `Direct workshop export product (${form.hsCode}).`,
+        vi: form.descriptionVi.trim() || `Sản phẩm xuất khẩu trực tiếp từ xưởng (${form.hsCode}).`
+      },
+      category: form.category,
+      hsCode: form.hsCode.trim(),
+      priceUSD: numericPrice,
+      ...(tierPricing ? { tierPricing } : {}),
+      weightKg: Number(form.weightKg),
+      dimensionsCm: { length: Number(form.length), width: Number(form.width), height: Number(form.height) },
+      stock: Number(form.stock),
+      isActive: Boolean(form.isActive),
+      ...(images.length > 0 ? { images } : {})
+    };
+
+    try {
+      if (editingId) {
+        await apiRequest(`/api/products/${editingId}`, {
+          method: 'PUT',
+          body: payload
+        });
+        showToast('Đã cập nhật thông tin sản phẩm!');
+      } else {
+        await apiRequest('/api/products', {
+          method: 'POST',
+          body: {
+            ...payload,
+            sku: form.sku.trim() || undefined
+          }
+        });
+        showToast('Đã tạo sản phẩm xuất khẩu mới!');
+      }
+      setShowForm(false);
+      setEditingId(null);
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleArchiveProduct = async (prod) => {
+    if (!window.confirm(`Bạn muốn ẩn/ngừng bán sản phẩm "${prod.name.vi}"?`)) return;
+    try {
+      await apiRequest(`/api/products/${prod._id}`, { method: 'DELETE' });
+      showToast(`Đã ẩn sản phẩm ${prod.sku}.`);
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleRestoreProduct = async (prod) => {
+    try {
+      await apiRequest(`/api/products/${prod._id}`, {
+        method: 'PUT',
+        body: { isActive: true }
+      });
+      showToast(`Đã mở bán lại sản phẩm ${prod.sku}!`);
       await loadData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -100,138 +294,475 @@ export default function SellerPortalPage({ section }) {
     }
   };
 
+  const statusBadge = (status) => {
+    const meta = orderStatusMeta[status] || { label: status, cls: 'bg-slate-100 text-slate-700' };
+    return <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${meta.cls}`}>{meta.label}</span>;
+  };
+
   return (
     <div className="portal-content space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{sectionTitles[section]}</h1>
-        {section === 'products' && (
-          <button type="button" onClick={() => setShowAdd(!showAdd)} className="portal-primary">
-            <Plus size={17} aria-hidden="true" /> Thêm sản phẩm
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {section === 'overview' && (user?._id || user?.id) && (
+            <Link
+              to={`/vi/workshops/${user._id || user.id}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            >
+              <ExternalLink size={14} /> Xem trước gian hàng
+            </Link>
+          )}
+          {section === 'products' && (
+            <button type="button" onClick={openCreateForm} className="portal-primary">
+              <Plus size={17} aria-hidden="true" /> Thêm sản phẩm
+            </button>
+          )}
+        </div>
       </header>
 
-      {/* KPIs + Country Mini Chart */}
-      {section === 'overview' && <div className="grid gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-4 grid grid-cols-1 gap-4">
-          <div className="card-glass p-5">
-            <div className="text-xs text-slate-500">Doanh thu của xưởng</div>
-            <div className="text-3xl font-extrabold text-brand-700 mt-1">
-              ${orderData.summary.totalSellerRevenueUSD.toLocaleString()}
+      {section === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-4 grid grid-cols-1 gap-4">
+              <div className="card-glass p-5">
+                <div className="text-xs text-slate-500">Doanh thu của xưởng (không gồm đơn hủy)</div>
+                <div className="text-3xl font-extrabold text-brand-700 mt-1 tabular-nums">
+                  ${Number(orderData.summary.totalSellerRevenueUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div className="card-glass p-5 grid grid-cols-2 gap-4">
+                <div>
+                  <div className="text-xs text-slate-500">Sản phẩm đang bán</div>
+                  <div className="text-2xl font-extrabold text-slate-900 mt-1">{activeProductsCount}</div>
+                  {archivedProductsCount > 0 && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">({archivedProductsCount} đang ẩn)</div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Đơn hàng hợp lệ</div>
+                  <div className="text-2xl font-extrabold text-slate-900 mt-1">{validOrdersCount}</div>
+                  {cancelledOrdersCount > 0 && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">({cancelledOrdersCount} đã hủy)</div>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="card-glass p-5 flex justify-between">
-            <div>
-              <div className="text-xs text-slate-500">Sản phẩm của xưởng</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{products.length}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500">Đơn hàng của xưởng</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{orderData.summary.totalOrders}</div>
-            </div>
-          </div>
-        </div>
 
-        <div className="lg:col-span-8 card-glass p-4">
-          <div className="text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1.5">
-            <Globe className="w-4 h-4 text-brand-600" /> Workshop Revenue by Destination Country (USD)
+            <div className="lg:col-span-8 card-glass p-4">
+              <div className="text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1.5">
+                <Globe className="w-4 h-4 text-brand-600" /> Doanh thu xưởng theo thị trường xuất khẩu (USD)
+              </div>
+              <EChartBox option={countryChartOption} height={190} />
+            </div>
           </div>
-          <EChartBox option={countryChartOption} height={190} />
-        </div>
-      </div>}
 
-      {/* Add Product Form */}
-      {section === 'products' && showAdd && (
-        <form onSubmit={handleCreateProduct} className="card-glass p-5 bg-brand-50/40 border-brand-200 grid sm:grid-cols-3 gap-3 text-sm">
-          <input required value={form.nameEn} onChange={(e) => setForm({ ...form, nameEn: e.target.value })} placeholder="Product Name (English)" className="border rounded-xl px-3 py-2 bg-white" />
-          <input required value={form.nameVi} onChange={(e) => setForm({ ...form, nameVi: e.target.value })} placeholder="Tên sản phẩm (Tiếng Việt)" className="border rounded-xl px-3 py-2 bg-white" />
-          <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="border rounded-xl px-3 py-2 bg-white">
-            <option value="handicrafts">Handicrafts & Rattan (HS 4602.12)</option>
-            <option value="ceramics">Artisan Ceramics (HS 6912.00)</option>
-            <option value="coffee_tea">Coffee & Tea (HS 0901.21)</option>
-            <option value="silk_textiles">Silk & Brocade (HS 6214.10)</option>
-          </select>
-          <input value={form.hsCode} onChange={(e) => setForm({ ...form, hsCode: e.target.value })} placeholder="HS Code" className="border rounded-xl px-3 py-2 bg-white font-mono" />
-          <input type="number" step="0.5" value={form.priceUSD} onChange={(e) => setForm({ ...form, priceUSD: e.target.value })} placeholder="Price USD" className="border rounded-xl px-3 py-2 bg-white" />
-          <input type="number" step="0.05" value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} placeholder="Weight (kg)" className="border rounded-xl px-3 py-2 bg-white" />
-          <input type="number" value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} placeholder="Length (cm)" className="border rounded-xl px-3 py-2 bg-white" />
-          <input type="number" value={form.width} onChange={(e) => setForm({ ...form, width: e.target.value })} placeholder="Width (cm)" className="border rounded-xl px-3 py-2 bg-white" />
-          <input type="number" value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} placeholder="Height (cm)" className="border rounded-xl px-3 py-2 bg-white" />
+          <form onSubmit={handleSaveBio} className="card-glass p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-extrabold text-slate-900">Câu chuyện & Giới thiệu xưởng (Hiển thị trên trang gian hàng)</h2>
+              {(user?._id || user?.id) && (
+                <Link to={`/vi/workshops/${user._id || user.id}`} className="text-brand-700 font-bold hover:underline inline-flex items-center gap-1">
+                  <Eye size={13} /> Mở xem trước
+                </Link>
+              )}
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <label htmlFor="bio-vi" className="block font-bold text-slate-700 mb-1">Giới thiệu xưởng (Tiếng Việt)</label>
+                <textarea
+                  id="bio-vi"
+                  rows={3}
+                  value={bioVi}
+                  onChange={(e) => setBioVi(e.target.value)}
+                  placeholder="Mô tả lịch sử làng nghề, chất liệu và tiêu chuẩn xuất khẩu…"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+              </div>
+              <div>
+                <label htmlFor="bio-en" className="block font-bold text-slate-700 mb-1">Workshop Bio (English)</label>
+                <textarea
+                  id="bio-en"
+                  rows={3}
+                  value={bioEn}
+                  onChange={(e) => setBioEn(e.target.value)}
+                  placeholder="Describe your craft heritage, materials, and export standards…"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button type="submit" disabled={bioSaving} className="portal-primary !py-2">
+                {bioSaving ? 'Đang lưu…' : 'Lưu giới thiệu xưởng'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {section === 'products' && showForm && (
+        <form onSubmit={handleSaveProduct} className="card-glass p-5 bg-amber-50/40 border-amber-200 grid sm:grid-cols-3 gap-3 text-xs">
+          <div className="sm:col-span-3 flex items-center justify-between border-b border-amber-200 pb-2">
+            <h2 className="text-sm font-extrabold text-slate-900">{editingId ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm xuất khẩu mới'}</h2>
+            <button type="button" aria-label="Đóng biểu mẫu" onClick={() => { setShowForm(false); setEditingId(null); }} className="p-1 text-slate-500 hover:text-slate-800">
+              <X size={18} />
+            </button>
+          </div>
+
+          <div>
+            <label htmlFor="prod-name-en" className="block font-bold text-slate-700 mb-1">Tên sản phẩm (Tiếng Anh) *</label>
+            <input id="prod-name-en" required value={form.nameEn} onChange={(e) => setForm({ ...form, nameEn: e.target.value })} placeholder="VD: Handwoven Bamboo Basket" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-name-vi" className="block font-bold text-slate-700 mb-1">Tên sản phẩm (Tiếng Việt) *</label>
+            <input id="prod-name-vi" required value={form.nameVi} onChange={(e) => setForm({ ...form, nameVi: e.target.value })} placeholder="VD: Giỏ mây tre đan tay" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-category" className="block font-bold text-slate-700 mb-1">Danh mục</label>
+            <select id="prod-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm">
+              <option value="handicrafts">Mây tre & Thủ công (HS 4602.12)</option>
+              <option value="ceramics">Gốm sứ mỹ nghệ (HS 6912.00)</option>
+              <option value="coffee_tea">Cà phê & Trà đặc sản (HS 0901.21)</option>
+              <option value="silk_textiles">Lụa & Thổ cẩm (HS 6214.10)</option>
+            </select>
+          </div>
+
+          {!editingId && (
+            <div>
+              <label htmlFor="prod-sku" className="block font-bold text-slate-700 mb-1">Mã SKU (để trống tự tạo)</label>
+              <input id="prod-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} placeholder="VB-BAM-001" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-sm" />
+            </div>
+          )}
+          <div>
+            <label htmlFor="prod-hs" className="block font-bold text-slate-700 mb-1">Mã HS xuất khẩu</label>
+            <input id="prod-hs" value={form.hsCode} onChange={(e) => setForm({ ...form, hsCode: e.target.value })} placeholder="4602.12" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-price" className="block font-bold text-slate-700 mb-1">Giá lẻ (USD) *</label>
+            <input id="prod-price" type="number" step="0.5" min="1" required value={form.priceUSD} onChange={(e) => setForm({ ...form, priceUSD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-stock" className="block font-bold text-slate-700 mb-1">Tồn kho *</label>
+            <input id="prod-stock" type="number" min="0" required value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+
+          <div>
+            <label htmlFor="prod-tier5" className="block font-bold text-slate-700 mb-1">Giá sỉ từ 5 sp (USD, trống = 92%)</label>
+            <input id="prod-tier5" type="number" step="0.01" min="0.5" value={form.tier5USD} onChange={(e) => setForm({ ...form, tier5USD: e.target.value })} placeholder={String((Number(form.priceUSD || 0) * 0.92).toFixed(2))} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-tier15" className="block font-bold text-slate-700 mb-1">Giá sỉ từ 15 sp (USD, trống = 85%)</label>
+            <input id="prod-tier15" type="number" step="0.01" min="0.5" value={form.tier15USD} onChange={(e) => setForm({ ...form, tier15USD: e.target.value })} placeholder={String((Number(form.priceUSD || 0) * 0.85).toFixed(2))} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-weight" className="block font-bold text-slate-700 mb-1">Cân nặng thực (kg) *</label>
+            <input id="prod-weight" type="number" step="0.05" min="0.05" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+
+          <div>
+            <label htmlFor="prod-length" className="block font-bold text-slate-700 mb-1">Dài kiện hàng (cm)</label>
+            <input id="prod-length" type="number" min="1" value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-width" className="block font-bold text-slate-700 mb-1">Rộng kiện hàng (cm)</label>
+            <input id="prod-width" type="number" min="1" value={form.width} onChange={(e) => setForm({ ...form, width: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+          <div>
+            <label htmlFor="prod-height" className="block font-bold text-slate-700 mb-1">Cao kiện hàng (cm)</label>
+            <input id="prod-height" type="number" min="1" value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+          </div>
+
+          <div className="sm:col-span-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="prod-short-vi" className="block font-bold text-slate-700 mb-1">Mô tả ngắn (Tiếng Việt)</label>
+              <input id="prod-short-vi" value={form.shortDescVi} onChange={(e) => setForm({ ...form, shortDescVi: e.target.value })} placeholder="Tóm tắt 1 dòng về sản phẩm…" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            </div>
+            <div>
+              <label htmlFor="prod-short-en" className="block font-bold text-slate-700 mb-1">Short Description (English)</label>
+              <input id="prod-short-en" value={form.shortDescEn} onChange={(e) => setForm({ ...form, shortDescEn: e.target.value })} placeholder="One-line product summary…" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            </div>
+            <div>
+              <label htmlFor="prod-desc-vi" className="block font-bold text-slate-700 mb-1">Mô tả chi tiết & đóng gói (Tiếng Việt)</label>
+              <textarea id="prod-desc-vi" rows={2} value={form.descriptionVi} onChange={(e) => setForm({ ...form, descriptionVi: e.target.value })} placeholder="Chất liệu, cách bảo quản, quy cách đóng gói xuất khẩu…" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            </div>
+            <div>
+              <label htmlFor="prod-desc-en" className="block font-bold text-slate-700 mb-1">Full Description & Export Packing (English)</label>
+              <textarea id="prod-desc-en" rows={2} value={form.descriptionEn} onChange={(e) => setForm({ ...form, descriptionEn: e.target.value })} placeholder="Materials, care, and export packaging specs…" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            </div>
+          </div>
+
+          <div className="sm:col-span-3">
+            <label htmlFor="prod-images" className="block font-bold text-slate-700 mb-1">Danh sách URL ảnh sản phẩm (mỗi dòng hoặc dấu phẩy 1 URL https://...)</label>
+            <textarea id="prod-images" rows={2} value={form.imagesText} onChange={(e) => setForm({ ...form, imagesText: e.target.value })} placeholder="https://images.unsplash.com/..." className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-xs" />
+          </div>
+
+          {editingId && (
+            <label className="sm:col-span-3 flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
+              Đang mở bán trên cửa hàng
+            </label>
+          )}
           <div className="sm:col-span-3 flex justify-end gap-2">
-            <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 font-semibold">Cancel</button>
-            <button type="submit" className="px-5 py-2 rounded-xl portal-primary">Lưu sản phẩm</button>
+            <button type="button" onClick={() => { setShowForm(false); setEditingId(null); }} className="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 font-semibold text-sm">Hủy</button>
+            <button type="submit" className="px-5 py-2 rounded-xl portal-primary text-sm">{editingId ? 'Lưu cập nhật' : 'Lưu sản phẩm'}</button>
           </div>
         </form>
       )}
 
       {section === 'products' && (
-        <div className="card-glass overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
-              <tr>
-                <th className="p-3">SKU / HS</th>
-                <th className="p-3">Product</th>
-                <th className="p-3">Price (USD)</th>
-                <th className="p-3">Weight / Dims</th>
-                <th className="p-3">Stock</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {products.map((p) => (
-                <tr key={p._id} className="hover:bg-slate-50">
-                  <td className="p-3 font-mono">
-                    <div className="font-bold text-slate-900">{p.sku}</div>
-                    <div className="text-brand-700">HS {p.hsCode}</div>
-                  </td>
-                  <td className="p-3">
-                    <div className="font-bold text-slate-900">{p.name.en}</div>
-                    <div className="text-slate-500">{p.name.vi}</div>
-                  </td>
-                  <td className="p-3 font-bold text-brand-700">${p.priceUSD}</td>
-                  <td className="p-3 text-slate-600">
-                    {p.weightKg}kg ({p.dimensionsCm.length}×{p.dimensionsCm.width}×{p.dimensionsCm.height}cm)
-                  </td>
-                  <td className="p-3">
-                    <div className="inline-flex items-center gap-2">
-                      <button onClick={() => quickUpdateStock(p, -5)} className="px-2 py-0.5 rounded bg-slate-200 font-bold">-5</button>
-                      <span className="font-bold w-8 text-center">{p.stock}</span>
-                      <button onClick={() => quickUpdateStock(p, 10)} className="px-2 py-0.5 rounded bg-brand-100 text-brand-800 font-bold">+10</button>
-                    </div>
-                  </td>
+        <div className="space-y-3">
+          <div className="card-glass p-3 flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder="Tìm theo tên sản phẩm, SKU, mã HS…"
+                className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái sản phẩm"
+              value={productStatusFilter}
+              onChange={(e) => setProductStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+            >
+              <option value="all">Tất cả ({products.length})</option>
+              <option value="active">Đang bán ({activeProductsCount})</option>
+              <option value="archived">Đã ẩn ({archivedProductsCount})</option>
+            </select>
+          </div>
+
+          <div className="card-glass overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                <tr>
+                  <th className="p-3">SKU / Mã HS</th>
+                  <th className="p-3">Sản phẩm</th>
+                  <th className="p-3">Giá (USD)</th>
+                  <th className="p-3">Cân / Kích thước</th>
+                  <th className="p-3">Tồn kho</th>
+                  <th className="p-3">Trạng thái</th>
+                  <th className="p-3">Thao tác</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredProducts.length === 0 ? (
+                  <tr><td colSpan={7} className="p-6 text-center text-slate-500">Không có sản phẩm phù hợp bộ lọc.</td></tr>
+                ) : filteredProducts.map((p) => (
+                  <tr key={p._id} className="hover:bg-slate-50">
+                    <td className="p-3 font-mono">
+                      <div className="font-bold text-slate-900">{p.sku}</div>
+                      <div className="text-brand-700">HS {p.hsCode}</div>
+                    </td>
+                    <td className="p-3">
+                      <div className="font-bold text-slate-900">{p.name.vi}</div>
+                      <div className="text-slate-500">{p.name.en}</div>
+                    </td>
+                    <td className="p-3">
+                      <div className="font-bold text-brand-700">${p.priceUSD}</div>
+                      {p.tierPricing?.length > 0 && (
+                        <div className="text-[10px] text-slate-500">
+                          {p.tierPricing.map((t) => `${t.minQty}+: $${t.priceUSD}`).join(' · ')}
+                        </div>
+                      )}
+                    </td>
+                    <td className="p-3 text-slate-600">
+                      {p.weightKg}kg ({p.dimensionsCm.length}×{p.dimensionsCm.width}×{p.dimensionsCm.height}cm)
+                    </td>
+                    <td className="p-3">
+                      <div className="inline-flex items-center gap-2">
+                        <button type="button" onClick={() => quickUpdateStock(p, -5)} className="px-2 py-0.5 rounded bg-slate-200 font-bold">-5</button>
+                        <span className="font-bold w-8 text-center">{p.stock}</span>
+                        <button type="button" onClick={() => quickUpdateStock(p, 10)} className="px-2 py-0.5 rounded bg-brand-100 text-brand-800 font-bold">+10</button>
+                      </div>
+                    </td>
+                    <td className="p-3">
+                      <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${p.isActive !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                        {p.isActive !== false ? 'Đang bán' : 'Đã ẩn'}
+                      </span>
+                    </td>
+                    <td className="p-3 space-x-1.5 whitespace-nowrap">
+                      <Link
+                        to={`/vi/products/${p.slug}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100"
+                        title="Xem trước sản phẩm"
+                      >
+                        <Eye size={12} />
+                      </Link>
+                      <button type="button" onClick={() => openEditForm(p)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-semibold hover:bg-slate-100">
+                        <Pencil size={12} /> Sửa
+                      </button>
+                      {p.isActive !== false ? (
+                        <button type="button" onClick={() => handleArchiveProduct(p)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold hover:bg-rose-50">
+                          <Archive size={12} /> Ẩn
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => handleRestoreProduct(p)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 text-emerald-700 font-semibold hover:bg-emerald-50">
+                          <RotateCcw size={12} /> Hiện lại
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
+
       {section === 'orders' && (
-        <div className="card-glass overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
-              <tr>
-                <th className="p-3">Order #</th>
-                <th className="p-3">Destination</th>
-                <th className="p-3">Workshop Items</th>
-                <th className="p-3">Seller Revenue</th>
-                <th className="p-3">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {orderData.orders.map((o) => (
+        <div className="space-y-3">
+          <div className="card-glass p-3 flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                value={orderSearch}
+                onChange={(e) => { setOrderSearch(e.target.value); setOrderPage(1); }}
+                placeholder="Tìm mã đơn, quốc gia, hãng vận chuyển, tên sản phẩm…"
+                className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái đơn hàng"
+              value={orderStatusFilter}
+              onChange={(e) => { setOrderStatusFilter(e.target.value); setOrderPage(1); }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+            >
+              <option value="all">Mọi trạng thái ({orderData.orders.length})</option>
+              {Object.entries(orderStatusMeta).map(([key, meta]) => (
+                <option key={key} value={key}>{meta.label}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="card-glass overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                <tr>
+                  <th className="p-3">Mã đơn</th>
+                  <th className="p-3">Thị trường / Hãng</th>
+                  <th className="p-3">Sản phẩm của xưởng</th>
+                  <th className="p-3">Doanh thu xưởng</th>
+                  <th className="p-3">Trạng thái</th>
+                  <th className="p-3">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedOrders.length === 0 ? (
+                  <tr><td colSpan={6} className="p-6 text-center text-slate-500">Không tìm thấy đơn hàng phù hợp.</td></tr>
+                ) : paginatedOrders.map((o) => (
                   <tr key={o._id} className="hover:bg-slate-50">
-                    <td className="p-3 font-mono font-bold text-slate-900">{o.orderNumber}</td>
-                    <td className="p-3 font-semibold">{o.destinationCountry} ({o.carrierName})</td>
+                    <td className="p-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                      <div>{o.orderNumber}</div>
+                      {o.createdAt && <div className="text-[10px] font-normal text-slate-400">{new Date(o.createdAt).toLocaleDateString('vi-VN')}</div>}
+                    </td>
+                    <td className="p-3 font-semibold whitespace-nowrap">{o.destinationCountry} ({o.carrierName})</td>
                     <td className="p-3">
                       {o.sellerItems.map((it, idx) => (
-                        <div key={idx}>{it.nameEn} × {it.qty}</div>
+                        <div key={idx}>{it.nameVi || it.nameEn} × {it.qty}</div>
                       ))}
                     </td>
-                    <td className="p-3 font-bold text-brand-700">${o.sellerRevenueUSD.toFixed(2)}</td>
-                    <td className="p-3"><span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold uppercase">{o.status}</span></td>
+                    <td className="p-3 font-bold text-brand-700 whitespace-nowrap">${Number(o.sellerRevenueUSD || 0).toFixed(2)}</td>
+                    <td className="p-3">{statusBadge(o.status)}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setPackingOrder(o)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-semibold hover:bg-slate-100"
+                      >
+                        <Printer size={12} /> Phiếu đóng gói
+                      </button>
+                    </td>
                   </tr>
-              ))}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {totalOrderPages > 1 && (
+            <div className="flex items-center justify-between text-xs text-slate-600 px-1">
+              <span>Hiển thị {paginatedOrders.length} / {filteredOrders.length} đơn</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeOrderPage <= 1}
+                  onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
+                >
+                  ← Trước
+                </button>
+                <span className="font-bold">Trang {safeOrderPage} / {totalOrderPages}</span>
+                <button
+                  type="button"
+                  disabled={safeOrderPage >= totalOrderPages}
+                  onClick={() => setOrderPage((p) => Math.min(totalOrderPages, p + 1))}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
+                >
+                  Sau →
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Packing Slip Modal */}
+      {packingOrder && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-brand-700">Phiếu đóng gói xuất khẩu (Packing Slip)</div>
+                <h2 className="text-lg font-extrabold font-mono text-slate-900">{packingOrder.orderNumber}</h2>
+                <div className="text-slate-500">
+                  Xưởng: {user?.shopName || user?.name} · Điểm đến: <strong>{packingOrder.destinationCountry}</strong> ({packingOrder.carrierName})
+                </div>
+              </div>
+              <button type="button" aria-label="Đóng" onClick={() => setPackingOrder(null)} className="p-1 text-slate-500 hover:text-slate-800 print:hidden">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>Ngày đặt: <strong>{packingOrder.createdAt ? new Date(packingOrder.createdAt).toLocaleString('vi-VN') : '-'}</strong></span>
+              <span>Trạng thái: {statusBadge(packingOrder.status)}</span>
+            </div>
+
+            <table className="w-full border border-slate-200 text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="p-2">Sản phẩm / Mã HS</th>
+                  <th className="p-2 text-center">SL</th>
+                  <th className="p-2 text-right">Cân nặng</th>
+                  <th className="p-2 text-right">Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {packingOrder.sellerItems.map((it, idx) => (
+                  <tr key={idx}>
+                    <td className="p-2">
+                      <div className="font-bold text-slate-900">{it.nameVi || it.nameEn}</div>
+                      <div className="font-mono text-[10px] text-slate-500">HS {it.hsCode} {it.sku ? `· ${it.sku}` : ''}</div>
+                    </td>
+                    <td className="p-2 text-center font-bold">{it.qty}</td>
+                    <td className="p-2 text-right">{((it.weightKg || 0.5) * it.qty).toFixed(2)} kg</td>
+                    <td className="p-2 text-right font-bold">${Number(it.lineTotalUSD || 0).toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div className="flex items-center justify-between border-t border-slate-200 pt-3 font-bold text-sm">
+              <span>Tổng doanh thu xưởng:</span>
+              <span className="text-brand-700">${Number(packingOrder.sellerRevenueUSD || 0).toFixed(2)}</span>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 print:hidden">
+              <button type="button" onClick={() => setPackingOrder(null)} className="rounded-xl border border-slate-300 px-4 py-2 font-semibold">Đóng</button>
+              <button type="button" onClick={() => window.print()} className="portal-primary !py-2">
+                <Printer size={14} /> In phiếu đóng gói
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

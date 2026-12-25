@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { useNotice } from '../context/NoticeContext.jsx';
+import NotificationBell from '../features/storefront/components/NotificationBell.jsx';
 import { portals } from './portals.js';
 
 export default function PortalLayout({ role }) {
@@ -38,6 +39,7 @@ export default function PortalLayout({ role }) {
       </div>
       <div className="portal-workarea">
         <header className="portal-account">
+          <NotificationBell lang="vi" />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">{user.name}</p>
             <p className="truncate text-xs opacity-75">{user.shopName || user.email}</p>

@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, Package, Settings2, ShieldCheck, Store, Truck
+  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, MessageCircleQuestion, MessageSquareQuote, Package, RotateCcw, Settings2, ShieldCheck, Store, Truck
 } from 'lucide-react';
 
 export const portals = {
@@ -10,7 +10,8 @@ export const portals = {
     icon: ShieldCheck,
     links: [
       { to: '/admin', label: 'Tổng quan BI', icon: BarChart3 },
-      { to: '/admin/marketing', label: 'Tiếp thị email', icon: Mail },
+      { to: '/admin/operations', label: 'Đơn hàng & Đổi trả', icon: Package },
+      { to: '/admin/marketing', label: 'Tiếp thị & Ưu đãi', icon: Mail },
       { to: '/admin/settings', label: 'Cấu hình hệ thống', icon: Settings2 }
     ]
   },
@@ -22,7 +23,9 @@ export const portals = {
     links: [
       { to: '/seller', label: 'Tổng quan xưởng', icon: Globe2 },
       { to: '/seller/products', label: 'Sản phẩm và tồn kho', icon: Boxes },
-      { to: '/seller/orders', label: 'Đơn hàng của xưởng', icon: ClipboardList }
+      { to: '/seller/orders', label: 'Đơn hàng của xưởng', icon: ClipboardList },
+      { to: '/seller/inquiries', label: 'Báo giá sỉ (RFQ)', icon: MessageSquareQuote },
+      { to: '/seller/qa', label: 'Hỏi & Đáp (Q&A)', icon: MessageCircleQuestion }
     ]
   },
   operator: {
@@ -33,6 +36,7 @@ export const portals = {
     links: [
       { to: '/operator', label: 'Đơn xuất khẩu', icon: Package },
       { to: '/operator/customs', label: 'Thông quan', icon: Truck },
+      { to: '/operator/returns', label: 'Đổi trả & Hoàn tiền', icon: RotateCcw },
       { to: '/operator/verify', label: 'Xác minh chứng từ', icon: FileCheck2 }
     ]
   }

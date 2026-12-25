@@ -21,8 +21,14 @@ import pricingRoutes from './routes/pricing.js';
 import orderRoutes from './routes/orders.js';
 import documentRoutes from './routes/documents.js';
 import marketingRoutes from './routes/marketing.js';
+import affiliateRoutes from './routes/affiliates.js';
+import workshopRoutes from './routes/workshops.js';
+import inquiryRoutes from './routes/inquiries.js';
+import returnRoutes from './routes/returns.js';
+import notificationRoutes from './routes/notifications.js';
 import analyticsRoutes from './routes/analytics.js';
 import seoRoutes, { serveSeoInjectedSpa } from './routes/seo.js';
+import { startEmailScheduler, stopEmailScheduler } from './services/emailScheduler.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -101,6 +107,11 @@ app.use('/api/pricing', pricingRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/marketing', marketingRoutes);
+app.use('/api/affiliates', affiliateRoutes);
+app.use('/api/workshops', workshopRoutes);
+app.use('/api/inquiries', inquiryRoutes);
+app.use('/api/returns', returnRoutes);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api/analytics', analyticsRoutes);
 
 // Serve built React SPA with Dynamic International SEO (hreflang, OG, JSON-LD) Injection
@@ -114,6 +125,7 @@ async function start() {
     getRsaKeys();
     await connectDB();
     await runSeed({ force: false });
+    startEmailScheduler(60_000);
 
     server.listen(PORT, () => {
       console.log(`\n=======================================================`);
@@ -129,6 +141,7 @@ async function start() {
 }
 
 process.on('SIGINT', async () => {
+  stopEmailScheduler();
   await disconnectDB();
   process.exit(0);
 });

@@ -1,0 +1,30 @@
+import mongoose from 'mongoose';
+
+const returnRequestSchema = new mongoose.Schema(
+  {
+    orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true, index: true },
+    orderNumber: { type: String, required: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    reason: {
+      type: String,
+      enum: ['damaged_in_transit', 'wrong_item', 'not_as_described', 'missing_parts', 'customs_issue'],
+      required: true
+    },
+    description: { type: String, required: true, trim: true, maxlength: 1500 },
+    requestedRefundUSD: { type: Number, required: true, min: 0 },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected', 'refunded'],
+      default: 'pending',
+      index: true
+    },
+    resolutionNote: { type: String, default: '', maxlength: 1200 },
+    resolvedByName: { type: String, default: '' },
+    resolvedAt: { type: Date, default: null }
+  },
+  { timestamps: true }
+);
+
+returnRequestSchema.index({ createdAt: -1 });
+
+export default mongoose.model('ReturnRequest', returnRequestSchema);

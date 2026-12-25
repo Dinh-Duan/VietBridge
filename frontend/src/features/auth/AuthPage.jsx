@@ -67,28 +67,28 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
         <form onSubmit={handleSubmit} className="space-y-4 text-sm">
           {register && (
             <>
-              <label className="block space-y-1 font-semibold">
-                <span>{vi ? 'Họ và tên' : 'Full name'}</span>
-                <input required name="name" autoComplete="name" className="auth-input" />
-              </label>
+              <div className="space-y-1 text-sm">
+                <label htmlFor="auth-name" className="block font-semibold">{vi ? 'Họ và tên' : 'Full name'}</label>
+                <input id="auth-name" required name="name" autoComplete="name" className="auth-input" />
+              </div>
               {countries.length > 0 && (
-                <label className="block space-y-1 font-semibold">
-                  <span>{vi ? 'Quốc gia' : 'Country'}</span>
-                  <select value={country} onChange={(event) => setCountry(event.target.value)} className="auth-input">
+                <div className="space-y-1 text-sm">
+                  <label htmlFor="auth-country" className="block font-semibold">{vi ? 'Quốc gia' : 'Country'}</label>
+                  <select id="auth-country" value={country} onChange={(event) => setCountry(event.target.value)} className="auth-input">
                     {countries.map((market) => <option key={market.code} value={market.code}>{market.name[lang]}</option>)}
                   </select>
-                </label>
+                </div>
               )}
             </>
           )}
-          <label className="block space-y-1 font-semibold">
-            <span>Email</span>
-            <input required type="email" name="email" autoComplete="username" className="auth-input" />
-          </label>
-          <label className="block space-y-1 font-semibold">
-            <span>{vi ? 'Mật khẩu' : 'Password'}</span>
-            <input required type="password" name="password" minLength={register ? 6 : undefined} autoComplete={register ? 'new-password' : 'current-password'} className="auth-input" />
-          </label>
+          <div className="space-y-1 text-sm">
+            <label htmlFor="auth-email" className="block font-semibold">Email</label>
+            <input id="auth-email" required type="email" name="email" autoComplete="username" className="auth-input" />
+          </div>
+          <div className="space-y-1 text-sm">
+            <label htmlFor="auth-password" className="block font-semibold">{vi ? 'Mật khẩu' : 'Password'}</label>
+            <input id="auth-password" required type="password" name="password" minLength={register ? 6 : undefined} autoComplete={register ? 'new-password' : 'current-password'} className="auth-input" />
+          </div>
           <button type="submit" disabled={submitting} className="auth-submit">
             {submitting ? (vi ? 'Đang xử lý…' : 'Please wait…') : submitLabel}
           </button>

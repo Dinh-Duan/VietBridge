@@ -1,4 +1,21 @@
-export async function apiRequest(path, options = {}) {
+let refreshPromise = null;
+
+async function attemptSilentRefresh() {
+  if (!refreshPromise) {
+    refreshPromise = fetch('/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'include'
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+export async function apiRequest(path, options = {}, _retried = false) {
   const res = await fetch(path, {
     credentials: 'include',
     headers: {
@@ -11,6 +28,22 @@ export async function apiRequest(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const canRefresh =
+      res.status === 401 &&
+      !_retried &&
+      path !== '/api/auth/me' &&
+      !path.startsWith('/api/auth/login') &&
+      !path.startsWith('/api/auth/register') &&
+      !path.startsWith('/api/auth/refresh') &&
+      !path.startsWith('/api/auth/logout');
+
+    if (canRefresh) {
+      const refreshed = await attemptSilentRefresh();
+      if (refreshed) {
+        return apiRequest(path, options, true);
+      }
+    }
+
     if (res.status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN'].includes(data.error) && path !== '/api/auth/me') {
       window.dispatchEvent(new Event('vb:session-expired'));
     }

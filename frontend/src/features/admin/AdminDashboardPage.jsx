@@ -17,10 +17,13 @@ import { useNotice } from '../../context/NoticeContext.jsx';
 import { apiRequest } from '../../utils/api.js';
 import EChartBox from '../../components/EChartBox.jsx';
 import { ensureWorldMapRegistered } from '../../utils/worldMap.js';
+import BiExtraCharts from './BiExtraCharts.jsx';
+import VoucherManagerPanel from './VoucherManagerPanel.jsx';
+import AffiliateManagerPanel from './AffiliateManagerPanel.jsx';
 
 const pageTitles = {
   bi: 'Tổng quan kinh doanh',
-  emails: 'Tiếp thị email',
+  emails: 'Tiếp thị, Voucher & Affiliate',
   seo_ops: 'Cấu hình hệ thống'
 };
 
@@ -39,6 +42,8 @@ export default function AdminDashboardPage({ activeTab }) {
 
   // Drill-down drawer state
   const [drilldown, setDrilldown] = useState({ open: false, loading: false, orders: [], label: '' });
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
 
   // Timezone Email Marketing state
   const [emailData, setEmailData] = useState({ emails: [], timezoneClocks: [] });
@@ -141,16 +146,61 @@ export default function AdminDashboardPage({ activeTab }) {
     if (activeTab === 'seo_ops') loadSeoAndOps().catch((err) => showToast(err.message, 'error'));
   }, [activeTab, loadEmails, loadSeoAndOps, showToast]);
 
-  const openDrilldown = async (overrideFilters = filters, label = 'Filtered Orders') => {
+  const openDrilldown = async (overrideFilters = filters, label = 'Đơn hàng theo bộ lọc') => {
     setDrilldown({ open: true, loading: true, orders: [], label });
-    const qs = new URLSearchParams({
-      days: String(overrideFilters.days),
-      country: overrideFilters.country,
-      category: overrideFilters.category,
-      utmSource: overrideFilters.utmSource
-    });
-    const res = await apiRequest(`/api/analytics/drilldown?${qs.toString()}`);
-    setDrilldown({ open: true, loading: false, orders: res.orders || [], label });
+    try {
+      const qs = new URLSearchParams({
+        days: String(overrideFilters.days),
+        country: overrideFilters.country,
+        category: overrideFilters.category,
+        utmSource: overrideFilters.utmSource
+      });
+      const res = await apiRequest(`/api/analytics/drilldown?${qs.toString()}`);
+      setDrilldown({ open: true, loading: false, orders: res.orders || [], label });
+    } catch (err) {
+      setDrilldown({ open: false, loading: false, orders: [], label: '' });
+      showToast(err.message || 'Không tải được danh sách đơn.', 'error');
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setPreviewEmail(null);
+        setDrilldown((prev) => ({ ...prev, open: false }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const exportBiCsv = () => {
+    if (!data) return;
+    const rows = [
+      ['VietBridge Export BI Report'],
+      ['Filter Days', data.filters.days, 'Country', data.filters.country, 'Category', data.filters.category, 'UTM', data.filters.utmSource],
+      [],
+      ['KPI', 'Value'],
+      ['Export Revenue (USD)', data.kpis.totalRevenueUSD],
+      ['Export Orders', data.kpis.totalOrders],
+      ['AOV (USD)', data.kpis.avgOrderValueUSD],
+      ['Avg Customs Hours', data.kpis.avgCustomsHours],
+      ['Avg Delivery Days', data.kpis.avgDeliveryDays],
+      ['Cart Abandonment (%)', data.kpis.abandonmentRatePct],
+      ['Avg Ship Ratio (%)', data.kpis.avgShippingRatioPct],
+      [],
+      ['Country Code', 'Country', 'Revenue (USD)', 'Orders', 'Avg Customs Hours', 'Abandonment (%)'],
+      ...(data.worldMap || []).map((c) => [c.code, c.name, c.revenueUSD, c.orders, c.avgCustomsHours, c.abandonmentRatePct])
+    ];
+    const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vietbridge-bi-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Đã xuất báo cáo BI ra file CSV.');
   };
 
   // ==================== 5 APACHE ECHARTS OPTIONS ====================
@@ -170,11 +220,11 @@ export default function AdminDashboardPage({ activeTab }) {
           if (!row) return `${params.name}: No exports yet`;
           return `
             <div style="font-weight:bold;margin-bottom:4px">${row.name} (${row.code})</div>
-            <div>Revenue (USD): <b style="color:#34d399">$${row.revenueUSD.toLocaleString()}</b></div>
-            <div>Local Currency: <b>${row.currencySymbol}${row.revenueLocal.toLocaleString()} (${row.currency})</b></div>
-            <div>Orders: <b>${row.orders}</b> | Avg Customs: <b>${row.avgCustomsHours}h</b></div>
-            <div>Cart Abandonment: <b style="color:#fbbf24">${row.abandonmentRatePct}%</b></div>
-            <div style="margin-top:4px;font-size:11px;color:#94a3b8">Click country to cross-filter dashboard</div>
+            <div>Doanh thu (USD): <b style="color:#34d399">$${Number(row.revenueUSD || 0).toLocaleString()}</b></div>
+            <div>Nội tệ: <b>${row.currencySymbol || ''}${Number(row.revenueLocal || 0).toLocaleString()} (${row.currency || ''})</b></div>
+            <div>Số đơn: <b>${row.orders || 0}</b> | Thông quan TB: <b>${row.avgCustomsHours || 0}h</b></div>
+            <div>Tỷ lệ bỏ giỏ: <b style="color:#fbbf24">${row.abandonmentRatePct || 0}%</b></div>
+            <div style="margin-top:4px;font-size:11px;color:#94a3b8">Nhấp vào quốc gia để lọc chéo toàn bộ biểu đồ</div>
           `;
         }
       },
@@ -213,13 +263,26 @@ export default function AdminDashboardPage({ activeTab }) {
     if (!data?.abandonmentByCountry) return null;
     const rows = data.abandonmentByCountry;
     return {
-      tooltip: { trigger: 'axis' },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const r = rows[idx];
+          if (!r) return '';
+          return `<b>${r.name} (${r.code})</b><br/>Tỷ lệ ship/đơn TB: <b>${r.avgShippingRatioPct}%</b><br/>Tỷ lệ bỏ giỏ (theo phiên): <b>${r.abandonmentRatePct}%</b><br/>Cỡ mẫu: <b>n = ${r.sampleSize ?? r.addToCart}</b> phiên`;
+        }
+      },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 45, right: 48, top: 24, bottom: 48 },
+      grid: { left: 52, right: 52, top: 38, bottom: 52 },
       xAxis: { type: 'category', data: rows.map((r) => r.code) },
       yAxis: [
-        { type: 'value', name: 'Ship/Order %', max: 50, axisLabel: { formatter: '{value}%' } },
-        { type: 'value', name: 'Abandon %', max: 100, axisLabel: { formatter: '{value}%' } }
+        {
+          type: 'value',
+          name: 'Ship/Đơn %',
+          max: Math.max(60, Math.ceil(Math.max(50, ...rows.map((r) => r.avgShippingRatioPct || 0)) / 10) * 10 + 10),
+          axisLabel: { formatter: '{value}%' }
+        },
+        { type: 'value', name: 'Bỏ giỏ %', max: 100, axisLabel: { formatter: '{value}%' } }
       ],
       series: [
         {
@@ -254,25 +317,37 @@ export default function AdminDashboardPage({ activeTab }) {
     const rows = customsMode === 'country' ? data.customsByCountry : data.customsByCarrier;
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      legend: { bottom: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 50, right: 45, top: 24, bottom: 48 },
+      legend: { bottom: 0, textStyle: { fontSize: 10.5 } },
+      grid: { left: 55, right: 52, top: 38, bottom: 72 },
       xAxis: {
         type: 'category',
-        data: rows.map((r) => (customsMode === 'country' ? r.code : r.carrier))
+        data: rows.map((r) => (customsMode === 'country' ? r.code : r.carrier)),
+        axisLabel: { interval: 0, margin: 10 }
       },
       yAxis: [
-        { type: 'value', name: 'Customs (hrs)' },
-        { type: 'value', name: 'Transit (days)' }
+        { type: 'value', name: 'Thông quan (giờ)' },
+        { type: 'value', name: 'Vận chuyển (ngày)' }
       ],
       series: [
         {
-          name: 'Avg Customs Clearance (Hours)',
+          name: 'Thông quan thực tế / dự kiến (giờ)',
           type: 'bar',
           data: rows.map((r) => r.avgCustomsHours),
           itemStyle: { color: '#167758', borderRadius: [5, 5, 0, 0] }
         },
+        ...(customsMode === 'country'
+          ? [
+              {
+                name: 'Mục tiêu SLA (giờ)',
+                type: 'line',
+                data: rows.map((r) => r.slaCustomsHours ?? 24),
+                lineStyle: { width: 2, type: 'dashed', color: '#64748b' },
+                itemStyle: { color: '#64748b' }
+              }
+            ]
+          : []),
         {
-          name: 'Avg Transit Delivery (Days)',
+          name: 'Thời gian vận chuyển TB (ngày)',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -289,13 +364,21 @@ export default function AdminDashboardPage({ activeTab }) {
     if (!data?.revenueTrend) return null;
     const rows = data.revenueTrend;
     return {
-      tooltip: { trigger: 'axis' },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const r = rows[idx];
+          if (!r) return '';
+          return `<b>Kỳ ${r.period}</b><br/>Doanh thu: <b>$${Number(r.revenueUSD || 0).toLocaleString()}</b><br/>Số đơn: <b>${r.orders || 0}</b><br/>AOV: <b>$${Number(r.aovUSD || 0).toLocaleString()}</b>`;
+        }
+      },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 55, right: 45, top: 24, bottom: 48 },
+      grid: { left: 68, right: 52, top: 38, bottom: 48 },
       xAxis: { type: 'category', data: rows.map((r) => r.period) },
       yAxis: [
-        { type: 'value', name: 'Revenue ($)', axisLabel: { formatter: '${value}' } },
-        { type: 'value', name: 'Orders' }
+        { type: 'value', name: 'Doanh thu ($)', axisLabel: { formatter: '${value}' } },
+        { type: 'value', name: 'Số đơn' }
       ],
       series: [
         {
@@ -323,10 +406,20 @@ export default function AdminDashboardPage({ activeTab }) {
   const utmOption = useMemo(() => {
     if (!data?.utmAttribution) return null;
     const rows = data.utmAttribution;
+    const ordered = [...rows].reverse();
     return {
-      tooltip: { trigger: 'axis' },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const r = ordered[idx];
+          if (!r) return '';
+          return `<b>${r.source}</b><br/>Doanh thu: <b>$${Number(r.revenueUSD || 0).toLocaleString()}</b><br/>Số đơn: <b>${r.orders || 0}</b><br/>Tỷ lệ chuyển đổi: <b>${r.conversionRatePct || 0}%</b>`;
+        }
+      },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 95, right: 25, top: 20, bottom: 42 },
+      grid: { left: 118, right: 25, top: 20, bottom: 42 },
       xAxis: { type: 'value', axisLabel: { formatter: '${value}' } },
       yAxis: { type: 'category', data: rows.map((r) => r.source).reverse() },
       series: [
@@ -511,10 +604,16 @@ export default function AdminDashboardPage({ activeTab }) {
             )}
 
             <button
-              onClick={() => openDrilldown(filters, `Orders (${filters.country} / ${filters.category} / ${filters.utmSource})`)}
-              className="ml-auto px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-brand-700 text-white font-bold inline-flex items-center gap-1.5"
+              onClick={exportBiCsv}
+              className="ml-auto px-3 py-1.5 rounded-lg border border-brand-600 text-brand-800 hover:bg-brand-50 font-bold inline-flex items-center gap-1.5"
             >
-              <Eye className="w-3.5 h-3.5" /> Drill-Down Orders
+              <FileDown className="w-3.5 h-3.5" /> Xuất CSV
+            </button>
+            <button
+              onClick={() => openDrilldown(filters, `Đơn hàng (${filters.country} / ${filters.category} / ${filters.utmSource})`)}
+              className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-brand-700 text-white font-bold inline-flex items-center gap-1.5"
+            >
+              <Eye className="w-3.5 h-3.5" /> Xem đơn hàng
             </button>
             <button onClick={loadDashboard} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100">
               <RefreshCw className={`w-4 h-4 text-slate-600 ${loading ? 'animate-spin' : ''}`} />
@@ -642,7 +741,7 @@ export default function AdminDashboardPage({ activeTab }) {
                             : 'bg-slate-50 border-slate-200 text-slate-700'
                         }`}
                       >
-                        <div className="font-bold truncate">{ep.segment}</div>
+                        <div className="font-bold leading-snug">{ep.isTimezoneOptimized ? 'Tối ưu múi giờ (09:30)' : 'Gửi đồng loạt (VN)'}</div>
                         <div className="mt-1 flex justify-between">
                           <span>Open: <strong>{ep.openRatePct}%</strong></span>
                           <span>Click: <strong>{ep.clickRatePct}%</strong></span>
@@ -652,6 +751,9 @@ export default function AdminDashboardPage({ activeTab }) {
                   </div>
                 </div>
               </div>
+
+              {/* CHARTS 6, 7 & 8: CURRENCY MIX, FUNNEL, TIMEZONE EMAIL HEATMAP */}
+              <BiExtraCharts data={data} />
 
               {/* SECURITY & OPERATIONAL SAFETY MONITOR (Mandatory Rubric Section!) */}
               <div className="card-glass p-5 border-rose-200/80 space-y-4">
@@ -665,27 +767,33 @@ export default function AdminDashboardPage({ activeTab }) {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
-                    <div className="text-xs text-rose-700 font-semibold">Payment HMAC Tamper Blocks</div>
+                    <div className="text-xs text-rose-700 font-semibold">Chặn giả mạo HMAC</div>
                     <div className="text-2xl font-extrabold text-rose-800 mt-1">
                       {data.securityMonitor.paymentTamperAttempts}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-                    <div className="text-xs text-amber-800 font-semibold">Auth / Brute-Force Alerts</div>
+                    <div className="text-xs text-amber-800 font-semibold">Cảnh báo Auth / Brute-Force</div>
                     <div className="text-2xl font-extrabold text-amber-900 mt-1">
                       {data.securityMonitor.authAnomalyAlerts}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200">
-                    <div className="text-xs text-purple-800 font-semibold">Suspicious UTM Bot Clicks</div>
+                    <div className="text-xs text-purple-800 font-semibold">Click Bot UTM nghi ngờ</div>
                     <div className="text-2xl font-extrabold text-purple-900 mt-1">
                       {data.securityMonitor.suspiciousBotClicks}
                     </div>
                   </div>
+                  <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200">
+                    <div className="text-xs text-orange-800 font-semibold">Click ảo Affiliate</div>
+                    <div className="text-2xl font-extrabold text-orange-900 mt-1">
+                      {data.securityMonitor.affiliateFraudAttempts || 0}
+                    </div>
+                  </div>
                   <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200">
-                    <div className="text-xs text-slate-700 font-semibold">Order Cancellation Rate</div>
+                    <div className="text-xs text-slate-700 font-semibold">Tỷ lệ hủy đơn</div>
                     <div className="text-2xl font-extrabold text-slate-900 mt-1">
                       {data.securityMonitor.cancellationRatePct}% ({data.securityMonitor.cancelledOrdersCount})
                     </div>
@@ -693,21 +801,21 @@ export default function AdminDashboardPage({ activeTab }) {
                 </div>
 
                 <div className="overflow-x-auto max-h-72 border border-slate-200 rounded-xl">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-left text-[11px]">
                     <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase">
                       <tr>
-                        <th className="p-2.5">Severity</th>
-                        <th className="p-2.5">Action</th>
-                        <th className="p-2.5">Actor</th>
-                        <th className="p-2.5">IP / Country</th>
-                        <th className="p-2.5">Resource & Details</th>
-                        <th className="p-2.5">Time</th>
+                        <th className="p-2">Severity</th>
+                        <th className="p-2">Action</th>
+                        <th className="p-2">Actor</th>
+                        <th className="p-2">IP / Country</th>
+                        <th className="p-2">Resource & Details</th>
+                        <th className="p-2 whitespace-nowrap">Time</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {data.securityMonitor.recentAudits?.map((a, idx) => (
                         <tr key={a._id || idx} className="hover:bg-slate-50">
-                          <td className="p-2.5">
+                          <td className="p-2 whitespace-nowrap">
                             <span
                               className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
                                 a.severity === 'critical'
@@ -720,13 +828,13 @@ export default function AdminDashboardPage({ activeTab }) {
                               {a.severity}
                             </span>
                           </td>
-                          <td className="p-2.5 font-mono font-bold text-slate-900">{a.action}</td>
-                          <td className="p-2.5 text-slate-600">{a.actorEmail} ({a.actorRole})</td>
-                          <td className="p-2.5 font-mono text-slate-500">{a.ip} / {a.country}</td>
-                          <td className="p-2.5 text-slate-600 max-w-xs truncate">
+                          <td className="p-2 font-mono font-bold text-slate-900 whitespace-nowrap">{a.action}</td>
+                          <td className="p-2 text-slate-600 max-w-[160px] truncate">{a.actorEmail} ({a.actorRole})</td>
+                          <td className="p-2 font-mono text-slate-500 whitespace-nowrap">{a.ip} / {a.country}</td>
+                          <td className="p-2 text-slate-600 max-w-[180px] truncate" title={`${a.resource} — ${JSON.stringify(a.details)}`}>
                             {a.resource} — {JSON.stringify(a.details)}
                           </td>
-                          <td className="p-2.5 text-slate-400 whitespace-nowrap">
+                          <td className="p-2 text-slate-400 whitespace-nowrap">
                             {new Date(a.createdAt).toLocaleString()}
                           </td>
                         </tr>
@@ -855,15 +963,17 @@ export default function AdminDashboardPage({ activeTab }) {
                     <td className="p-3">
                       <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold uppercase">{em.status}</span>
                     </td>
-                    <td className="p-3 space-x-2">
-                      <button onClick={() => setPreviewEmail(em)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
-                        Preview HTML
+                    <td className="p-3 space-x-2 whitespace-nowrap">
+                      <button type="button" onClick={() => setPreviewEmail(em)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
+                        Xem HTML
                       </button>
                       <button
+                        type="button"
+                        disabled={em.status === 'clicked'}
                         onClick={() => handleSimulateEmailStep(em._id)}
-                        className="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700"
+                        className="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
                       >
-                        Advance Status →
+                        {em.status === 'clicked' ? 'Hoàn tất' : 'Chuyển bước →'}
                       </button>
                     </td>
                   </tr>
@@ -871,6 +981,9 @@ export default function AdminDashboardPage({ activeTab }) {
               </tbody>
             </table>
           </div>
+
+          <VoucherManagerPanel />
+          <AffiliateManagerPanel />
         </div>
       )}
 
@@ -946,7 +1059,17 @@ export default function AdminDashboardPage({ activeTab }) {
                           className="w-20 border rounded px-1.5 py-0.5 font-mono"
                         />
                       </td>
-                      <td className="p-2 font-mono">{(c.vatRate * 100).toFixed(1)}%</td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max="50"
+                          defaultValue={Number(((c.vatRate || 0) * 100).toFixed(1))}
+                          onBlur={(e) => handleUpdateCountryTax(c, 'vatRate', Number(e.target.value) / 100)}
+                          className="w-16 border rounded px-1.5 py-0.5 font-mono"
+                        />
+                      </td>
                       <td className="p-2">
                         <input
                           type="number"
@@ -964,50 +1087,98 @@ export default function AdminDashboardPage({ activeTab }) {
 
           {/* RBAC User Management */}
           <div className="card-glass p-5 overflow-x-auto space-y-3">
-            <h2 className="font-extrabold text-slate-900 text-sm">RBAC User & Account Lock Manager ({usersList.length} accounts)</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-extrabold text-slate-900 text-sm">Quản lý tài khoản & Phân quyền RBAC ({usersList.length} tài khoản)</h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <input
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Tìm tên hoặc email…"
+                  className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                />
+                <select
+                  aria-label="Lọc vai trò"
+                  value={userRoleFilter}
+                  onChange={(e) => setUserRoleFilter(e.target.value)}
+                  className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold"
+                >
+                  <option value="all">Mọi vai trò</option>
+                  <option value="admin">admin</option>
+                  <option value="operator">operator</option>
+                  <option value="seller">seller</option>
+                  <option value="customer">customer</option>
+                </select>
+              </div>
+            </div>
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b text-slate-500 uppercase">
                 <tr>
-                  <th className="p-2.5">Name / Email</th>
-                  <th className="p-2.5">Role</th>
-                  <th className="p-2.5">Country / TZ</th>
-                  <th className="p-2.5">Security</th>
+                  <th className="p-2.5">Họ tên / Email</th>
+                  <th className="p-2.5">Vai trò</th>
+                  <th className="p-2.5">Quốc gia / Múi giờ</th>
+                  <th className="p-2.5">Trạng thái bảo mật</th>
+                  <th className="p-2.5">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {usersList.slice(0, 15).map((u) => (
-                  <tr key={u._id}>
-                    <td className="p-2.5">
-                      <div className="font-bold text-slate-900">{u.name}</div>
-                      <div className="text-slate-500 font-mono">{u.email}</div>
-                    </td>
-                    <td className="p-2.5">
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleUnlockOrRole(u, { role: e.target.value })}
-                        className="border rounded-lg px-2 py-1 font-bold"
-                      >
-                        <option value="customer">customer</option>
-                        <option value="seller">seller</option>
-                        <option value="operator">operator</option>
-                        <option value="admin">admin</option>
-                      </select>
-                    </td>
-                    <td className="p-2.5 font-mono text-slate-600">{u.country} • {u.timezone}</td>
-                    <td className="p-2.5">
-                      {u.failedLoginAttempts > 0 ? (
-                        <button
-                          onClick={() => handleUnlockOrRole(u, { unlock: true })}
-                          className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-bold"
-                        >
-                          Unlock ({u.failedLoginAttempts} fails)
-                        </button>
-                      ) : (
-                        <span className="text-emerald-700 font-semibold">Healthy</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {usersList
+                  .filter((u) => userRoleFilter === 'all' || u.role === userRoleFilter)
+                  .filter((u) => !userSearch.trim() || `${u.name} ${u.email}`.toLowerCase().includes(userSearch.trim().toLowerCase()))
+                  .map((u) => {
+                    const isSelf = String(u._id) === String(user?._id || user?.id);
+                    return (
+                      <tr key={u._id} className={u.isActive === false ? 'bg-rose-50/40' : ''}>
+                        <td className="p-2.5">
+                          <div className="font-bold text-slate-900">{u.name} {isSelf && <span className="text-[10px] text-indigo-700">(Bạn)</span>}</div>
+                          <div className="text-slate-500 font-mono">{u.email}</div>
+                        </td>
+                        <td className="p-2.5">
+                          <select
+                            disabled={isSelf}
+                            value={u.role}
+                            onChange={(e) => handleUnlockOrRole(u, { role: e.target.value })}
+                            className="border rounded-lg px-2 py-1 font-bold disabled:opacity-60"
+                          >
+                            <option value="customer">customer</option>
+                            <option value="seller">seller</option>
+                            <option value="operator">operator</option>
+                            <option value="admin">admin</option>
+                          </select>
+                        </td>
+                        <td className="p-2.5 font-mono text-slate-600">{u.country} • {u.timezone}</td>
+                        <td className="p-2.5">
+                          {u.isActive === false ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">Đã khóa</span>
+                          ) : u.failedLoginAttempts > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleUnlockOrRole(u, { unlock: true })}
+                              className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-bold"
+                            >
+                              Mở khóa ({u.failedLoginAttempts} lỗi)
+                            </button>
+                          ) : (
+                            <span className="text-emerald-700 font-semibold">Bình thường</span>
+                          )}
+                        </td>
+                        <td className="p-2.5 whitespace-nowrap">
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              onClick={() => handleUnlockOrRole(u, { isActive: u.isActive === false })}
+                              className={`px-2.5 py-1 rounded-lg font-bold border ${
+                                u.isActive === false
+                                  ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                  : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                              }`}
+                            >
+                              {u.isActive === false ? 'Mở lại' : 'Khóa TK'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
           </div>

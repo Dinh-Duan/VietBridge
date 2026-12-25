@@ -1,7 +1,15 @@
 import jwt from 'jsonwebtoken';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import User from '../models/User.js';
+import RefreshToken from '../models/RefreshToken.js';
 import { recordAudit } from '../services/auditService.js';
+
+const REFRESH_COOKIE_NAME = 'vb_refresh';
+const REFRESH_TTL_MS = 30 * 24 * 3600 * 1000;
+
+function hashRefreshToken(rawToken) {
+  return createHash('sha256').update(String(rawToken)).digest('hex');
+}
 
 const exampleSecret = 'vietbridge_export_jwt_secret_2026_change_in_prod';
 const processSecret = randomBytes(32);
@@ -33,6 +41,74 @@ export function setAuthCookie(res, token) {
 
 export function clearAuthCookie(res) {
   res.clearCookie('vb_token', { path: '/' });
+  res.clearCookie(REFRESH_COOKIE_NAME, { path: '/' });
+}
+
+export async function issueRefreshToken(user, req, res) {
+  const rawToken = randomBytes(32).toString('hex');
+  const tokenHash = hashRefreshToken(rawToken);
+  const expiresAt = new Date(Date.now() + REFRESH_TTL_MS);
+
+  await RefreshToken.create({
+    tokenHash,
+    userId: user._id,
+    expiresAt,
+    ip: req.ip || '',
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 200)
+  });
+
+  res.cookie(REFRESH_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: REFRESH_TTL_MS,
+    path: '/'
+  });
+  return rawToken;
+}
+
+export async function rotateRefreshToken(req, res) {
+  const rawToken = req.cookies?.[REFRESH_COOKIE_NAME];
+  if (!rawToken) return null;
+
+  const tokenHash = hashRefreshToken(rawToken);
+  const existing = await RefreshToken.findOne({
+    tokenHash,
+    revokedAt: null,
+    expiresAt: { $gt: new Date() }
+  });
+  if (!existing) return null;
+
+  const user = await User.findById(existing.userId).select('-passwordHash');
+  if (!user || !user.isActive) {
+    existing.revokedAt = new Date();
+    await existing.save();
+    return null;
+  }
+
+  existing.revokedAt = new Date();
+  await existing.save();
+
+  const accessToken = signAuthToken(user);
+  setAuthCookie(res, accessToken);
+  await issueRefreshToken(user, req, res);
+  return user;
+}
+
+export async function revokeRefreshTokenFromRequest(req) {
+  const rawToken = req.cookies?.[REFRESH_COOKIE_NAME];
+  if (!rawToken) return;
+  await RefreshToken.updateOne(
+    { tokenHash: hashRefreshToken(rawToken), revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+}
+
+export async function revokeAllUserRefreshTokens(userId) {
+  await RefreshToken.updateMany(
+    { userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
 }
 
 function extractToken(req) {

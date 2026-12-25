@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { quantityLimit, unitPrice } from '../cartPricing.js';
 import { getFallbackProductImage } from '../../../utils/api.js';
+import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
 export default function CartPage() {
   const { cart, cartCount, removeFromCart, updateCartQty, formatPrice, lang } = useStorefront();
@@ -52,8 +53,9 @@ export default function CartPage() {
               );
             })}
           </ul>
-          <aside className="shop-panel p-5 lg:sticky lg:top-5">
-            <h2 className="mb-4 text-lg font-bold">{vi ? 'Tóm tắt giỏ hàng' : 'Cart summary'}</h2>
+          <aside className="shop-panel space-y-4 p-5 lg:sticky lg:top-5">
+            <h2 className="text-lg font-bold">{vi ? 'Tóm tắt giỏ hàng' : 'Cart summary'}</h2>
+            <FreeShippingBar subtotalUSD={subtotal} />
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span>{vi ? 'Tạm tính' : 'Subtotal'} ({cartCount})</span>
               <strong className="text-xl tabular-nums">{formatPrice(subtotal)}</strong>

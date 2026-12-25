@@ -1,33 +1,68 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag } from 'lucide-react';
+import { Heart, Scale, ShoppingBag, Star } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { getFallbackProductImage } from '../../../utils/api.js';
 import { quantityLimit } from '../cartPricing.js';
 
 export default function ProductCard({ product }) {
-  const { lang, formatPrice, addToCart, cart } = useStorefront();
+  const { lang, formatPrice, addToCart, cart, wishlistIds, toggleWishlist, compareItems, toggleCompare } = useStorefront();
   const title = product.name[lang];
   const to = `/${lang}/products/${product.slug}`;
   const fallback = getFallbackProductImage(product.category);
   const limit = quantityLimit(product.stock);
   const inCart = cart.find((item) => item.productId === product._id)?.qty || 0;
+  const wished = wishlistIds.includes(String(product._id));
+  const compared = compareItems.some((p) => p._id === product._id);
   const vi = lang === 'vi';
   const addLabel = vi ? 'Thêm vào giỏ' : 'Add to cart';
 
   return (
-    <article className="shop-panel group flex min-w-0 flex-col overflow-hidden">
-      <Link to={to} className="block aspect-square overflow-hidden bg-[#ebeadf]" tabIndex={-1} aria-hidden="true">
-        <img
-          src={product.images?.[0] || fallback}
-          alt=""
-          loading="lazy"
-          onError={(event) => { if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback; }}
-          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-        />
-      </Link>
+    <article className="shop-panel group relative flex min-w-0 flex-col overflow-hidden">
+      <div className="relative aspect-square overflow-hidden bg-[#ebeadf]">
+        <Link to={to} className="block h-full w-full" tabIndex={-1} aria-hidden="true">
+          <img
+            src={product.images?.[0] || fallback}
+            alt=""
+            loading="lazy"
+            onError={(event) => { if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback; }}
+            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+          />
+        </Link>
+        <div className="absolute right-2 top-2 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => toggleWishlist(product._id)}
+            aria-label={wished ? (vi ? 'Bỏ yêu thích' : 'Remove wishlist') : (vi ? 'Lưu yêu thích' : 'Add wishlist')}
+            className={`grid h-8 w-8 place-items-center rounded-full bg-white/90 shadow-sm transition ${wished ? 'text-rose-600' : 'text-slate-600 hover:text-rose-600'}`}
+          >
+            <Heart size={15} className={wished ? 'fill-rose-600' : ''} />
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleCompare(product)}
+            aria-label={compared ? (vi ? 'Bỏ so sánh' : 'Remove compare') : (vi ? 'So sánh' : 'Compare')}
+            className={`grid h-8 w-8 place-items-center rounded-full bg-white/90 shadow-sm transition ${compared ? 'bg-[#234332] text-white' : 'text-slate-600 hover:text-brand-800'}`}
+          >
+            <Scale size={14} />
+          </button>
+        </div>
+      </div>
+
       <div className="flex flex-1 flex-col p-3 sm:p-4">
-        <p className="truncate text-xs text-slate-600">{product.originProvince} · {product.sellerName}</p>
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+          {product.sellerId ? (
+            <Link to={`/${lang}/workshops/${product.sellerId}`} className="truncate hover:text-brand-800 hover:underline">
+              {product.originProvince} · {product.sellerName}
+            </Link>
+          ) : (
+            <span className="truncate">{product.originProvince} · {product.sellerName}</span>
+          )}
+          <span className="inline-flex shrink-0 items-center gap-0.5 font-bold text-amber-600">
+            <Star size={12} className="fill-amber-400 text-amber-500" />
+            {Number(product.rating || 4.8).toFixed(1)}
+          </span>
+        </div>
         <h3 className="mb-3 mt-1 text-sm font-bold leading-snug sm:text-base">
           <Link to={to} className="line-clamp-2 hover:text-brand-700 hover:underline">{title}</Link>
         </h3>

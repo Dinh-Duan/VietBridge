@@ -11,6 +11,13 @@ import CustomsDocument from '../models/CustomsDocument.js';
 import EventLog from '../models/EventLog.js';
 import EmailCampaign from '../models/EmailCampaign.js';
 import AuditLog from '../models/AuditLog.js';
+import Review from '../models/Review.js';
+import AffiliatePartner from '../models/AffiliatePartner.js';
+import AffiliateClick from '../models/AffiliateClick.js';
+import ProductQuestion from '../models/ProductQuestion.js';
+import WholesaleInquiry from '../models/WholesaleInquiry.js';
+import ReturnRequest from '../models/ReturnRequest.js';
+import Notification from '../models/Notification.js';
 import { getExchangeRates } from '../services/exchangeRateService.js';
 import { createSignedCustomsDocument } from '../services/documentService.js';
 import { createPaymentSignature } from '../services/paymentService.js';
@@ -298,7 +305,7 @@ const CATEGORY_CATALOG = {
     hsCode: '4602.12',
     images: [
       'https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1595408076683-5d0c62b5c690?auto=format&fit=crop&w=700&q=80',
+      'https://images.unsplash.com/photo-1610701596061-2ecf227e85b2?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1584589167171-541ce45f1eea?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80'
     ],
@@ -381,7 +388,7 @@ const CATEGORY_CATALOG = {
       'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1583391733956-6c78276477e2?auto=format&fit=crop&w=700&q=80'
+      'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80'
     ],
     items: [
       ['Van Phuc 100% Mulberry Silk Scarf Hand-Dyed', 'Khăn choàng lụa tơ tằm Vạn Phúc nhuộm thủ công', 44, 0.14, [24, 16, 3]],
@@ -551,7 +558,25 @@ export async function runSeed({ force = false } = {}) {
   for (const [catKey, catData] of Object.entries(CATEGORY_CATALOG)) {
     catData.items.forEach((entry, idx) => {
       const [nameEn, nameVi, priceUSD, weightKg, dims, customHs] = entry;
-      const seller = sellersByCategory[catKey][idx % 2];
+      const lowerName = `${nameEn} ${nameVi}`.toLowerCase();
+      let seller = sellersByCategory[catKey][idx % 2];
+      if (catKey === 'coffee_tea') {
+        seller = lowerName.includes('tea') || lowerName.includes('trà') || lowerName.includes('shan tuyet') || lowerName.includes('ha giang')
+          ? sellers[5] // Ha Giang Ancient Tea Co-op
+          : sellers[4]; // Cau Dat Highland Roasters
+      } else if (catKey === 'ceramics') {
+        seller = lowerName.includes('chu dau') || lowerName.includes('chu đậu')
+          ? sellers[3]
+          : sellers[2];
+      } else if (catKey === 'handicrafts') {
+        seller = lowerName.includes('quang nam') || lowerName.includes('quảng nam') || lowerName.includes('hoi an') || lowerName.includes('hội an')
+          ? sellers[1]
+          : sellers[0];
+      } else if (catKey === 'silk_textiles') {
+        seller = lowerName.includes('sa pa') || lowerName.includes('sapa') || lowerName.includes('brocade') || lowerName.includes('thổ cẩm') || lowerName.includes('indigo')
+          ? sellers[7]
+          : sellers[6];
+      }
       const sku = `VB-${catKey.slice(0, 3).toUpperCase()}-${skuCounter++}`;
       const hsCode = customHs || catData.hsCode;
       productDocs.push({
@@ -581,8 +606,8 @@ export async function runSeed({ force = false } = {}) {
         stock: 35 + Math.floor(rng() * 140),
         images: [catData.images[idx % catData.images.length]],
         tags: ['vietnam-export', catKey, seller.originProvince.toLowerCase(), `hs-${hsCode}`],
-        rating: Number((4.5 + rng() * 0.5).toFixed(1)),
-        reviewCount: 8 + Math.floor(rng() * 65),
+        rating: 0,
+        reviewCount: 0,
         featured: idx < 3,
         isActive: true
       });
@@ -892,6 +917,20 @@ export async function runSeed({ force = false } = {}) {
       {
         sessionId: sess,
         userId: ord.userId,
+        eventType: 'page_view',
+        path: '/en',
+        category: ord.items[0].category,
+        country: ord.destinationCountry,
+        currency: ord.currency,
+        utmSource: ord.utm.source,
+        utmMedium: ord.utm.medium,
+        utmCampaign: ord.utm.campaign,
+        deviceType: devices[Math.floor(rng() * devices.length)],
+        createdAt: new Date(ord.createdAt.getTime() - 900_000)
+      },
+      {
+        sessionId: sess,
+        userId: ord.userId,
         eventType: 'begin_checkout',
         path: '/en/checkout',
         category: ord.items[0].category,
@@ -956,7 +995,7 @@ export async function runSeed({ force = false } = {}) {
 
     eventDocs.push({
       sessionId: sess,
-      eventType: rng() < 0.5 ? 'page_view' : 'product_view',
+      eventType: 'page_view',
       path: `/en/catalog?category=${cat}`,
       category: cat,
       country: countryCode,
@@ -968,8 +1007,25 @@ export async function runSeed({ force = false } = {}) {
       createdAt
     });
 
+    const viewedProduct = rng() < 0.78;
+    if (viewedProduct) {
+      eventDocs.push({
+        sessionId: sess,
+        eventType: 'product_view',
+        path: `/en/products/${cat}`,
+        category: cat,
+        country: countryCode,
+        currency: cfg.currency,
+        utmSource: utm.source,
+        utmMedium: utm.medium,
+        utmCampaign: utm.campaign,
+        deviceType: dev,
+        createdAt: new Date(createdAt.getTime() + 45_000)
+      });
+    }
+
     // Cart + shipping estimate + abandonment (heavier ceramics have higher shipping ratio)
-    if (rng() < 0.55) {
+    if (viewedProduct && rng() < 0.52) {
       const catFactor = cat === 'ceramics' ? 1.28 : cat === 'handicrafts' ? 1.12 : cat === 'silk_textiles' ? 0.72 : 0.85;
       const shipRatio = Number((profile.baseShipRatio * catFactor * (0.85 + rng() * 0.3)).toFixed(3));
       const cartValue = Number((45 + rng() * 140).toFixed(2));
@@ -993,6 +1049,22 @@ export async function runSeed({ force = false } = {}) {
       });
 
       if (rng() < profile.abandonProb) {
+        eventDocs.push({
+          sessionId: sess,
+          eventType: 'begin_checkout',
+          path: '/en/checkout',
+          category: cat,
+          country: countryCode,
+          currency: cfg.currency,
+          cartValueUSD: cartValue,
+          shippingFeeUSD: shipFee,
+          shippingRatio: shipRatio,
+          utmSource: utm.source,
+          utmMedium: utm.medium,
+          utmCampaign: utm.campaign,
+          deviceType: dev,
+          createdAt: new Date(createdAt.getTime() + 300_000)
+        });
         eventDocs.push({
           sessionId: sess,
           eventType: 'cart_abandoned',
@@ -1050,17 +1122,18 @@ export async function runSeed({ force = false } = {}) {
     }
     const createdAt = new Date(nowMs - rng() * 90 * 24 * 3600 * 1000);
     const trig = e % 3 === 0 ? 'cart_recovery' : e % 3 === 1 ? 'order_confirmation' : 'seasonal_promo';
+    const targetHour = isTzOpt ? (e % 2 === 0 ? 9 : 19) : (e % 2 === 0 ? 2 : 3);
     emailDocs.push({
-      campaignName: isTzOpt ? `Local Morning 09:30 (${buyer.country})` : 'Generic VN Time Blast',
+      campaignName: isTzOpt ? `Local Golden Hour ${String(targetHour).padStart(2, '0')}:30 (${buyer.country})` : 'Generic VN Time Blast',
       triggerType: trig,
       recipientEmail: buyer.email,
       recipientName: buyer.name,
       country: buyer.country,
       timezone: cfg.timezone,
       language: 'en',
-      targetLocalHour: isTzOpt ? 9 : 2,
+      targetLocalHour: targetHour,
       targetLocalMinute: 30,
-      scheduledLocalDisplay: `${createdAt.toISOString().slice(0, 10)} ${isTzOpt ? '09:30' : '02:30'} (${cfg.timezone})`,
+      scheduledLocalDisplay: `${createdAt.toISOString().slice(0, 10)} ${String(targetHour).padStart(2, '0')}:30 (${cfg.timezone})`,
       scheduledUtcAt: createdAt,
       sentAt: status === 'scheduled' ? null : createdAt,
       status,
@@ -1101,8 +1174,232 @@ export async function runSeed({ force = false } = {}) {
   }
   await AuditLog.insertMany(expandedAudits);
 
+  // 10. Seed Sample Verified Product Reviews
+  await Review.deleteMany({});
+  const reviewSamples = [
+    { rating: 5, title: 'Beautiful craftsmanship', comment: 'Packaging was double-walled and arrived intact in New York. Glaze texture looks even better in person.' },
+    { rating: 5, title: 'Authentic Vietnamese quality', comment: 'Fast DHL customs clearance and clear Commercial Invoice QR verification.' },
+    { rating: 4, title: 'Great export packaging', comment: 'Very pleased with the artisan finish. Delivery took 6 days door-to-door.' },
+    { rating: 5, title: 'Wonderful gift set', comment: 'Our boutique customers love the handmade story and consistent HS-coded documents.' }
+  ];
+  const reviewDocs = [];
+  for (let pIdx = 0; pIdx < products.length; pIdx++) {
+    const prod = products[pIdx];
+    const numReviews = (pIdx % 3) + 1; // 1 to 3 verified reviews per product so counts always match DB exactly
+    for (let rIdx = 0; rIdx < numReviews; rIdx++) {
+      const u = buyers[(pIdx + rIdx) % buyers.length];
+      const tpl = reviewSamples[(pIdx + rIdx) % reviewSamples.length];
+      reviewDocs.push({
+        productId: prod._id,
+        userId: u._id,
+        authorName: u.name,
+        country: u.country || 'US',
+        rating: tpl.rating,
+        title: tpl.title,
+        comment: tpl.comment,
+        verifiedPurchase: rIdx === 0,
+        createdAt: new Date(nowMs - Math.floor(rng() * 60 * 24 * 3600 * 1000))
+      });
+    }
+  }
+  await Review.insertMany(reviewDocs);
+
+  // Sync exact rating & reviewCount onto every Product from real Review documents (fixes BUG-05!)
+  const reviewAgg = await Review.aggregate([
+    { $group: { _id: '$productId', avg: { $avg: '$rating' }, count: { $sum: 1 } } }
+  ]);
+  await Promise.all(
+    reviewAgg.map((r) =>
+      Product.updateOne(
+        { _id: r._id },
+        { $set: { rating: Number(r.avg.toFixed(1)), reviewCount: r.count } }
+      )
+    )
+  );
+
+  // 11. Seed Affiliate Partners & Click History (including suspicious click bursts)
+  await AffiliatePartner.deleteMany({});
+  await AffiliateClick.deleteMany({});
+  const partnerSeeds = [
+    { code: 'KOL_US_CRAFT', name: 'Hannah Home Studio', channel: 'youtube', country: 'US', commissionRate: 0.08, totalClicks: 420, suspiciousClicks: 14, conversions: 28, revenueUSD: 3840.5, commissionUSD: 307.24, isActive: true },
+    { code: 'KOL_EU_COFFEE', name: 'Kaffee Berlin Guide', channel: 'instagram', country: 'DE', commissionRate: 0.1, totalClicks: 315, suspiciousClicks: 6, conversions: 19, revenueUSD: 2290.0, commissionUSD: 229.0, isActive: true },
+    { code: 'KOL_JP_CERAMIC', name: 'Kyoto Tea & Clay', channel: 'pinterest', country: 'JP', commissionRate: 0.08, totalClicks: 288, suspiciousClicks: 2, conversions: 24, revenueUSD: 3120.75, commissionUSD: 249.66, isActive: true },
+    { code: 'BLOG_AU_HOME', name: 'Southern Living Blog', channel: 'blog', country: 'AU', commissionRate: 0.07, totalClicks: 164, suspiciousClicks: 9, conversions: 11, revenueUSD: 1480.0, commissionUSD: 103.6, isActive: true }
+  ];
+  await AffiliatePartner.insertMany(partnerSeeds);
+
+  const clickDocs = [];
+  for (let c = 0; c < 36; c++) {
+    const p = partnerSeeds[c % partnerSeeds.length];
+    const suspicious = c < 7;
+    clickDocs.push({
+      partnerCode: p.code,
+      ipHash: suspicious ? 'deadbeef1234567890abcdef' : `validhash${String(c).padStart(15, '0')}`,
+      sessionId: `aff-seed-${c}`,
+      landingPath: `/en?ref=${p.code}`,
+      isSuspicious: suspicious,
+      createdAt: new Date(nowMs - Math.floor(rng() * 14 * 24 * 3600 * 1000))
+    });
+  }
+  await AffiliateClick.insertMany(clickDocs);
+
+  await AuditLog.create({
+    action: 'AFFILIATE_CLICK_FRAUD',
+    severity: 'warn',
+    actorEmail: 'anonymous',
+    actorRole: 'guest',
+    ip: '198.51.100.42',
+    country: 'US',
+    resource: 'REF:KOL_US_CRAFT',
+    details: { partnerCode: 'KOL_US_CRAFT', recentClicks10m: 8, note: 'Seeded burst anomaly' }
+  });
+
+  // 12. Seed Unique Workshop Bios, Product Q&A, Wholesale RFQs, Return Claims & Notifications
+  const uniqueBios = {
+    'seller@vietbridge.vn': {
+      vi: 'HTX Mây Tre Phú Vinh (Hà Nội) với hơn 400 năm nghề đan mây tre truyền thống, chuyên xuất khẩu đèn, giỏ và khay decor đạt chuẩn chống ẩm mốc.',
+      en: 'Phu Vinh Rattan Cooperative (Hanoi) carries over 400 years of weaving heritage, exporting moisture-treated rattan lamps, baskets, and home trays worldwide.'
+    },
+    'quangnam.craft@vietbridge.vn': {
+      vi: 'Hiệp hội Tre Mỹ nghệ Quảng Nam gần Hội An — chế tác thủ công sản phẩm tre ép, đèn lồng và đồ bàn ăn thân thiện môi trường cho các boutique châu Âu.',
+      en: 'Quang Nam Bamboo Guild near Hoi An — crafting eco-friendly pressed bamboo trays, lanterns, and tableware for European & North American boutiques.'
+    },
+    'battrang.ceramic@vietbridge.vn': {
+      vi: 'Lò gốm Minh Tâm Bát Tràng — nung trên 1.250°C bằng men rạn ngọc và men lì không chì, an toàn thực phẩm theo chuẩn FDA/EU, đóng gói xốp đúc chống sốc.',
+      en: 'Bat Trang Minh Tam Kiln — kiln-fired above 1,250°C with lead-free celadon & matte glazes, FDA/EU food-safe certified, shipped in custom molded foam.'
+    },
+    'chudau.pottery@vietbridge.vn': {
+      vi: 'Gốm di sản Chu Đậu (Hải Dương) — vẽ lam thủ công từ họa tiết thế kỷ XV, chuyên bình hoa, đĩa treo tường và bộ trà quà tặng ngoại giao.',
+      en: 'Chu Dau Heritage Ceramics (Hai Duong) — hand-painted cobalt motifs inspired by 15th-century Vietnamese tradeware, ideal for curated gift collections.'
+    },
+    'caudat.coffee@vietbridge.vn': {
+      vi: 'Xưởng rang Cầu Đất (Lâm Đồng) ở độ cao 1.600m — tuyển chọn Arabica & Robusta rang mộc, đóng túi van một chiều giữ trọn hương khi vận chuyển quốc tế.',
+      en: 'Cau Dat Highland Roasters (Lam Dong, 1,600m elevation) — small-batch washed Arabica & fine Robusta sealed in one-way valve bags for global air freight.'
+    },
+    'shantuyet.tea@vietbridge.vn': {
+      vi: 'HTX Trà cổ thụ Hà Giang — thu hái búp trà Shan Tuyết trên rừng mây Tây Côn Lĩnh, chế biến bạch trà và lục trà hữu cơ kèm chứng từ nguồn gốc rõ ràng.',
+      en: 'Ha Giang Ancient Tea Co-op — wild-harvested Shan Tuyet buds from high-altitude cloud forests, processed into organic white and green export teas.'
+    },
+    'vanphuc.silk@vietbridge.vn': {
+      vi: 'Nhà lụa Vạn Phúc (Hà Nội) — dệt tơ tằm tự nhiên, nhuộm màu thủ công tinh tế cho khăn choàng, cà vạt và vỏ gối lụa cao cấp xuất khẩu sang Nhật & EU.',
+      en: 'Van Phuc Artisan Silk House (Hanoi) — weaving pure mulberry silk scarves, ties, and pillowcases favored by Japanese and European lifestyle buyers.'
+    },
+    'sapa.brocade@vietbridge.vn': {
+      vi: 'Tổ hợp Thổ cẩm Chàm Sa Pa (Lào Cai) — nhuộm chàm tự nhiên và thêu tay của nghệ nhân H’Mông/Dao đỏ, cam kết thương mại công bằng trực tiếp từ bản.',
+      en: 'Sa Pa Indigo Brocade Collective (Lao Cai) — natural indigo dyeing and hand embroidery by H’Mong & Red Dao artisans under fair-trade pricing.'
+    }
+  };
+  const sellersForBio = await User.find({ role: 'seller' });
+  for (const s of sellersForBio) {
+    s.workshopBio = uniqueBios[s.email] || {
+      vi: `${s.shopName} tại ${s.originProvince} — xưởng thủ công đạt chuẩn xuất khẩu.`,
+      en: `${s.shopName} in ${s.originProvince} — export-ready Vietnamese craft workshop.`
+    };
+    await s.save();
+  }
+
+  await ProductQuestion.deleteMany({});
+  const qaTemplates = [
+    { q: 'Does this ship with double-walled protective foam for air freight?', a: 'Yes, every export carton uses custom molded foam and double-walled corrugated Kraft boxes.' },
+    { q: 'Can we request custom logo tags for orders of 20+ pieces?', a: 'Absolutely! Please submit a Wholesale RFQ from the product page and our workshop will quote MOQ & lead time.' },
+    { q: 'Is the glaze food-safe and compliant with EU/US standards?', a: 'Yes, all tableware glazes are lead-free, kiln-fired above 1,200°C, and suitable for daily food use.' }
+  ];
+  const qaDocs = [];
+  for (let i = 0; i < 12; i++) {
+    const prod = products[i % products.length];
+    const asker = buyers[i % buyers.length];
+    const tpl = qaTemplates[i % qaTemplates.length];
+    qaDocs.push({
+      productId: prod._id,
+      askerId: asker._id,
+      askerName: asker.name,
+      question: tpl.q,
+      answer: i < 9 ? tpl.a : '',
+      answeredByName: i < 9 ? prod.sellerName : '',
+      answeredByRole: i < 9 ? 'seller' : '',
+      answeredAt: i < 9 ? new Date(nowMs - (i + 1) * 86400_000) : null
+    });
+  }
+  await ProductQuestion.insertMany(qaDocs);
+
+  await WholesaleInquiry.deleteMany({});
+  const demoBuyer = buyers[0];
+  const demoSeller = sellersForBio[0] || { _id: products[0].sellerId };
+  const demoSellerProd = products.find((p) => String(p.sellerId) === String(demoSeller._id)) || products[0];
+  const rfqDocs = [
+    {
+      productId: demoSellerProd._id,
+      productName: demoSellerProd.name.en,
+      sellerId: demoSellerProd.sellerId,
+      buyerId: demoBuyer._id,
+      buyerName: demoBuyer.name,
+      buyerEmail: demoBuyer.email,
+      destinationCountry: 'US',
+      requestedQty: 25,
+      targetUnitPriceUSD: Number((demoSellerProd.priceUSD * 0.78).toFixed(2)),
+      incoterms: 'DDP',
+      notes: 'Looking for seasonal boutique restock with hangtags.',
+      status: 'open'
+    },
+    {
+      productId: demoSellerProd._id,
+      productName: demoSellerProd.name.en,
+      sellerId: demoSellerProd.sellerId,
+      buyerId: buyers[1]._id,
+      buyerName: buyers[1].name,
+      buyerEmail: buyers[1].email,
+      destinationCountry: 'DE',
+      requestedQty: 40,
+      targetUnitPriceUSD: Number((demoSellerProd.priceUSD * 0.75).toFixed(2)),
+      incoterms: 'DAP',
+      notes: 'Annual EU trade fair showcase batch.',
+      status: 'quoted',
+      quotedUnitPriceUSD: Number((demoSellerProd.priceUSD * 0.8).toFixed(2)),
+      leadTimeDays: 14,
+      sellerNote: 'Includes export fumigation & gift sleeves.',
+      quotedAt: new Date(nowMs - 2 * 86400_000)
+    }
+  ];
+  await WholesaleInquiry.insertMany(rfqDocs);
+
+  await ReturnRequest.deleteMany({});
+  const deliveredOrders = insertedOrders.filter((o) => o.status === 'delivered');
+  const returnDocs = deliveredOrders.slice(0, 2).map((o, idx) => ({
+    orderId: o._id,
+    orderNumber: o.orderNumber,
+    userId: o.userId,
+    reason: idx === 0 ? 'damaged_in_transit' : 'not_as_described',
+    description: idx === 0
+      ? 'Outer carton arrived slightly dented and one rim had a minor hairline crack.'
+      : 'Color shade appeared slightly warmer than storefront studio photo.',
+    requestedRefundUSD: Number((o.subtotalUSD * 0.5).toFixed(2)),
+    status: idx === 0 ? 'pending' : 'approved',
+    resolutionNote: idx === 0 ? '' : 'Approved partial goodwill refund with no return shipment required.',
+    resolvedByName: idx === 0 ? '' : operatorUser.name,
+    resolvedAt: idx === 0 ? null : new Date(nowMs - 86400_000)
+  }));
+  if (returnDocs.length) await ReturnRequest.insertMany(returnDocs);
+
+  await Notification.deleteMany({});
+  await Notification.insertMany([
+    {
+      userId: demoBuyer._id,
+      type: 'system',
+      title: 'Chào mừng tới VietBridge Export',
+      message: 'Khám phá tính năng mới: Theo dõi xưởng làng nghề, Yêu cầu báo giá sỉ (RFQ), So sánh sản phẩm & Đổi trả xuyên biên giới.',
+      link: '/vi/workshops'
+    },
+    {
+      userId: demoSeller._id,
+      type: 'rfq',
+      title: 'Bạn có yêu cầu báo giá sỉ mới',
+      message: `${demoBuyer.name} đang hỏi giá sỉ 25 sản phẩm ${demoSellerProd.name.vi}.`,
+      link: '/seller/inquiries'
+    }
+  ]);
+
   console.log(
-    `[Seed] Complete! Products: ${products.length} | Orders: ${insertedOrders.length} | Events: ${eventDocs.length} | Emails: ${emailDocs.length} | Audits: ${expandedAudits.length}`
+    `[Seed] Complete! Products: ${products.length} | Orders: ${insertedOrders.length} | Events: ${eventDocs.length} | Emails: ${emailDocs.length} | Reviews: ${reviewDocs.length} | QA: ${qaDocs.length} | RFQs: ${rfqDocs.length} | Returns: ${returnDocs.length} | Affiliates: ${partnerSeeds.length} | Audits: ${expandedAudits.length + 1}`
   );
 }
 

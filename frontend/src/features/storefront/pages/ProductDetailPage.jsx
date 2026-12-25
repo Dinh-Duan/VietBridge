@@ -9,17 +9,30 @@ import {
   Truck,
   ShoppingBag,
   ArrowRight,
-  CheckCircle2
+  CheckCircle2,
+  Heart,
+  MessageSquareQuote,
+  X
 } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
 import ProductCard from '../components/ProductCard.jsx';
+import ProductReviews from '../components/ProductReviews.jsx';
+import ProductQA from '../components/ProductQA.jsx';
 import { quantityLimit, unitPrice } from '../cartPricing.js';
 
 export default function ProductDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const { lang, t, country, setCountry, countries, currency, formatPrice, cart, addToCart, trackEvent, syncSeoHead } = useStorefront();
+  const {
+    user, lang, t, country, setCountry, countries, currency, formatPrice, cart,
+    addToCart, trackEvent, syncSeoHead, wishlistIds, toggleWishlist, compareItems,
+    toggleCompare, recentlyViewed, recordRecentlyViewed, showToast
+  } = useStorefront();
+
+  const [rfqOpen, setRfqOpen] = useState(false);
+  const [rfqForm, setRfqForm] = useState({ requestedQty: 20, targetUnitPriceUSD: '', incoterms: 'DDP', notes: '' });
+  const [rfqSending, setRfqSending] = useState(false);
 
   const [product, setProduct] = useState(null);
   const [related, setRelated] = useState([]);
@@ -60,7 +73,34 @@ export default function ProductDetailPage() {
     if (!product || product.slug !== slug) return;
     syncSeoHead({ title: `${product.name[lang]} | VietBridge Export`, description: product.shortDesc[lang] });
     trackEvent('product_view', { productId: product._id, category: product.category });
-  }, [product, slug, lang, syncSeoHead, trackEvent]);
+    recordRecentlyViewed(product);
+  }, [product, slug, lang, syncSeoHead, trackEvent, recordRecentlyViewed]);
+
+  const submitRfq = async (e) => {
+    e.preventDefault();
+    if (!product) return;
+    setRfqSending(true);
+    try {
+      await apiRequest('/api/inquiries', {
+        method: 'POST',
+        body: {
+          productId: product._id,
+          requestedQty: Number(rfqForm.requestedQty),
+          targetUnitPriceUSD: Number(rfqForm.targetUnitPriceUSD || 0),
+          destinationCountry: country,
+          incoterms: rfqForm.incoterms,
+          notes: rfqForm.notes
+        }
+      });
+      setRfqOpen(false);
+      setRfqForm({ requestedQty: 20, targetUnitPriceUSD: '', incoterms: 'DDP', notes: '' });
+      showToast(lang === 'vi' ? 'Đã gửi yêu cầu báo giá sỉ (RFQ) tới xưởng!' : 'Wholesale RFQ sent to the workshop!');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setRfqSending(false);
+    }
+  };
 
   // Live Landed Cost Estimation whenever qty / country / carrier / currency changes!
   useEffect(() => {
@@ -192,10 +232,13 @@ export default function ProductDetailPage() {
         {/* Right: Pricing, Micro-B2B Tiers & Live Landed Cost Estimator */}
         <div className="lg:col-span-6 space-y-5">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 bg-brand-50 px-2.5 py-1 rounded-full mb-2">
+            <Link
+              to={`/${lang}/workshops/${product.sellerId}`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 bg-brand-50 px-2.5 py-1 rounded-full mb-2 hover:bg-brand-100"
+            >
               <Store className="w-3.5 h-3.5" />
               {product.sellerName} • {product.originProvince}, Vietnam
-            </div>
+            </Link>
             <h1 className="shop-title text-4xl sm:text-5xl">{title}</h1>
             <div className="mt-2 flex items-baseline gap-3">
               <span className="text-3xl font-extrabold text-brand-700">
@@ -276,6 +319,20 @@ export default function ProductDetailPage() {
               </button>
             </div>
             {!available && <p className="mt-3 text-sm text-slate-600">{stock ? (lang === 'vi' ? 'Bạn đã thêm hết số lượng có thể mua.' : 'You have the available quantity in your cart.') : (lang === 'vi' ? 'Sản phẩm đã hết hàng.' : 'This item has sold out.')}</p>}
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <button type="button" onClick={() => toggleWishlist(product._id)} className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs">
+                <Heart size={14} className={wishlistIds.includes(String(product._id)) ? 'fill-rose-600 text-rose-600' : ''} />
+                {wishlistIds.includes(String(product._id)) ? (lang === 'vi' ? 'Đã lưu yêu thích' : 'Saved') : (lang === 'vi' ? 'Yêu thích' : 'Save')}
+              </button>
+              <button type="button" onClick={() => toggleCompare(product)} className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs">
+                <Scale size={14} />
+                {compareItems.some((c) => c._id === product._id) ? (lang === 'vi' ? 'Đang so sánh' : 'Comparing') : (lang === 'vi' ? 'So sánh' : 'Compare')}
+              </button>
+              <button type="button" onClick={() => setRfqOpen(true)} className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs !border-amber-600 !text-amber-800 hover:!bg-amber-50">
+                <MessageSquareQuote size={14} />
+                {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Request Wholesale Quote'}
+              </button>
+            </div>
           </div>
 
           {/* LIVE LANDED COST ESTIMATOR (Tax + Shipping by Country!) */}
@@ -386,6 +443,76 @@ export default function ProductDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Verified Global Buyer Reviews */}
+      <ProductReviews productSlug={product.slug} />
+
+      {/* Product Q&A with Workshop */}
+      <ProductQA productSlug={product.slug} />
+
+      {/* Recently Viewed Strip */}
+      {recentlyViewed?.filter((p) => p._id !== product._id).length > 0 && (
+        <section>
+          <h2 className="shop-title text-2xl sm:text-3xl mb-4">
+            {lang === 'vi' ? 'Sản phẩm vừa xem' : 'Recently viewed'}
+          </h2>
+          <div className="shop-product-grid">
+            {recentlyViewed.filter((p) => p._id !== product._id).slice(0, 4).map((p) => (
+              <ProductCard key={p._id} product={p} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* RFQ Modal */}
+      {rfqOpen && (
+        <div role="dialog" aria-modal="true" aria-label={lang === 'vi' ? 'Yêu cầu báo giá sỉ' : 'Wholesale Quote Request'} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form onSubmit={submitRfq} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 text-sm">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Wholesale Quote Request (RFQ)'}
+              </h3>
+              <button type="button" onClick={() => setRfqOpen(false)} className="p-1 text-slate-500 hover:text-slate-800"><X size={18} /></button>
+            </div>
+            {!user ? (
+              <div className="space-y-3 text-slate-600">
+                <p>{lang === 'vi' ? 'Vui lòng đăng nhập để gửi yêu cầu báo giá trực tiếp tới xưởng.' : 'Please sign in to send an RFQ directly to the workshop.'}</p>
+                <Link to={`/${lang}/auth`} className="shop-button w-full">{lang === 'vi' ? 'Đăng nhập' : 'Sign in'}</Link>
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500">{product.name[lang]} · {product.sellerName}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Số lượng (tối thiểu 5)' : 'Qty (min 5)'}</label>
+                    <input type="number" min={5} required value={rfqForm.requestedQty} onChange={(e) => setRfqForm({ ...rfqForm, requestedQty: e.target.value })} className="shop-field" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Giá mong muốn ($/sp)' : 'Target $/unit'}</label>
+                    <input type="number" step="0.5" min={0} value={rfqForm.targetUnitPriceUSD} onChange={(e) => setRfqForm({ ...rfqForm, targetUnitPriceUSD: e.target.value })} placeholder={String(Number((product.priceUSD * 0.8).toFixed(2)))} className="shop-field" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Incoterms</label>
+                  <select value={rfqForm.incoterms} onChange={(e) => setRfqForm({ ...rfqForm, incoterms: e.target.value })} className="shop-field">
+                    <option value="DDP">DDP (Delivered Duty Paid)</option>
+                    <option value="DAP">DAP (Delivered At Place)</option>
+                    <option value="FOB">FOB (Free On Board Vietnam)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Yêu cầu đóng gói / logo riêng' : 'Packing / customization notes'}</label>
+                  <textarea rows={3} value={rfqForm.notes} onChange={(e) => setRfqForm({ ...rfqForm, notes: e.target.value })} className="shop-field min-h-[4.5rem] py-2" />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setRfqOpen(false)} className="shop-button-outline">{lang === 'vi' ? 'Hủy' : 'Cancel'}</button>
+                  <button type="submit" disabled={rfqSending} className="shop-button">{rfqSending ? (lang === 'vi' ? 'Đang gửi…' : 'Sending…') : (lang === 'vi' ? 'Gửi RFQ' : 'Send RFQ')}</button>
+                </div>
+              </>
+            )}
+          </form>
+        </div>
+      )}
 
       {/* Related products */}
       {related.length > 0 && (

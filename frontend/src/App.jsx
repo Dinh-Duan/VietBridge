@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Link, BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { StorefrontProvider, useStorefront } from './features/storefront/StorefrontContext.jsx';
 import { AuthProvider, useAuth } from './features/auth/AuthContext.jsx';
 import { NoticeProvider } from './context/NoticeContext.jsx';
@@ -17,14 +17,26 @@ import ProductDetailPage from './features/storefront/pages/ProductDetailPage.jsx
 import CheckoutPage from './features/storefront/pages/CheckoutPage.jsx';
 import CartPage from './features/storefront/pages/CartPage.jsx';
 import OrdersPage from './features/storefront/pages/OrdersPage.jsx';
+import ProfilePage from './features/storefront/pages/ProfilePage.jsx';
+import WishlistPage from './features/storefront/pages/WishlistPage.jsx';
+import ComparePage from './features/storefront/pages/ComparePage.jsx';
+import WorkshopsPage from './features/storefront/pages/WorkshopsPage.jsx';
+import WorkshopDetailPage from './features/storefront/pages/WorkshopDetailPage.jsx';
+import TrackOrderPage from './features/storefront/pages/TrackOrderPage.jsx';
+import VouchersPage from './features/storefront/pages/VouchersPage.jsx';
+import ProtectionPage from './features/storefront/pages/ProtectionPage.jsx';
 import { DocumentVerification } from './features/documents/VerifyDocumentPage.jsx';
 import CampaignLandingPage from './features/storefront/pages/CampaignLandingPage.jsx';
 import AuthPage from './features/auth/AuthPage.jsx';
 import './features/storefront/storefront.css';
 
 const SellerPortalPage = lazy(() => import('./features/seller/SellerPortalPage.jsx'));
+const SellerInquiriesPanel = lazy(() => import('./features/seller/SellerInquiriesPanel.jsx'));
+const SellerQAPanel = lazy(() => import('./features/seller/SellerQAPanel.jsx'));
 const OperatorPortalPage = lazy(() => import('./features/ops/OperatorPortalPage.jsx'));
+const OperatorReturnsPanel = lazy(() => import('./features/ops/OperatorReturnsPanel.jsx'));
 const AdminDashboardPage = lazy(() => import('./features/admin/AdminDashboardPage.jsx'));
+const AdminOperationsPanel = lazy(() => import('./features/admin/AdminOperationsPanel.jsx'));
 
 function StorefrontLayout({ locale }) {
   const { setLang } = useStorefront();
@@ -44,11 +56,27 @@ function StorefrontLayout({ locale }) {
 
 function StorefrontGate() {
   const { locale } = useParams();
+  const { pathname } = useLocation();
   const { user, authLoading } = useAuth();
   if (!['en', 'vi'].includes(locale)) return <Navigate to="/en" replace />;
   if (authLoading) return <SessionLoading />;
-  if (user && user.role !== 'customer') return <Navigate to={roleHome(user.role)} replace />;
-  return <StorefrontProvider><StorefrontLayout locale={locale} /></StorefrontProvider>;
+  const isSellerPreview =
+    user?.role === 'seller' &&
+    /^\/(vi|en)\/(workshops\/[^/]+|products\/[^/]+)\/?$/.test(pathname);
+  if (user && user.role !== 'customer' && !isSellerPreview) {
+    return <Navigate to={roleHome(user.role)} replace />;
+  }
+  return (
+    <StorefrontProvider>
+      {isSellerPreview && (
+        <div className="bg-amber-900 px-4 py-1.5 text-center text-xs font-semibold text-amber-50">
+          Chế độ xem trước cửa hàng dành cho xưởng ·{' '}
+          <Link to="/seller" className="underline hover:text-white">Quay lại Kênh người bán</Link>
+        </div>
+      )}
+      <StorefrontLayout locale={locale} />
+    </StorefrontProvider>
+  );
 }
 
 function BuyerAuth() {
@@ -84,6 +112,14 @@ export default function App() {
                 <Route path="cart" element={<CartPage />} />
                 <Route path="checkout" element={<CheckoutPage />} />
                 <Route path="orders" element={<OrdersPage />} />
+                <Route path="profile" element={<ProfilePage />} />
+                <Route path="wishlist" element={<WishlistPage />} />
+                <Route path="compare" element={<ComparePage />} />
+                <Route path="workshops" element={<WorkshopsPage />} />
+                <Route path="workshops/:sellerId" element={<WorkshopDetailPage />} />
+                <Route path="track" element={<TrackOrderPage />} />
+                <Route path="vouchers" element={<VouchersPage />} />
+                <Route path="protection" element={<ProtectionPage />} />
                 <Route path="verify/:docNumber?" element={<VerifyPage />} />
                 <Route path="campaigns/:slug" element={<CampaignLandingPage />} />
                 <Route path="auth" element={<BuyerAuth />} />
@@ -95,6 +131,7 @@ export default function App() {
                 <Route element={<RequirePortal role="admin" />}>
                   <Route element={<PortalLayout role="admin" />}>
                     <Route index element={<AdminDashboardPage activeTab="bi" />} />
+                    <Route path="operations" element={<AdminOperationsPanel />} />
                     <Route path="marketing" element={<AdminDashboardPage activeTab="emails" />} />
                     <Route path="settings" element={<AdminDashboardPage activeTab="seo_ops" />} />
                     <Route path="*" element={<Navigate to="/admin" replace />} />
@@ -108,6 +145,8 @@ export default function App() {
                     <Route index element={<SellerPortalPage section="overview" />} />
                     <Route path="products" element={<SellerPortalPage section="products" />} />
                     <Route path="orders" element={<SellerPortalPage section="orders" />} />
+                    <Route path="inquiries" element={<SellerInquiriesPanel />} />
+                    <Route path="qa" element={<SellerQAPanel />} />
                     <Route path="*" element={<Navigate to="/seller" replace />} />
                   </Route>
                 </Route>
@@ -118,6 +157,7 @@ export default function App() {
                   <Route element={<PortalLayout role="operator" />}>
                     <Route index element={<OperatorPortalPage key="shipments" />} />
                     <Route path="customs" element={<OperatorPortalPage key="customs" customsOnly />} />
+                    <Route path="returns" element={<OperatorReturnsPanel />} />
                     <Route path="verify/:docNumber?" element={<VerifyPage prefix="/operator/verify" />} />
                     <Route path="*" element={<Navigate to="/operator" replace />} />
                   </Route>

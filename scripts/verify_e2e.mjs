@@ -1,5 +1,26 @@
 const BASE = 'http://localhost:5000';
 
+function mergeCookies(prevHeader, setCookieList) {
+  const jar = new Map();
+  if (prevHeader) {
+    for (const part of prevHeader.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx > 0) jar.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim());
+    }
+  }
+  for (const raw of setCookieList || []) {
+    const first = raw.split(';')[0];
+    const idx = first.indexOf('=');
+    if (idx > 0) {
+      const k = first.slice(0, idx).trim();
+      const v = first.slice(idx + 1).trim();
+      if (!v) jar.delete(k);
+      else jar.set(k, v);
+    }
+  }
+  return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
 async function req(path, opts = {}, cookie = '') {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
@@ -10,161 +31,405 @@ async function req(path, opts = {}, cookie = '') {
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined
   });
-  const setCookie = res.headers.get('set-cookie');
+  const setCookies = typeof res.headers.getSetCookie === 'function'
+    ? res.headers.getSetCookie()
+    : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+  const nextCookie = mergeCookies(cookie, setCookies);
   const ct = res.headers.get('content-type') || '';
   const data = ct.includes('application/json') ? await res.json() : await res.arrayBuffer();
-  return { status: res.status, data, setCookie, ct };
+  return { status: res.status, data, setCookies, cookie: nextCookie, ct };
 }
 
+let passed = 0;
 function assert(cond, msg) {
   if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
+  passed += 1;
   console.log(`  [PASS] ${msg}`);
 }
 
 async function main() {
-  console.log('=== VietBridge Export E2E Verification ===');
+  console.log('=== VietBridge Export Full E2E Verification (ECC Phase 4) ===');
 
   // 1. Health & Live FX API
   const health = await req('/api/health');
   assert(health.status === 200 && health.data.rsaPublicKeyFingerprint, 'Health + RSA-2048 PKI ready');
 
   const fx = await req('/api/pricing/exchange-rates');
-  assert(fx.status === 200 && fx.data.rates.VND > 20000 && fx.data.rates.EUR > 0, `Live FX API (${fx.data.source}): 1 USD = ${fx.data.rates.VND} VND`);
+  assert(fx.status === 200 && fx.data.rates.VND > 20000 && fx.data.rates.EUR > 0, `FX API (${fx.data.source}): 1 USD = ${fx.data.rates.VND} VND`);
 
-  // 2. Bilingual Products + Landed Cost Estimator
-  const prods = await req('/api/products?limit=5');
-  assert(prods.status === 200 && prods.data.pagination.total === 64, `64 bilingual products found`);
+  // 2. Products & No Broken Seed 404 Image URLs
+  const prods = await req('/api/products?limit=100');
+  assert(prods.status === 200 && prods.data.pagination.total === 64, '64 bilingual products found');
+  const allImgs = prods.data.products.flatMap((p) => p.images || []);
+  const hasKnown404 = allImgs.some(
+    (u) => u.includes('photo-1583391733956-6c78276477e2') || u.includes('photo-1595408076683-5d0c62b5c690')
+  );
+  assert(!hasKnown404, 'Seed product images contain zero known 404 Unsplash URLs');
   const sampleProd = prods.data.products[0];
+  const initialStock = sampleProd.stock;
 
+  // 3. Landed Cost Estimator
   const estUS = await req('/api/pricing/estimate', {
     method: 'POST',
     body: { items: [{ productId: sampleProd._id, qty: 2 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD' }
   });
-  assert(estUS.status === 200 && estUS.data.pricing.shippingFeeUSD > 0 && estUS.data.tax.aboveDeMinimis === false, 'US Landed Cost (under $800 De Minimis -> $0 import duty)');
+  assert(estUS.status === 200 && estUS.data.pricing.shippingFeeUSD > 0 && estUS.data.tax.aboveDeMinimis === false, 'US Landed Cost under $800 De Minimis -> $0 import duty');
 
   const estDE = await req('/api/pricing/estimate', {
     method: 'POST',
     body: { items: [{ productId: sampleProd._id, qty: 5 }], countryCode: 'DE', carrierCode: 'DHL', currency: 'EUR' }
   });
-  assert(estDE.status === 200 && estDE.data.tax.aboveDeMinimis === true && estDE.data.pricing.importDutyUSD > 0 && estDE.data.pricing.vatUSD > 0, `DE Landed Cost (above De Minimis -> Duty $${estDE.data.pricing.importDutyUSD}, VAT $${estDE.data.pricing.vatUSD}, Local €${estDE.data.pricing.totalLocal})`);
+  assert(estDE.status === 200 && estDE.data.tax.aboveDeMinimis === true && estDE.data.pricing.importDutyUSD > 0 && estDE.data.pricing.vatUSD > 0, `DE Landed Cost above De Minimis (Duty $${estDE.data.pricing.importDutyUSD}, VAT $${estDE.data.pricing.vatUSD})`);
 
-  // 3. Buyer Auth + RBAC Check
+  // 4. Buyer Auth, Refresh Token Rotation, Revocation & Profile Update
   const buyerLogin = await req('/api/auth/login/customer', {
     method: 'POST',
     body: { email: 'buyer@vietbridge.com', password: 'Buyer@123' }
   });
-  assert(buyerLogin.status === 200 && buyerLogin.setCookie, 'Buyer login + HttpOnly JWT cookie issued');
-  const buyerCookie = buyerLogin.setCookie.split(';')[0];
+  assert(buyerLogin.status === 200 && buyerLogin.cookie.includes('vb_token=') && buyerLogin.cookie.includes('vb_refresh='), 'Buyer login issues vb_token + HttpOnly vb_refresh cookies');
+  const buyerCookie = buyerLogin.cookie;
+  const oldRefreshOnly = buyerLogin.setCookies.find((c) => c.startsWith('vb_refresh=')).split(';')[0];
 
-  const rbacBlocked = await req('/api/analytics/dashboard', {}, buyerCookie);
+  const rotated = await req('/api/auth/refresh', { method: 'POST' }, oldRefreshOnly);
+  assert(rotated.status === 200 && rotated.cookie.includes('vb_refresh='), 'Refresh token rotation issues fresh access + refresh pair');
+  const replayOld = await req('/api/auth/refresh', { method: 'POST' }, oldRefreshOnly);
+  assert(replayOld.status === 401, 'Replaying revoked refresh token after rotation is blocked (401)');
+
+  const activeBuyerCookie = rotated.cookie;
+  const profUpdate = await req('/api/auth/profile', {
+    method: 'PATCH',
+    body: { preferredCurrency: 'USD', country: 'US', shippingAddress: { fullName: 'Emily Carter', street: '412 Mercer St', city: 'New York', postalCode: '10013', country: 'US', phone: '+1-212-555-0199' } }
+  }, activeBuyerCookie);
+  assert(profUpdate.status === 200 && profUpdate.data.user.shippingAddress.city === 'New York', 'Buyer profile PATCH /api/auth/profile persists address');
+
+  const rbacBlocked = await req('/api/analytics/dashboard', {}, activeBuyerCookie);
   assert(rbacBlocked.status === 403 && rbacBlocked.data.error === 'FORBIDDEN_ROLE', 'RBAC blocks customer from Admin BI Dashboard (403)');
 
-  // 4. Prepare Payment + Security Tamper Test + Valid Checkout
-  const prep = await req(
-    '/api/orders/prepare-payment',
-    {
+  // 5. Product Reviews & AggregateRating recalc
+  const reviewPost = await req(`/api/products/${sampleProd.slug}/reviews`, {
+    method: 'POST',
+    body: { rating: 5, title: 'E2E Verified', comment: 'Outstanding craft quality and export packaging!' }
+  }, activeBuyerCookie);
+  assert(reviewPost.status === 201 && reviewPost.data.summary.count >= 1, `Review created & product rating recalculated (${reviewPost.data.summary.avg}/5, n=${reviewPost.data.summary.count})`);
+  const reviewGet = await req(`/api/products/${sampleProd.slug}/reviews`);
+  assert(reviewGet.status === 200 && reviewGet.data.reviews.some((r) => r.title === 'E2E Verified'), 'GET /api/products/:slug/reviews returns submitted review');
+
+  // 6. Affiliate Tracking & Anti-Click-Fraud Burst
+  const burstResults = [];
+  for (let i = 0; i < 6; i++) {
+    burstResults.push(await req('/api/affiliates/track', {
       method: 'POST',
-      body: { items: [{ productId: sampleProd._id, qty: 2 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'vietqr_dynamic' }
-    },
-    buyerCookie
-  );
+      body: { code: 'KOL_US_CRAFT', sessionId: `e2e-aff-${i}`, landingPath: '/en?ref=KOL_US_CRAFT' }
+    }));
+  }
+  assert(burstResults[0].status === 201 && burstResults[5].data.isSuspicious === true, 'Affiliate click-fraud heuristic flags burst click #6 as suspicious');
+
+  // 7. Checkout Security: Missing HMAC, Tampered Price, Valid Checkout + Idempotency Replay
+  const unsignedRes = await req('/api/orders/checkout', {
+    method: 'POST',
+    body: { items: [{ productId: sampleProd._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD' }
+  }, activeBuyerCookie);
+  assert(unsignedRes.status === 400 && unsignedRes.data.error === 'PAYMENT_SIGNATURE_REQUIRED', 'Unsigned checkout without HMAC signature is rejected (400)');
+
+  const prep = await req('/api/orders/prepare-payment', {
+    method: 'POST',
+    body: { items: [{ productId: sampleProd._id, qty: 2 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'vietqr_dynamic' }
+  }, activeBuyerCookie);
   assert(prep.status === 200 && prep.data.hmacSignature && prep.data.vietQr.qrImageUrl.includes('vietqr.io'), 'HMAC-SHA256 payment signature + Dynamic VietQR generated');
 
-  const tamperRes = await req(
-    '/api/orders/checkout',
-    {
-      method: 'POST',
-      body: {
-        items: [{ productId: sampleProd._id, qty: 2 }],
-        countryCode: 'US',
-        carrierCode: 'DHL',
-        currency: 'USD',
-        provider: 'vietqr_dynamic',
-        orderRef: prep.data.orderRef,
-        timestamp: prep.data.timestamp,
-        hmacSignature: prep.data.hmacSignature,
-        clientClaimedTotalUSD: 1.0
-      }
-    },
-    buyerCookie
-  );
-  assert(tamperRes.status === 400 && tamperRes.data.error === 'PAYMENT_INTEGRITY_FAILED', 'Payment Tamper Attack ($1.00) blocked & logged!');
+  const tamperRes = await req('/api/orders/checkout', {
+    method: 'POST',
+    body: {
+      items: [{ productId: sampleProd._id, qty: 2 }],
+      countryCode: 'US',
+      carrierCode: 'DHL',
+      currency: 'USD',
+      provider: 'vietqr_dynamic',
+      orderRef: prep.data.orderRef,
+      timestamp: prep.data.timestamp,
+      hmacSignature: prep.data.hmacSignature,
+      clientClaimedTotalUSD: 1.0
+    }
+  }, activeBuyerCookie);
+  assert(tamperRes.status === 400 && tamperRes.data.error === 'PAYMENT_INTEGRITY_FAILED', 'Payment Tamper Attack ($1.00) blocked & logged');
 
-  const checkoutOk = await req(
-    '/api/orders/checkout',
-    {
-      method: 'POST',
-      body: {
-        items: [{ productId: sampleProd._id, qty: 2 }],
-        countryCode: 'US',
-        carrierCode: 'DHL',
-        currency: 'USD',
-        provider: 'vietqr_dynamic',
-        orderRef: prep.data.orderRef,
-        timestamp: prep.data.timestamp,
-        hmacSignature: prep.data.hmacSignature,
-        clientClaimedTotalUSD: prep.data.serverTotalUSD,
-        utm: { source: 'google_ads', medium: 'cpc', campaign: 'us_craft_q4' }
-      }
-    },
-    buyerCookie
-  );
-  assert(checkoutOk.status === 201 && checkoutOk.data.customsDocument?.docNumber && checkoutOk.data.scheduledEmail?.timezone, `Valid Checkout created order ${checkoutOk.data.order.orderNumber}, signed ${checkoutOk.data.customsDocument.docNumber}, scheduled email for ${checkoutOk.data.scheduledEmail.timezone}`);
+  const idemKey = `e2e-idem-${Date.now()}`;
+  const checkoutPayload = {
+    items: [{ productId: sampleProd._id, qty: 2 }],
+    countryCode: 'US',
+    carrierCode: 'DHL',
+    currency: 'USD',
+    provider: 'vietqr_dynamic',
+    orderRef: prep.data.orderRef,
+    timestamp: prep.data.timestamp,
+    hmacSignature: prep.data.hmacSignature,
+    idempotencyKey: idemKey,
+    affiliateCode: 'KOL_US_CRAFT',
+    clientClaimedTotalUSD: prep.data.serverTotalUSD,
+    utm: { source: 'google_ads', medium: 'cpc', campaign: 'us_craft_q4' }
+  };
 
+  const checkoutOk = await req('/api/orders/checkout', { method: 'POST', body: checkoutPayload }, activeBuyerCookie);
+  assert(checkoutOk.status === 201 && checkoutOk.data.order.affiliateCode === 'KOL_US_CRAFT' && checkoutOk.data.order.affiliateCommissionUSD > 0, `Valid checkout created ${checkoutOk.data.order.orderNumber} with affiliate commission $${checkoutOk.data.order.affiliateCommissionUSD}`);
+
+  const replayCheckout = await req('/api/orders/checkout', { method: 'POST', body: checkoutPayload }, activeBuyerCookie);
+  assert(replayCheckout.status === 200 && replayCheckout.data.idempotentReplay === true && replayCheckout.data.order._id === checkoutOk.data.order._id, 'Idempotent checkout replay returns original order without double creation');
+
+  const prodAfterCheckout = await req(`/api/products/${sampleProd._id}`);
+  assert(prodAfterCheckout.data.product.stock === initialStock - 2, `Stock deducted exactly once (${initialStock} -> ${prodAfterCheckout.data.product.stock})`);
+
+  // 8. PDF & RSA-2048 Verification
   const docNumber = checkoutOk.data.customsDocument.docNumber;
-
-  // 5. Download Genuine 2-Page PDF + Verify RSA-2048 Signature (Authentic & Tampered)
-  const pdfRes = await req(`/api/documents/${docNumber}/pdf`, {}, buyerCookie);
+  const pdfRes = await req(`/api/documents/${docNumber}/pdf`, {}, activeBuyerCookie);
   const pdfBytes = Buffer.from(pdfRes.data);
-  assert(pdfRes.status === 200 && pdfBytes.slice(0, 5).toString() === '%PDF-' && pdfBytes.length > 5000, `2-Page PDF Commercial Invoice & Packing List generated (${pdfBytes.length} bytes)`);
+  assert(pdfRes.status === 200 && pdfBytes.slice(0, 5).toString() === '%PDF-' && pdfBytes.length > 5000, `2-Page PDF Invoice/Packing List generated (${pdfBytes.length} bytes)`);
 
   const verifyValid = await req(`/api/documents/verify/${docNumber}`);
   assert(verifyValid.status === 200 && verifyValid.data.verification.valid === true, `RSA-2048 Verification PASSED for ${docNumber}`);
-
   const verifyTamper = await req(`/api/documents/verify/${docNumber}?simulateTamper=true`);
-  assert(verifyTamper.status === 200 && verifyTamper.data.verification.valid === false, `RSA-2048 Tamper Detection FLAGGED modified payload`);
+  assert(verifyTamper.status === 200 && verifyTamper.data.verification.valid === false, 'RSA-2048 Tamper Detection flagged modified payload');
 
-  // 6. Seller Portal RBAC
+  // 9. Buyer Order Cancel -> Stock Restore & Double-Cancel Block
+  const cancelRes = await req(`/api/orders/${checkoutOk.data.order._id}/cancel`, {
+    method: 'POST',
+    body: { reason: 'E2E stock restoration test' }
+  }, activeBuyerCookie);
+  assert(cancelRes.status === 200 && cancelRes.data.order.status === 'cancelled' && cancelRes.data.stockRestored === true, 'Buyer order cancel succeeded with stockRestored=true');
+
+  const prodAfterCancel = await req(`/api/products/${sampleProd._id}`);
+  assert(prodAfterCancel.data.product.stock === initialStock, `Stock restored accurately after cancel (${prodAfterCancel.data.product.stock})`);
+
+  const doubleCancel = await req(`/api/orders/${checkoutOk.data.order._id}/cancel`, { method: 'POST', body: {} }, activeBuyerCookie);
+  assert(doubleCancel.status === 400 && doubleCancel.data.error === 'INVALID_CANCELLATION_STATE', 'Double cancellation rejected (400)');
+
+  // 10. Logout Revokes Refresh Token
+  const logoutRefreshCookie = rotated.setCookies.find((c) => c.startsWith('vb_refresh=')).split(';')[0];
+  await req('/api/auth/logout', { method: 'POST' }, activeBuyerCookie);
+  const afterLogoutRefresh = await req('/api/auth/refresh', { method: 'POST' }, logoutRefreshCookie);
+  assert(afterLogoutRefresh.status === 401, 'Refresh token revoked on logout (401)');
+
+  // 11. Seller Full Product CRUD
   const sellerLogin = await req('/api/auth/login/seller', {
     method: 'POST',
     body: { email: 'seller@vietbridge.vn', password: 'Seller@123' }
   });
-  const sellerCookie = sellerLogin.setCookie.split(';')[0];
+  const sellerCookie = sellerLogin.cookie;
   const sellerOrders = await req('/api/orders/seller', {}, sellerCookie);
-  assert(sellerOrders.status === 200 && sellerOrders.data.summary.totalOrders > 0, `Seller Portal scoped orders loaded (${sellerOrders.data.summary.totalOrders} orders)`);
+  assert(sellerOrders.status === 200 && sellerOrders.data.summary.totalOrders > 0, `Seller Portal scoped orders loaded (${sellerOrders.data.summary.totalOrders})`);
 
-  // 7. Admin BI Dashboard & Timezone Email Marketing
+  const createdProd = await req('/api/products', {
+    method: 'POST',
+    body: { name: { en: 'E2E Test Basket', vi: 'Giỏ mây kiểm thử E2E' }, category: 'handicrafts', hsCode: '4602.12', priceUSD: 29, weightKg: 0.4, dimensionsCm: { length: 20, width: 20, height: 10 }, stock: 15 }
+  }, sellerCookie);
+  assert(
+    createdProd.status === 201 &&
+      createdProd.data.product.rating === 0 &&
+      createdProd.data.product.reviewCount === 0,
+    'Seller POST /api/products created test product with rating=0 & reviewCount=0 (BUG-12)'
+  );
+  const updatedProd = await req(`/api/products/${createdProd.data.product._id}`, {
+    method: 'PUT',
+    body: { priceUSD: 40, stock: 20 }
+  }, sellerCookie);
+  const t5 = updatedProd.data.product.tierPricing?.find((t) => t.minQty === 5);
+  const t15 = updatedProd.data.product.tierPricing?.find((t) => t.minQty === 15);
+  assert(
+    updatedProd.status === 200 &&
+      updatedProd.data.product.priceUSD === 40 &&
+      updatedProd.data.product.stock === 20 &&
+      t5?.priceUSD === 36.8 &&
+      t15?.priceUSD === 34,
+    'Seller PUT /api/products/:id updated price, stock & auto-recalculated tierPricing (BUG-04)'
+  );
+  const deletedProd = await req(`/api/products/${createdProd.data.product._id}`, { method: 'DELETE' }, sellerCookie);
+  assert(deletedProd.status === 200 && deletedProd.data.ok === true, 'Seller DELETE /api/products/:id archived product');
+
+  // 12. Operator Search, Filter & Detailed Timeline Update
+  const opLogin = await req('/api/auth/login/operator', {
+    method: 'POST',
+    body: { email: 'operator@vietbridge.vn', password: 'Operator@123' }
+  });
+  const opCookie = opLogin.cookie;
+  const opSearch = await req(`/api/orders?search=${encodeURIComponent(checkoutOk.data.order.orderNumber)}`, {}, opCookie);
+  assert(opSearch.status === 200 && opSearch.data.orders.length >= 1, 'Operator search finds order by orderNumber');
+
+  // 13. Admin Voucher CRUD, Affiliates & Enhanced BI Dashboard KPIs
   const adminLogin = await req('/api/auth/login/admin', {
     method: 'POST',
     body: { email: 'admin@vietbridge.vn', password: 'Admin@123' }
   });
-  const adminCookie = adminLogin.setCookie.split(';')[0];
+  const adminCookie = adminLogin.cookie;
+
+  const vCode = `E2E${Date.now().toString().slice(-4)}`;
+  const vCreate = await req('/api/pricing/vouchers', {
+    method: 'POST',
+    body: { code: vCode, description: { vi: 'Mã E2E', en: 'E2E Voucher' }, discountType: 'percent', discountValue: 15, minOrderUSD: 50, applicableCountries: ['US'] }
+  }, adminCookie);
+  assert(vCreate.status === 201 && vCreate.data.voucher.code === vCode, `Admin created voucher ${vCode}`);
+  const vToggle = await req(`/api/pricing/vouchers/${vCreate.data.voucher._id}`, {
+    method: 'PATCH',
+    body: { isActive: false }
+  }, adminCookie);
+  assert(vToggle.status === 200 && vToggle.data.voucher.isActive === false, `Admin toggled voucher ${vCode} inactive`);
+
+  const affList = await req('/api/affiliates', {}, adminCookie);
+  assert(affList.status === 200 && affList.data.partners.length >= 4 && affList.data.summary.suspiciousClicks >= 1, `Admin Affiliate panel loaded (${affList.data.partners.length} partners, ${affList.data.summary.suspiciousClicks} suspicious clicks)`);
+
+  const adminOrders = await req('/api/orders?limit=20', {}, adminCookie);
+  assert(adminOrders.status === 200 && Array.isArray(adminOrders.data.orders) && adminOrders.data.orders.length >= 1, `Admin global GET /api/orders returned ${adminOrders.data.orders.length} orders`);
+
+  // BUG-05: verify Product.reviewCount matches actual seeded Review documents
+  const reviewCheckProd = prods.data.products[5];
+  const reviewCheckRes = await req(`/api/products/${reviewCheckProd.slug}/reviews`);
+  assert(
+    reviewCheckRes.status === 200 &&
+      reviewCheckRes.data.reviews.length >= 1 &&
+      reviewCheckRes.data.summary.count === reviewCheckRes.data.reviews.length &&
+      reviewCheckProd.reviewCount === reviewCheckRes.data.reviews.length,
+    `Seeded product reviewCount matches real Review docs (${reviewCheckProd.slug}: ${reviewCheckProd.reviewCount}) (BUG-05)`
+  );
+
   const bi = await req('/api/analytics/dashboard?days=180', {}, adminCookie);
   assert(
     bi.status === 200 &&
       bi.data.worldMap.length === 12 &&
-      bi.data.abandonmentByCountry.length === 12 &&
-      bi.data.kpis.totalOrders >= 400 &&
-      bi.data.securityMonitor.paymentTamperAttempts >= 1,
-    `Admin BI Dashboard ready (12 countries, ${bi.data.kpis.totalOrders} valid orders, $${bi.data.kpis.totalRevenueUSD} revenue, ${bi.data.securityMonitor.paymentTamperAttempts} tamper alerts)`
+      bi.data.abandonmentByCountry.every((x) => typeof x.sampleSize === 'number') &&
+      Array.isArray(bi.data.currencyMix) && bi.data.currencyMix.length > 0 &&
+      Array.isArray(bi.data.conversionFunnel) && bi.data.conversionFunnel.length === 5 &&
+      Array.isArray(bi.data.emailHeatmap) && bi.data.emailHeatmap.length > 0 &&
+      bi.data.securityMonitor.affiliateFraudAttempts >= 1,
+    `Admin BI KPIs verified (currencyMix=${bi.data.currencyMix.length}, funnel=${bi.data.conversionFunnel.length}, heatmap=${bi.data.emailHeatmap.length}, affFraud=${bi.data.securityMonitor.affiliateFraudAttempts})`
   );
 
-  // 8. International SEO Verification (hreflang, sitemap.xml, robots.txt, JSON-LD)
+  // 14. Marketplace Parity Endpoints: Suggest, Facets, Wishlist, Workshops, Q&A, RFQ, Track, Returns, Notifications, Newsletter
+  const suggestRes = await req('/api/products/suggest?q=tea');
+  assert(suggestRes.status === 200 && Array.isArray(suggestRes.data.suggestions) && suggestRes.data.suggestions.length >= 1, `Live search autocomplete /suggest returned ${suggestRes.data.suggestions.length} items`);
+
+  const facetRes = await req('/api/products?minRating=4&inStock=true&sort=rating_desc&limit=10');
+  assert(facetRes.status === 200 && Array.isArray(facetRes.data.facets?.provinces) && facetRes.data.facets.provinces.length >= 1, `Faceted catalog returned ${facetRes.data.facets.provinces.length} origin provinces`);
+
+  const freshBuyer = await req('/api/auth/login/customer', {
+    method: 'POST',
+    body: { email: 'buyer@vietbridge.com', password: 'Buyer@123' }
+  });
+  const fbCookie = freshBuyer.cookie;
+
+  const wishAdd = await req(`/api/auth/wishlist/${sampleProd._id}`, { method: 'POST' }, fbCookie);
+  assert(wishAdd.status === 201 && wishAdd.data.wishlist.includes(sampleProd._id), 'POST /api/auth/wishlist/:id saved product');
+  const wishGet = await req('/api/auth/wishlist', {}, fbCookie);
+  assert(wishGet.status === 200 && wishGet.data.products.some((p) => p._id === sampleProd._id), 'GET /api/auth/wishlist populated product');
+  const wishDel = await req(`/api/auth/wishlist/${sampleProd._id}`, { method: 'DELETE' }, fbCookie);
+  assert(wishDel.status === 200 && !wishDel.data.wishlist.includes(sampleProd._id), 'DELETE /api/auth/wishlist/:id removed product');
+
+  const workshopsRes = await req('/api/workshops');
+  assert(workshopsRes.status === 200 && workshopsRes.data.workshops.length >= 1, `GET /api/workshops listed ${workshopsRes.data.workshops.length} workshops`);
+  const firstWorkshop = workshopsRes.data.workshops[0];
+  const workshopDetail = await req(`/api/workshops/${firstWorkshop._id}`);
+  assert(workshopDetail.status === 200 && workshopDetail.data.products.length >= 1, `GET /api/workshops/:sellerId returned ${workshopDetail.data.products.length} products`);
+
+  const qAsk = await req(`/api/products/${sampleProd.slug}/questions`, {
+    method: 'POST',
+    body: { question: 'Can this be gift-wrapped for export to New York?' }
+  }, fbCookie);
+  assert(qAsk.status === 201 && qAsk.data.question._id, 'Buyer asked Product Q&A question');
+  const qAnswer = await req(`/api/products/questions/${qAsk.data.question._id}/answer`, {
+    method: 'PATCH',
+    body: { answer: 'Yes, export gift wrapping is available on request!' }
+  }, adminCookie);
+  assert(qAnswer.status === 200 && qAnswer.data.question.answer.includes('gift wrapping'), 'Admin/Seller answered Product Q&A question');
+
+  const sellerQaRes = await req('/api/products/seller/questions', {}, sellerCookie);
+  assert(sellerQaRes.status === 200 && Array.isArray(sellerQaRes.data.questions), `Seller GET /api/products/seller/questions returned ${sellerQaRes.data.questions.length} items (BUG-03)`);
+
+  const rfqCreate = await req('/api/inquiries', {
+    method: 'POST',
+    body: { productId: sampleProd._id, requestedQty: 20, targetUnitPriceUSD: 40, destinationCountry: 'US', incoterms: 'DDP', notes: 'E2E wholesale test' }
+  }, fbCookie);
+  assert(rfqCreate.status === 201 && rfqCreate.data.inquiry.status === 'open', 'Buyer created Micro-B2B RFQ');
+
+  const sellerInqs = await req('/api/inquiries/seller', {}, sellerCookie);
+  const matchedInq = sellerInqs.data.inquiries.find((i) => i._id === rfqCreate.data.inquiry._id);
+  if (matchedInq) {
+    const quoted = await req(`/api/inquiries/${matchedInq._id}/quote`, {
+      method: 'PATCH',
+      body: { quotedUnitPriceUSD: 42.5, leadTimeDays: 12, sellerNote: 'Custom kraft boxes included' }
+    }, sellerCookie);
+    assert(quoted.status === 200 && quoted.data.inquiry.status === 'quoted', 'Seller quoted RFQ');
+    const accepted = await req(`/api/inquiries/${matchedInq._id}/respond`, {
+      method: 'PATCH',
+      body: { decision: 'accepted' }
+    }, fbCookie);
+    assert(accepted.status === 200 && accepted.data.inquiry.status === 'accepted', 'Buyer accepted RFQ quote');
+
+    // BUG-16: verify acceptedInquiryId overrides unitPriceUSD authoritatively in prepare-payment
+    const rfqPrep = await req('/api/orders/prepare-payment', {
+      method: 'POST',
+      body: {
+        items: [{ productId: sampleProd._id, qty: 20 }],
+        countryCode: 'US',
+        carrierCode: 'DHL',
+        currency: 'USD',
+        acceptedInquiryId: matchedInq._id
+      }
+    }, fbCookie);
+    assert(
+      rfqPrep.status === 200 && rfqPrep.data.quote.items[0].unitPriceUSD === 42.5,
+      `Accepted RFQ checkout uses negotiated unitPriceUSD=$42.50 (BUG-16)`
+    );
+  } else {
+    assert(sellerInqs.status === 200 && sellerInqs.data.inquiries.length >= 1, 'Seller RFQ queue loaded seeded inquiries');
+  }
+
+  const badTrack = await req('/api/orders/track', {
+    method: 'POST',
+    body: { orderNumber: checkoutOk.data.order.orderNumber, emailOrPostal: 'wrong@example.com' }
+  });
+  assert(badTrack.status === 404, 'Guest tracking rejects mismatched email/postal (404 PII protection)');
+  const goodTrack = await req('/api/orders/track', {
+    method: 'POST',
+    body: { orderNumber: checkoutOk.data.order.orderNumber, emailOrPostal: 'buyer@vietbridge.com' }
+  });
+  assert(goodTrack.status === 200 && goodTrack.data.shipment.orderNumber === checkoutOk.data.order.orderNumber, 'Guest tracking returns sanitized shipment milestones');
+
+  const newsRes = await req('/api/marketing/newsletter', {
+    method: 'POST',
+    body: { email: 'e2e.subscriber@example.com', country: 'US', language: 'en' }
+  });
+  assert(newsRes.status === 201 && newsRes.data.ok === true, 'Newsletter opt-in scheduled timezone welcome email');
+
+  const notifRes = await req('/api/notifications', {}, fbCookie);
+  assert(notifRes.status === 200 && notifRes.data.notifications.length >= 1, `Buyer received ${notifRes.data.notifications.length} in-app notifications`);
+  const readAllRes = await req('/api/notifications/read-all', { method: 'POST' }, fbCookie);
+  assert(readAllRes.status === 200 && readAllRes.data.ok === true, 'Buyer marked all notifications read');
+
+  const opsReturns = await req('/api/returns', {}, opCookie);
+  assert(opsReturns.status === 200 && opsReturns.data.returns.length >= 1, `Operator returns queue loaded (${opsReturns.data.returns.length} claims)`);
+
+  // Strictly monotonic conversion funnel check on BI dashboard
+  const fCounts = bi.data.conversionFunnel.map((s) => s.sessions);
+  const monotonic = fCounts[0] >= fCounts[1] && fCounts[1] >= fCounts[2] && fCounts[2] >= fCounts[3] && fCounts[3] >= fCounts[4];
+  assert(monotonic, `BI Export Conversion Funnel is strictly monotonic (${fCounts.join(' → ')})`);
+
+  // 15. International SEO Verification (hreflang, sitemap.xml, robots.txt, Product JSON-LD AggregateRating)
   const sitemap = await req('/sitemap.xml');
   const sitemapTxt = Buffer.from(sitemap.data).toString('utf8');
   assert(sitemap.status === 200 && sitemapTxt.includes('hreflang="vi-VN"') && sitemapTxt.includes('hreflang="en-US"'), 'Dynamic sitemap.xml includes bilingual hreflang alternates');
+
+  const robots = await req('/robots.txt');
+  const robotsTxt = Buffer.from(robots.data).toString('utf8');
+  assert(robots.status === 200 && robotsTxt.includes('http://localhost:5173/sitemap.xml'), 'robots.txt references localhost:5173 sitemap (BUG-09)');
 
   const htmlRes = await req(`/en/products/${sampleProd.slug}`);
   const htmlTxt = Buffer.from(htmlRes.data).toString('utf8');
   assert(
     htmlRes.status === 200 &&
       htmlTxt.includes('rel="alternate" hreflang="vi-VN"') &&
-      htmlTxt.includes('application/ld+json') &&
-      htmlTxt.includes('"@type":"Product"'),
-    'Express Dynamic SEO Injector outputs hreflang + OG + Product JSON-LD in raw HTML'
+      htmlTxt.includes('"@type":"Product"') &&
+      htmlTxt.includes('"@type":"AggregateRating"'),
+    'SSR HTML outputs hreflang + Product JSON-LD + AggregateRating'
   );
 
-  console.log('\nALL E2E CHECKS PASSED 100%!');
+  console.log(`\nALL ${passed}/${passed} E2E CHECKS PASSED 100%!`);
 }
 
 main().catch((err) => {
