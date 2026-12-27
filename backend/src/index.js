@@ -9,7 +9,7 @@ import { Server as SocketIOServer } from 'socket.io';
 
 import { connectDB, disconnectDB } from './config/db.js';
 import { getRsaKeys } from './config/keys.js';
-import { frontendDist, frontendIndex } from './config/paths.js';
+import { frontendDist, frontendIndex, uploadsDir } from './config/paths.js';
 import { runSeed } from './seed/seedData.js';
 import { setSocketIO } from './services/realtimeService.js';
 import { readAuthSession } from './middleware/auth.js';
@@ -26,6 +26,7 @@ import workshopRoutes from './routes/workshops.js';
 import inquiryRoutes from './routes/inquiries.js';
 import returnRoutes from './routes/returns.js';
 import notificationRoutes from './routes/notifications.js';
+import uploadRoutes from './routes/uploads.js';
 import analyticsRoutes from './routes/analytics.js';
 import seoRoutes, { serveSeoInjectedSpa } from './routes/seo.js';
 import { startEmailScheduler, stopEmailScheduler } from './services/emailScheduler.js';
@@ -112,7 +113,12 @@ app.use('/api/workshops', workshopRoutes);
 app.use('/api/inquiries', inquiryRoutes);
 app.use('/api/returns', returnRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/uploads', uploadRoutes);
 app.use('/api/analytics', analyticsRoutes);
+
+// Serve user-uploaded review / return evidence images
+fs.mkdirSync(uploadsDir, { recursive: true });
+app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
 
 // Serve built React SPA with Dynamic International SEO (hreflang, OG, JSON-LD) Injection
 if (fs.existsSync(frontendIndex)) {

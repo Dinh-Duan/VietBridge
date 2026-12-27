@@ -16,14 +16,20 @@ async function attemptSilentRefresh() {
 }
 
 export async function apiRequest(path, options = {}, _retried = false) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const headers = isFormData
+    ? { ...(options.headers || {}) }
+    : { 'Content-Type': 'application/json', ...(options.headers || {}) };
+
   const res = await fetch(path, {
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {})
-    },
     ...options,
-    body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body
+    headers,
+    body: isFormData
+      ? options.body
+      : options.body && typeof options.body !== 'string'
+        ? JSON.stringify(options.body)
+        : options.body
   });
 
   const data = await res.json().catch(() => ({}));
@@ -32,6 +38,7 @@ export async function apiRequest(path, options = {}, _retried = false) {
       res.status === 401 &&
       !_retried &&
       path !== '/api/auth/me' &&
+      path !== '/api/auth/session' &&
       !path.startsWith('/api/auth/login') &&
       !path.startsWith('/api/auth/register') &&
       !path.startsWith('/api/auth/refresh') &&
@@ -44,7 +51,7 @@ export async function apiRequest(path, options = {}, _retried = false) {
       }
     }
 
-    if (res.status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN'].includes(data.error) && path !== '/api/auth/me') {
+    if (res.status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN'].includes(data.error) && path !== '/api/auth/me' && path !== '/api/auth/session') {
       window.dispatchEvent(new Event('vb:session-expired'));
     }
     const err = new Error(data.message || `Request failed (${res.status})`);
@@ -54,6 +61,20 @@ export async function apiRequest(path, options = {}, _retried = false) {
     throw err;
   }
   return data;
+}
+
+export async function uploadImages(fileList) {
+  const files = Array.from(fileList || []).slice(0, 4);
+  if (files.length === 0) return [];
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('images', file);
+  }
+  const data = await apiRequest('/api/uploads/images', {
+    method: 'POST',
+    body: formData
+  });
+  return (data.files || []).map((f) => f.url);
 }
 
 export function formatMoneyFromUSD(amountUSD, currency = 'USD', fxData = null) {
