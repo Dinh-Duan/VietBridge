@@ -36,6 +36,7 @@ const SellerInquiriesPanel = lazy(() => import('./features/seller/SellerInquirie
 const SellerQAPanel = lazy(() => import('./features/seller/SellerQAPanel.jsx'));
 const SellerMessagesPanel = lazy(() => import('./features/seller/SellerMessagesPanel.jsx'));
 const SellerReviewsPanel = lazy(() => import('./features/seller/SellerReviewsPanel.jsx'));
+const SellerFinancePanel = lazy(() => import('./features/seller/SellerFinancePanel.jsx'));
 const OperatorPortalPage = lazy(() => import('./features/ops/OperatorPortalPage.jsx'));
 const OperatorReturnsPanel = lazy(() => import('./features/ops/OperatorReturnsPanel.jsx'));
 const AdminDashboardPage = lazy(() => import('./features/admin/AdminDashboardPage.jsx'));
@@ -153,6 +154,7 @@ export default function App() {
                     <Route path="qa" element={<SellerQAPanel />} />
                     <Route path="reviews" element={<SellerReviewsPanel />} />
                     <Route path="messages" element={<SellerMessagesPanel />} />
+                    <Route path="finance" element={<SellerFinancePanel />} />
                     <Route path="*" element={<Navigate to="/seller" replace />} />
                   </Route>
                 </Route>
