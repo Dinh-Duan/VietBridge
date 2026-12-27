@@ -545,6 +545,47 @@ async function main() {
   });
   assert(newLoginOk.status === 200 && newLoginOk.data.user?.email === tempEmail, 'New password accepted on login (200)');
 
+  // 17. Follow Workshop & Realtime 1-1 Buyer-Workshop Chat Checks
+  const followOn = await req(`/api/workshops/${firstWorkshop._id}/follow`, { method: 'POST' }, fbCookie);
+  assert(followOn.status === 201 && followOn.data.following === true && followOn.data.followerCount >= 1, `Buyer followed workshop ${firstWorkshop.sellerName} (followers=${followOn.data.followerCount})`);
+
+  const followedMine = await req('/api/workshops/following/mine', {}, fbCookie);
+  assert(
+    followedMine.status === 200 && followedMine.data.workshops.some((w) => String(w._id) === String(firstWorkshop._id)),
+    'GET /api/workshops/following/mine lists followed workshop'
+  );
+
+  const followOff = await req(`/api/workshops/${firstWorkshop._id}/follow`, { method: 'DELETE' }, fbCookie);
+  assert(followOff.status === 200 && followOff.data.following === false, 'Buyer unfollowed workshop cleanly');
+
+  // Open 1-1 chat with sampleProd's seller (who matches seller@vietbridge.vn if same, or firstWorkshop)
+  const sellerProfileRes = await req('/api/auth/me', {}, sellerCookie);
+  const sellerIdForChat = sellerProfileRes.data.user._id;
+  const openConv = await req('/api/messages/conversations', {
+    method: 'POST',
+    body: { sellerId: sellerIdForChat, productId: sampleProd._id }
+  }, fbCookie);
+  assert(openConv.status === 201 && openConv.data.conversation?._id && openConv.data.productContext?.slug === sampleProd.slug, 'Buyer opened 1-1 workshop conversation with product context');
+
+  const convId = openConv.data.conversation._id;
+  const buyerMsg = await req(`/api/messages/conversations/${convId}/messages`, {
+    method: 'POST',
+    body: { body: 'Hi workshop, can you add shock-proof export foam?', productId: sampleProd._id }
+  }, fbCookie);
+  assert(buyerMsg.status === 201 && buyerMsg.data.message?.productRef?.slug === sampleProd.slug, 'Buyer sent 1-1 message with attached product card');
+
+  const sellerUnread = await req('/api/messages/unread-count', {}, sellerCookie);
+  assert(sellerUnread.status === 200 && sellerUnread.data.unreadCount >= 1, `Seller received unread message badge (count=${sellerUnread.data.unreadCount})`);
+
+  const sellerReply = await req(`/api/messages/conversations/${convId}/messages`, {
+    method: 'POST',
+    body: { body: 'Yes! Double-wall export carton + foam included free.' }
+  }, sellerCookie);
+  assert(sellerReply.status === 201 && sellerReply.data.message?.senderRole === 'seller', 'Seller replied in 1-1 conversation');
+
+  const buyerThread = await req(`/api/messages/conversations/${convId}`, {}, fbCookie);
+  assert(buyerThread.status === 200 && buyerThread.data.messages.length >= 2 && buyerThread.data.conversation.unreadCount === 0, 'Buyer fetched full 1-1 thread & unread counter reset to 0');
+
   console.log(`\nALL ${passed}/${passed} E2E CHECKS PASSED 100%!`);
 }
 

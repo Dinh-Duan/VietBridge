@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Camera, CheckCircle2, FileDown, ShieldCheck, Package, MapPin, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, X } from 'lucide-react';
+import { Camera, CheckCircle2, FileDown, ShieldCheck, Package, MapPin, MessageCircle, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, uploadImages } from '../../../utils/api.js';
 import { formatLocalAmount } from '../cartPricing.js';
@@ -451,6 +451,14 @@ export default function OrdersPage() {
                 <a href={`/api/documents/${docNumber}/pdf`} className="shop-button"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
                 <Link to={`/${lang}/verify/${docNumber}`} className="shop-button-outline"><ShieldCheck size={16} /> {t.nav.verify}</Link>
                 <button type="button" onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
+                {selectedOrder.items?.[0]?.sellerId && (
+                  <Link
+                    to={`/${lang}/messages?sellerId=${encodeURIComponent(selectedOrder.items[0].sellerId)}${selectedOrder.items[0].productId ? `&productId=${encodeURIComponent(selectedOrder.items[0].productId)}` : ''}`}
+                    className="shop-button-outline"
+                  >
+                    <MessageCircle size={16} /> {vi ? 'Nhắn tin xưởng' : 'Chat workshop'}
+                  </Link>
+                )}
                 {canConfirmDelivery && (
                   <button
                     type="button"

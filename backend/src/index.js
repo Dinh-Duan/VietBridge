@@ -27,6 +27,7 @@ import inquiryRoutes from './routes/inquiries.js';
 import returnRoutes from './routes/returns.js';
 import notificationRoutes from './routes/notifications.js';
 import uploadRoutes from './routes/uploads.js';
+import messageRoutes from './routes/messages.js';
 import analyticsRoutes from './routes/analytics.js';
 import seoRoutes, { serveSeoInjectedSpa } from './routes/seo.js';
 import { startEmailScheduler, stopEmailScheduler } from './services/emailScheduler.js';
@@ -50,22 +51,25 @@ io.engine.use(cookieParser());
 io.use(async (socket, next) => {
   try {
     const session = await readAuthSession(socket.request.cookies?.vb_token);
-    if (session?.user.role === 'admin') {
+    if (session?.user) {
       socket.data.userId = String(session.user._id);
+      socket.data.role = session.user.role;
       socket.data.expiresAt = session.expiresAt;
       return next();
     }
   } catch {
-    // An invalid JWT never joins the private admin stream.
+    // An invalid JWT never joins any private socket room.
   }
-  return next(new Error('Admin session required'));
+  return next(new Error('Authenticated session required'));
 });
 
 io.on('connection', (socket) => {
-  socket.join(['admin', `user:${socket.data.userId}`]);
+  const rooms = [`user:${socket.data.userId}`];
+  if (socket.data.role === 'admin') rooms.push('admin');
+  socket.join(rooms);
   const expiration = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.expiresAt - Date.now()));
   socket.once('disconnect', () => clearTimeout(expiration));
-  socket.emit('realtime:connected', { status: 'connected', id: socket.id });
+  socket.emit('realtime:connected', { status: 'connected', id: socket.id, role: socket.data.role });
 });
 
 // Security Headers + CORS + Body & Cookie Parsers + Sanitization + CSRF Check
@@ -114,6 +118,7 @@ app.use('/api/inquiries', inquiryRoutes);
 app.use('/api/returns', returnRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/uploads', uploadRoutes);
+app.use('/api/messages', messageRoutes);
 app.use('/api/analytics', analyticsRoutes);
 
 // Serve user-uploaded review / return evidence images

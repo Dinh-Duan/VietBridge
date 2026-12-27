@@ -11,6 +11,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Heart,
+  MessageCircle,
   MessageSquareQuote,
   X,
   ZoomIn
@@ -346,6 +347,13 @@ export default function ProductDetailPage() {
                 <MessageSquareQuote size={14} />
                 {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Request Wholesale Quote'}
               </button>
+              <Link
+                to={`/${lang}/messages?sellerId=${encodeURIComponent(product.sellerId)}&productId=${encodeURIComponent(product._id)}`}
+                className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs"
+              >
+                <MessageCircle size={14} />
+                {lang === 'vi' ? 'Nhắn tin cho xưởng' : 'Chat with workshop'}
+              </Link>
             </div>
           </div>
 
