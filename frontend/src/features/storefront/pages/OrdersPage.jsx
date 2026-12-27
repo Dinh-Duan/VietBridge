@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FileDown, ShieldCheck, Package, MapPin, ChevronRight, Repeat, RotateCcw, MessageSquareQuote } from 'lucide-react';
+import { Camera, CheckCircle2, FileDown, ShieldCheck, Package, MapPin, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
-import { apiRequest } from '../../../utils/api.js';
+import { apiRequest, uploadImages } from '../../../utils/api.js';
 import { formatLocalAmount } from '../cartPricing.js';
 import { useNavigate } from 'react-router-dom';
+import ImageLightbox from '../components/ImageLightbox.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
 
@@ -60,8 +61,12 @@ export default function OrdersPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
-  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '' });
+  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [] });
+  const [returnUploading, setReturnUploading] = useState(false);
   const [returnSaving, setReturnSaving] = useState(false);
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
+  const [justDeliveredOrder, setJustDeliveredOrder] = useState('');
+  const [evidenceLightbox, setEvidenceLightbox] = useState(null);
   const userId = user?.id;
   const filteredOrders = orders.filter((o) => {
     if (statusFilter === 'processing' && !['pending_payment', 'paid', 'processing', 'packed'].includes(o.status)) return false;
@@ -81,6 +86,7 @@ export default function OrdersPage() {
   const date = (value) => new Date(value).toLocaleDateString(vi ? 'vi-VN' : 'en-US', { dateStyle: 'medium' });
   const total = (order) => formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang);
   const canCancel = selectedOrder && ['paid', 'processing', 'packed'].includes(selectedOrder.status);
+  const canConfirmDelivery = selectedOrder && ['in_transit', 'cleared'].includes(selectedOrder.status);
   const canReturn = selectedOrder && ['delivered', 'in_transit', 'cleared'].includes(selectedOrder.status) && !existingReturn;
 
   const handleBuyAgain = () => {
@@ -104,6 +110,42 @@ export default function OrdersPage() {
     if (added > 0) navigate(`/${lang}/cart`);
   };
 
+  const handleEvidenceUpload = async (e) => {
+    const selected = e.target.files;
+    if (!selected?.length) return;
+    const remaining = Math.max(0, 4 - returnForm.evidenceImages.length);
+    if (remaining === 0) {
+      showToast(vi ? 'Tối đa 4 ảnh bằng chứng.' : 'Maximum 4 evidence photos.', 'error');
+      return;
+    }
+    setReturnUploading(true);
+    try {
+      const urls = await uploadImages(Array.from(selected).slice(0, remaining));
+      setReturnForm((prev) => ({ ...prev, evidenceImages: [...prev.evidenceImages, ...urls].slice(0, 4) }));
+      showToast(vi ? `Đã đính kèm ${urls.length} ảnh bằng chứng.` : `Attached ${urls.length} evidence photo(s).`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setReturnUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmDelivery = async () => {
+    if (!selectedOrder) return;
+    setConfirmingDelivery(true);
+    try {
+      await apiRequest(`/api/orders/${selectedOrder._id}/confirm-delivery`, { method: 'POST' });
+      setJustDeliveredOrder(selectedOrder.orderNumber);
+      showToast(vi ? `Đã xác nhận nhận hàng cho đơn ${selectedOrder.orderNumber}!` : `Confirmed delivery for ${selectedOrder.orderNumber}!`);
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setConfirmingDelivery(false);
+    }
+  };
+
   const handleOpenReturn = async (e) => {
     e.preventDefault();
     if (!selectedOrder) return;
@@ -115,12 +157,13 @@ export default function OrdersPage() {
           orderId: selectedOrder._id,
           reason: returnForm.reason,
           description: returnForm.description,
+          evidenceImages: returnForm.evidenceImages,
           requestedRefundUSD: Number(returnForm.requestedRefundUSD || selectedOrder.subtotalUSD)
         }
       });
       showToast(vi ? 'Đã gửi yêu cầu đổi trả / hoàn tiền.' : 'Return request submitted.');
       setReturnOpen(false);
-      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '' });
+      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [] });
       setAttempt((v) => v + 1);
     } catch (err) {
       showToast(err.message, 'error');
@@ -367,12 +410,25 @@ export default function OrdersPage() {
                 </h3>
                 <div className="divide-y divide-slate-100 text-xs">
                   {selectedOrder.items.map((it, idx) => (
-                    <div key={idx} className="py-2 flex justify-between">
+                    <div key={idx} className="py-2 flex items-center justify-between gap-2">
                       <div>
-                        <div className="font-bold text-slate-900">{lang === 'vi' ? it.nameVi : it.nameEn} × {it.qty}</div>
+                        {it.slug ? (
+                          <Link to={`/${lang}/products/${it.slug}`} className="font-bold text-slate-900 hover:text-brand-700 hover:underline">
+                            {lang === 'vi' ? it.nameVi : it.nameEn} × {it.qty}
+                          </Link>
+                        ) : (
+                          <div className="font-bold text-slate-900">{lang === 'vi' ? it.nameVi : it.nameEn} × {it.qty}</div>
+                        )}
                         <div className="text-slate-500">HS {it.hsCode} • {it.sellerName} ({it.originProvince})</div>
                       </div>
-                      <div className="font-bold text-slate-900">${it.lineTotalUSD.toFixed(2)}</div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        {selectedOrder.status === 'delivered' && it.slug && (
+                          <Link to={`/${lang}/products/${it.slug}#product-reviews`} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100">
+                            <Star size={11} /> {vi ? 'Đánh giá' : 'Review'}
+                          </Link>
+                        )}
+                        <div className="font-bold text-slate-900">${it.lineTotalUSD.toFixed(2)}</div>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -395,6 +451,17 @@ export default function OrdersPage() {
                 <a href={`/api/documents/${docNumber}/pdf`} className="shop-button"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
                 <Link to={`/${lang}/verify/${docNumber}`} className="shop-button-outline"><ShieldCheck size={16} /> {t.nav.verify}</Link>
                 <button type="button" onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
+                {canConfirmDelivery && (
+                  <button
+                    type="button"
+                    disabled={confirmingDelivery}
+                    onClick={handleConfirmDelivery}
+                    className="shop-button !bg-emerald-700 !border-emerald-700 hover:!bg-emerald-800"
+                  >
+                    <CheckCircle2 size={16} />
+                    {confirmingDelivery ? (vi ? 'Đang xác nhận…' : 'Confirming…') : (vi ? 'Đã nhận được hàng' : 'Confirm delivery')}
+                  </button>
+                )}
                 {canReturn && (
                   <button type="button" onClick={() => { setReturnForm((f) => ({ ...f, requestedRefundUSD: String(selectedOrder.subtotalUSD) })); setReturnOpen((v) => !v); }} className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50">
                     <RotateCcw size={16} /> {vi ? 'Đổi trả / Hoàn tiền' : 'Return / Refund'}
@@ -410,12 +477,32 @@ export default function OrdersPage() {
                   </button>
                 )}
               </div>
+              {justDeliveredOrder === selectedOrder.orderNumber && (
+                <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+                  <strong>{vi ? 'Cảm ơn bạn đã xác nhận nhận hàng!' : 'Thank you for confirming delivery!'}</strong>{' '}
+                  {vi ? 'Hãy bấm nút "Đánh giá" cạnh sản phẩm ở trên để chia sẻ trải nghiệm và ảnh thực tế.' : 'Click "Review" next to any item above to share feedback and real photos.'}
+                </div>
+              )}
               {existingReturn && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-2">
                   <div className="font-bold">
                     {vi ? 'Yêu cầu đổi trả' : 'Return claim'}: {(returnStatuses[existingReturn.status] || [existingReturn.status, existingReturn.status])[vi ? 0 : 1]} (${existingReturn.requestedRefundUSD})
                   </div>
                   <div>{existingReturn.description}</div>
+                  {existingReturn.evidenceImages?.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {existingReturn.evidenceImages.map((imgUrl, idx) => (
+                        <button
+                          key={imgUrl}
+                          type="button"
+                          onClick={() => setEvidenceLightbox({ images: existingReturn.evidenceImages, initialIndex: idx, alt: existingReturn.orderNumber })}
+                          className="h-14 w-14 overflow-hidden rounded-lg border border-amber-300 bg-white"
+                        >
+                          <img src={imgUrl} alt="" className="h-full w-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {existingReturn.resolutionNote && <div className="font-semibold">{vi ? 'Phản hồi vận hành' : 'Resolution'}: {existingReturn.resolutionNote}</div>}
                 </div>
               )}
@@ -433,8 +520,43 @@ export default function OrdersPage() {
                     <input type="number" step="0.5" min="1" max={selectedOrder.totalUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} placeholder="Số tiền hoàn (USD)" className="shop-field" />
                   </div>
                   <textarea required rows={2} value={returnForm.description} onChange={(e) => setReturnForm({ ...returnForm, description: e.target.value })} placeholder={vi ? 'Mô tả tình trạng kiện hàng…' : 'Describe the issue…'} className="shop-field min-h-[4.5rem] py-2" />
+                  <div className="space-y-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50">
+                      <Camera size={14} />
+                      <span>
+                        {returnUploading
+                          ? (vi ? 'Đang tải ảnh…' : 'Uploading…')
+                          : (vi ? `Đính kèm ảnh bằng chứng (${returnForm.evidenceImages.length}/4)` : `Attach evidence photos (${returnForm.evidenceImages.length}/4)`)}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                        disabled={returnUploading || returnForm.evidenceImages.length >= 4}
+                        onChange={handleEvidenceUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {returnForm.evidenceImages.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {returnForm.evidenceImages.map((url, idx) => (
+                          <div key={url} className="relative h-14 w-14 overflow-hidden rounded-lg border border-amber-300 bg-white">
+                            <img src={url} alt="" className="h-full w-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => setReturnForm((prev) => ({ ...prev, evidenceImages: prev.evidenceImages.filter((_, i) => i !== idx) }))}
+                              className="absolute right-0.5 top-0.5 rounded-full bg-black/70 p-0.5 text-white"
+                              aria-label={vi ? 'Xóa ảnh' : 'Remove photo'}
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex gap-2">
-                    <button type="submit" disabled={returnSaving} className="shop-button !bg-amber-700 !border-amber-700">{returnSaving ? (vi ? 'Đang gửi…' : 'Submitting…') : (vi ? 'Gửi khiếu nại' : 'Submit claim')}</button>
+                    <button type="submit" disabled={returnSaving || returnUploading} className="shop-button !bg-amber-700 !border-amber-700">{returnSaving ? (vi ? 'Đang gửi…' : 'Submitting…') : (vi ? 'Gửi khiếu nại' : 'Submit claim')}</button>
                     <button type="button" onClick={() => setReturnOpen(false)} className="shop-button-outline">{vi ? 'Đóng' : 'Cancel'}</button>
                   </div>
                 </form>
@@ -464,6 +586,15 @@ export default function OrdersPage() {
           )}
           </div>
         </div>
+      )}
+
+      {evidenceLightbox && (
+        <ImageLightbox
+          images={evidenceLightbox.images}
+          initialIndex={evidenceLightbox.initialIndex}
+          alt={evidenceLightbox.alt}
+          onClose={() => setEvidenceLightbox(null)}
+        />
       )}
     </div>
   );

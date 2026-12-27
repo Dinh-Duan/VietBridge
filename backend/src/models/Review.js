@@ -9,6 +9,9 @@ const reviewSchema = new mongoose.Schema(
     rating: { type: Number, required: true, min: 1, max: 5 },
     title: { type: String, default: '', trim: true, maxlength: 120 },
     comment: { type: String, required: true, trim: true, maxlength: 1500 },
+    images: { type: [String], default: [] },
+    helpfulCount: { type: Number, default: 0, min: 0 },
+    helpfulBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     verifiedPurchase: { type: Boolean, default: false }
   },
   { timestamps: true }
