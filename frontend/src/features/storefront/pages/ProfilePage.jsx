@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Save, Trash2, UserRound } from 'lucide-react';
+import { KeyRound, Plus, Save, Trash2, UserRound } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
@@ -29,6 +29,8 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [newAddr, setNewAddr] = useState({ label: 'Home', fullName: '', street: '', city: '', postalCode: '', country: 'US', phone: '' });
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [pwdSaving, setPwdSaving] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -51,39 +53,7 @@ export default function ProfilePage() {
   }, [user, lang]);
 
   if (!user) {
-    const persistAddresses = async (nextList) => {
-    try {
-      await apiRequest('/api/auth/profile', {
-        method: 'PATCH',
-        body: { savedAddresses: nextList }
-      });
-      setSavedAddresses(nextList);
-      await refreshSession();
-      showToast(vi ? 'Đã cập nhật sổ địa chỉ.' : 'Address book updated.');
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
-
-  const addAddress = async (e) => {
-    e.preventDefault();
-    if (!newAddr.street.trim() || !newAddr.city.trim()) return;
-    const next = [...savedAddresses, { ...newAddr, isDefault: savedAddresses.length === 0 }];
-    await persistAddresses(next);
-    setNewAddr({ label: 'Office', fullName: user.name || '', street: '', city: '', postalCode: '', country: form.country, phone: '' });
-  };
-
-  const removeAddress = async (idx) => {
-    const next = savedAddresses.filter((_, i) => i !== idx);
-    await persistAddresses(next);
-  };
-
-  const setDefaultAddress = async (idx) => {
-    const next = savedAddresses.map((a, i) => ({ ...a, isDefault: i === idx }));
-    await persistAddresses(next);
-  };
-
-  return (
+    return (
       <div className="shop-container py-14 text-center space-y-5">
         <h1 className="shop-title text-4xl">{vi ? 'Hồ sơ cá nhân' : 'Your profile'}</h1>
         <Link to={`/${lang}/auth`} state={{ from: `/${lang}/profile` }} className="shop-button">
@@ -160,6 +130,34 @@ export default function ProfilePage() {
   const setDefaultAddress = async (idx) => {
     const next = savedAddresses.map((a, i) => ({ ...a, isDefault: i === idx }));
     await persistAddresses(next);
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (pwdForm.newPassword.length < 6) {
+      showToast(vi ? 'Mật khẩu mới cần ít nhất 6 ký tự.' : 'New password must be at least 6 characters.', 'error');
+      return;
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      showToast(vi ? 'Xác nhận mật khẩu mới chưa khớp.' : 'New password confirmation does not match.', 'error');
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      await apiRequest('/api/auth/change-password', {
+        method: 'POST',
+        body: {
+          currentPassword: pwdForm.currentPassword,
+          newPassword: pwdForm.newPassword
+        }
+      });
+      setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      showToast(vi ? 'Đã đổi mật khẩu thành công!' : 'Password changed successfully!');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setPwdSaving(false);
+    }
   };
 
   return (
@@ -292,6 +290,60 @@ export default function ProfilePage() {
             {countries.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name[lang]}</option>)}
           </select>
           <button type="submit" className="shop-button !min-h-9 text-xs"><Plus size={14} /> {vi ? 'Thêm địa chỉ' : 'Add address'}</button>
+        </form>
+      </section>
+
+      {/* Change Password */}
+      <section className="shop-panel p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound size={18} className="text-brand-800" />
+          <h2 className="text-lg font-extrabold text-slate-900">{vi ? 'Đổi mật khẩu tài khoản' : 'Change password'}</h2>
+        </div>
+        <form onSubmit={handleChangePassword} className="grid gap-3 sm:grid-cols-3 text-sm">
+          <div>
+            <label htmlFor="pwd-current" className="mb-1 block text-xs font-semibold text-slate-700">{vi ? 'Mật khẩu hiện tại' : 'Current password'}</label>
+            <input
+              id="pwd-current"
+              type="password"
+              required
+              autoComplete="current-password"
+              value={pwdForm.currentPassword}
+              onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+              className="shop-field"
+            />
+          </div>
+          <div>
+            <label htmlFor="pwd-new" className="mb-1 block text-xs font-semibold text-slate-700">{vi ? 'Mật khẩu mới (≥ 6 ký tự)' : 'New password (min 6 chars)'}</label>
+            <input
+              id="pwd-new"
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={pwdForm.newPassword}
+              onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+              className="shop-field"
+            />
+          </div>
+          <div>
+            <label htmlFor="pwd-confirm" className="mb-1 block text-xs font-semibold text-slate-700">{vi ? 'Nhập lại mật khẩu mới' : 'Confirm new password'}</label>
+            <input
+              id="pwd-confirm"
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={pwdForm.confirmPassword}
+              onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
+              className="shop-field"
+            />
+          </div>
+          <div className="sm:col-span-3 flex justify-end pt-1">
+            <button type="submit" disabled={pwdSaving} className="shop-button">
+              <KeyRound size={15} />
+              {pwdSaving ? (vi ? 'Đang cập nhật…' : 'Updating…') : (vi ? 'Cập nhật mật khẩu' : 'Update password')}
+            </button>
+          </div>
         </form>
       </section>
     </div>

@@ -11,10 +11,22 @@ export function AuthProvider({ children }) {
   const refreshSession = useCallback(async () => {
     const current = ++revision.current;
     try {
-      const response = await apiRequest('/api/auth/me');
-      if (current === revision.current) setUser(response.user);
-    } catch (err) {
-      if (current === revision.current && err.status === 401) setUser(null);
+      const response = await apiRequest('/api/auth/session');
+      if (current !== revision.current) return;
+      if (response.user) {
+        setUser(response.user);
+      } else if (response.canRefresh) {
+        try {
+          const refreshed = await apiRequest('/api/auth/refresh', { method: 'POST' });
+          if (current === revision.current) setUser(refreshed.user || null);
+        } catch {
+          if (current === revision.current) setUser(null);
+        }
+      } else {
+        setUser(null);
+      }
+    } catch {
+      if (current === revision.current) setUser(null);
     } finally {
       setAuthLoading(false);
     }
