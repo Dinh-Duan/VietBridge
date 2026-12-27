@@ -22,6 +22,23 @@ const userSchema = new mongoose.Schema(
       postalCode: { type: String, default: '' },
       phone: { type: String, default: '' }
     },
+    savedAddresses: [
+      {
+        label: { type: String, default: 'Home' },
+        fullName: { type: String, default: '' },
+        street: { type: String, default: '' },
+        city: { type: String, default: '' },
+        postalCode: { type: String, default: '' },
+        country: { type: String, default: 'US' },
+        phone: { type: String, default: '' },
+        isDefault: { type: Boolean, default: false }
+      }
+    ],
+    wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
+    workshopBio: {
+      vi: { type: String, default: '' },
+      en: { type: String, default: '' }
+    },
     emailMarketingOptIn: { type: Boolean, default: true },
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },

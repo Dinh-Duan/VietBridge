@@ -1,10 +1,16 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import User from '../models/User.js';
+import Product from '../models/Product.js';
 import {
   signAuthToken,
   setAuthCookie,
   clearAuthCookie,
+  issueRefreshToken,
+  rotateRefreshToken,
+  revokeRefreshTokenFromRequest,
+  revokeAllUserRefreshTokens,
   optionalAuth,
   requireAuth,
   requireRoles
@@ -30,11 +36,14 @@ function sanitizeUser(u) {
     role: u.role,
     shopName: u.shopName,
     originProvince: u.originProvince,
+    workshopBio: u.workshopBio || { en: '', vi: '' },
     preferredLang: u.preferredLang,
     preferredCurrency: u.preferredCurrency,
     country: u.country,
     timezone: u.timezone,
     shippingAddress: u.shippingAddress,
+    savedAddresses: u.savedAddresses || [],
+    wishlist: (u.wishlist || []).map((id) => String(id._id || id)),
     emailMarketingOptIn: u.emailMarketingOptIn,
     isActive: u.isActive,
     createdAt: u.createdAt
@@ -82,6 +91,7 @@ router.post('/register', authRateLimiter, async (req, res) => {
 
     const token = signAuthToken(user);
     setAuthCookie(res, token);
+    await issueRefreshToken(user, req, res);
 
     await recordAudit({
       action: 'USER_REGISTERED',
@@ -181,6 +191,7 @@ router.post('/login/:portal?', authRateLimiter, async (req, res) => {
 
     const token = signAuthToken(user);
     setAuthCookie(res, token);
+    await issueRefreshToken(user, req, res);
 
     return res.json({ user: sanitizeUser(user) });
   } catch (err) {
@@ -188,7 +199,25 @@ router.post('/login/:portal?', authRateLimiter, async (req, res) => {
   }
 });
 
-router.post('/logout', optionalAuth, (req, res) => {
+router.post('/refresh', async (req, res) => {
+  try {
+    const user = await rotateRefreshToken(req, res);
+    if (!user) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: 'REFRESH_INVALID', message: 'Refresh session expired or revoked.' });
+    }
+    return res.json({ user: sanitizeUser(user) });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/logout', optionalAuth, async (req, res) => {
+  try {
+    await revokeRefreshTokenFromRequest(req);
+  } catch {
+    // ignore revocation errors during logout
+  }
   if (req.user) disconnectUserSockets(req.user._id);
   clearAuthCookie(res);
   res.json({ ok: true });
@@ -209,6 +238,8 @@ router.patch('/profile', requireAuth, async (req, res) => {
       'country',
       'timezone',
       'shippingAddress',
+      'savedAddresses',
+      'workshopBio',
       'emailMarketingOptIn'
     ];
     for (const key of allowed) {
@@ -218,6 +249,56 @@ router.patch('/profile', requireAuth, async (req, res) => {
     res.json({ user: sanitizeUser(req.user) });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// Wishlist endpoints
+router.get('/wishlist', requireAuth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).populate({
+      path: 'wishlist',
+      match: { isActive: true }
+    }).lean();
+    res.json({ products: user?.wishlist || [] });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/wishlist/:productId', requireAuth, async (req, res) => {
+  try {
+    const { productId } = req.params;
+    if (!mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({ message: 'Invalid productId.' });
+    }
+    const exists = await Product.exists({ _id: productId, isActive: true });
+    if (!exists) return res.status(404).json({ message: 'Product not found.' });
+
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      { $addToSet: { wishlist: productId } },
+      { new: true }
+    ).select('wishlist').lean();
+    res.status(201).json({ wishlist: (updated?.wishlist || []).map(String) });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+router.delete('/wishlist/:productId', requireAuth, async (req, res) => {
+  try {
+    const { productId } = req.params;
+    if (!mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({ message: 'Invalid productId.' });
+    }
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      { $pull: { wishlist: productId } },
+      { new: true }
+    ).select('wishlist').lean();
+    res.json({ wishlist: (updated?.wishlist || []).map(String) });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
 });
 
@@ -241,7 +322,10 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req, res) 
       target.lockUntil = null;
     }
     await target.save();
-    if (previousRole !== target.role || !target.isActive) disconnectUserSockets(target._id);
+    if (previousRole !== target.role || !target.isActive) {
+      disconnectUserSockets(target._id);
+      await revokeAllUserRefreshTokens(target._id);
+    }
 
     await recordAudit({
       action: 'ADMIN_USER_UPDATED',

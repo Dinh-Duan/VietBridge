@@ -12,10 +12,10 @@
 }
 
 .shop-title {
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: 'Newsreader', Georgia, serif;
   font-weight: 500;
-  letter-spacing: -.045em;
-  line-height: 1.04;
+  letter-spacing: -.02em;
+  line-height: 1.08;
 }
 
 .shop-panel {

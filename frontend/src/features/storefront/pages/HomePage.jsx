@@ -13,7 +13,7 @@ const categoryImages = {
 };
 
 export default function HomePage() {
-  const { lang, t, trackEvent, syncSeoHead } = useStorefront();
+  const { lang, t, trackEvent, syncSeoHead, recentlyViewed } = useStorefront();
   const [featured, setFeatured] = useState([]);
   const [featuredStatus, setFeaturedStatus] = useState('loading');
   const [campaigns, setCampaigns] = useState([]);
@@ -67,9 +67,12 @@ export default function HomePage() {
           </div>
           <Link to={`${prefix}/catalog?category=ceramics`} className="group relative block min-h-56 overflow-hidden bg-[#bd9d82] md:min-h-[27rem]">
             <img
-              src={categoryImages.ceramics.replace('w=600', 'w=1400')}
-              alt=""
-              fetchPriority="high"
+              src="https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=1200&q=80"
+              alt={vi ? 'Gốm sứ thủ công Bát Tràng xuất khẩu' : 'Vietnamese artisan ceramics for export'}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = categoryImages.handicrafts;
+              }}
               className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
             />
             <span className="absolute bottom-4 right-4 inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-xs font-bold">
@@ -117,6 +120,15 @@ export default function HomePage() {
           {featured.map((product) => <ProductCard key={product._id} product={product} />)}
         </div>
       </section>
+
+      {recentlyViewed?.length > 0 && (
+        <section className="shop-container">
+          <h2 className="shop-title mb-5 text-3xl sm:text-4xl">{vi ? 'Sản phẩm bạn vừa xem' : 'Recently viewed'}</h2>
+          <div className="shop-product-grid">
+            {recentlyViewed.slice(0, 4).map((product) => <ProductCard key={product._id} product={product} />)}
+          </div>
+        </section>
+      )}
 
       {campaigns.length > 0 && (
         <section className="shop-container">

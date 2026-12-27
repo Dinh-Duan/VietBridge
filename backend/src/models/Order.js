@@ -101,6 +101,10 @@ const orderSchema = new mongoose.Schema(
       medium: { type: String, default: 'none' },
       campaign: { type: String, default: 'organic' }
     },
+    idempotencyKey: { type: String, default: undefined },
+    affiliateCode: { type: String, default: '', uppercase: true, trim: true, index: true },
+    affiliateCommissionUSD: { type: Number, default: 0 },
+    cancelledAt: { type: Date, default: null },
     documentId: { type: mongoose.Schema.Types.ObjectId, ref: 'CustomsDocument', default: null },
     documentNumber: { type: String, default: '' }
   },
@@ -109,5 +113,12 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'items.sellerId': 1 });
+orderSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: 'string' } }
+  }
+);
 
 export default mongoose.model('Order', orderSchema);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileDown, ShieldCheck, RefreshCw } from 'lucide-react';
+import { FileDown, RefreshCw, Search, ShieldCheck, SlidersHorizontal, X, Ban } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { apiRequest } from '../../utils/api.js';
 
@@ -21,14 +21,28 @@ const STATUS_LABELS = {
 export default function OperatorPortalPage({ customsOnly = false }) {
   const showToast = useNotice();
   const [orders, setOrders] = useState([]);
+  const [countries, setCountries] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [countryFilter, setCountryFilter] = useState('all');
+  const [searchInput, setSearchInput] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [detailForm, setDetailForm] = useState({ status: 'packed', location: '', note: '', customsHours: '', transitHours: '' });
+
+  useEffect(() => {
+    apiRequest('/api/pricing/countries')
+      .then((d) => setCountries(d.countries || []))
+      .catch(() => {});
+  }, []);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const query = new URLSearchParams({ status: statusFilter, limit: '50' });
+      const query = new URLSearchParams({ status: statusFilter, limit: '60' });
       if (customsOnly) query.set('queue', 'customs');
+      if (countryFilter !== 'all') query.set('country', countryFilter);
+      if (appliedSearch.trim()) query.set('search', appliedSearch.trim());
       const d = await apiRequest(`/api/orders?${query}`);
       setOrders(d.orders || []);
     } catch (err) {
@@ -36,22 +50,54 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     } finally {
       setLoading(false);
     }
-  }, [customsOnly, statusFilter, showToast]);
+  }, [customsOnly, statusFilter, countryFilter, appliedSearch, showToast]);
 
   useEffect(() => {
     loadOrders();
   }, [loadOrders]);
 
-  const handleStatusChange = async (order, nextStatus) => {
+  const openDetailModal = (order) => {
+    setActiveOrder(order);
+    setDetailForm({
+      status: order.status,
+      location: order.timeline?.[order.timeline.length - 1]?.location || 'VietBridge Export Hub (HCMC)',
+      note: '',
+      customsHours: String(order.customsHours ?? ''),
+      transitHours: String(order.transitHours ?? '')
+    });
+  };
+
+  const handleDetailSubmit = async (e) => {
+    e.preventDefault();
+    if (!activeOrder) return;
     try {
-      await apiRequest(`/api/orders/${order._id}/status`, {
+      await apiRequest(`/api/orders/${activeOrder._id}/status`, {
         method: 'PATCH',
         body: {
-          status: nextStatus,
-          customsHours: nextStatus === 'cleared' ? Math.max(8, order.customsHours || 14) : order.customsHours
+          status: detailForm.status,
+          location: detailForm.location.trim() || undefined,
+          note: detailForm.note.trim() || undefined,
+          customsHours: detailForm.customsHours === '' ? undefined : Number(detailForm.customsHours),
+          transitHours: detailForm.transitHours === '' ? undefined : Number(detailForm.transitHours)
         }
       });
-      showToast(`Đã cập nhật đơn ${order.orderNumber}: ${STATUS_LABELS[nextStatus]}`);
+      showToast(`Đã cập nhật mốc vận chuyển đơn ${activeOrder.orderNumber}`);
+      setActiveOrder(null);
+      loadOrders();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleCancelOrder = async (order) => {
+    const reason = window.prompt(`Nhập lý do hủy đơn ${order.orderNumber} (tồn kho sẽ được hoàn lại):`, 'Kiểm tra vận hành yêu cầu hủy');
+    if (reason === null) return;
+    try {
+      await apiRequest(`/api/orders/${order._id}/cancel`, {
+        method: 'POST',
+        body: { reason }
+      });
+      showToast(`Đã hủy đơn ${order.orderNumber} và hoàn tồn kho.`);
       loadOrders();
     } catch (err) {
       showToast(err.message, 'error');
@@ -64,7 +110,25 @@ export default function OperatorPortalPage({ customsOnly = false }) {
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
           {customsOnly ? 'Hàng chờ và đã thông quan' : 'Đơn xuất khẩu'}
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <form onSubmit={(e) => { e.preventDefault(); setAppliedSearch(searchInput); }} className="flex items-center rounded-xl border border-slate-300 bg-white px-2.5">
+            <Search className="w-4 h-4 text-slate-400" />
+            <input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm mã đơn / khách…"
+              className="px-2 py-1.5 text-xs outline-none w-44"
+            />
+          </form>
+          <select
+            aria-label="Lọc theo quốc gia"
+            value={countryFilter}
+            onChange={(e) => setCountryFilter(e.target.value)}
+            className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+          >
+            <option value="all">Tất cả quốc gia</option>
+            {countries.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name.vi}</option>)}
+          </select>
           <select
             aria-label="Lọc theo trạng thái"
             value={statusFilter}
@@ -76,7 +140,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
               <option key={s} value={s}>{STATUS_LABELS[s]}</option>
             ))}
           </select>
-          <button onClick={loadOrders} aria-label="Tải lại danh sách" className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
+          <button type="button" onClick={loadOrders} aria-label="Tải lại danh sách" className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
             <RefreshCw className="w-4 h-4 text-slate-600" />
           </button>
         </div>
@@ -86,22 +150,23 @@ export default function OperatorPortalPage({ customsOnly = false }) {
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
             <tr>
-              <th className="p-3">Đơn hàng / người mua</th>
-              <th className="p-3">Tuyến / hãng vận chuyển</th>
-              <th className="p-3">Cân thực / quy đổi / tính cước</th>
-              <th className="p-3">Thông quan / vận chuyển</th>
+              <th className="p-3">Đơn hàng / Người mua</th>
+              <th className="p-3">Tuyến / Hãng vận chuyển</th>
+              <th className="p-3">Cân thực / Quy đổi / Tính cước</th>
+              <th className="p-3">Thông quan / Vận chuyển</th>
               <th className="p-3">Trạng thái</th>
-              <th className="p-3">Chứng từ</th>
+              <th className="p-3">Thao tác & Chứng từ</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr><td colSpan={6} className="p-8 text-center text-slate-500">Đang tải đơn xuất khẩu…</td></tr>
             ) : orders.length === 0 ? (
-              <tr><td colSpan={6} className="p-8 text-center text-slate-500">Chưa có đơn ở trạng thái đã chọn.</td></tr>
+              <tr><td colSpan={6} className="p-8 text-center text-slate-500">Chưa có đơn phù hợp bộ lọc.</td></tr>
             ) : (
               orders.map((o) => {
                 const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
+                const canCancel = !['delivered', 'cancelled'].includes(o.status);
                 return (
                   <tr key={o._id} className="hover:bg-slate-50">
                     <td className="p-3">
@@ -116,23 +181,22 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                       {o.actualWeightKg} / {o.volumetricWeightKg} / <strong>{o.chargeableWeightKg}kg</strong>
                     </td>
                     <td className="p-3 text-slate-700">
-                      Customs: <strong>{o.customsHours}h</strong><br />
-                      Transit: <strong>{(o.transitHours / 24).toFixed(1)}d</strong>
+                      Thông quan: <strong>{o.customsHours}h</strong><br />
+                      Vận chuyển: <strong>{(o.transitHours / 24).toFixed(1)} ngày</strong>
                     </td>
                     <td className="p-3">
-                      <select
-                        aria-label={`Trạng thái đơn ${o.orderNumber}`}
-                        value={o.status}
-                        onChange={(e) => handleStatusChange(o, e.target.value)}
-                        className="border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold bg-white"
-                      >
-                        {!STATUSES.includes(o.status) && <option value={o.status}>{STATUS_LABELS[o.status] || o.status}</option>}
-                        {STATUSES.map((s) => (
-                          <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-                        ))}
-                      </select>
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-bold">
+                        {STATUS_LABELS[o.status] || o.status}
+                      </span>
                     </td>
-                    <td className="p-3 space-x-2">
+                    <td className="p-3 space-x-1.5 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openDetailModal(o)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-semibold hover:bg-slate-100"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" /> Cập nhật
+                      </button>
                       <a
                         href={`/api/documents/${docNum}/pdf`}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700"
@@ -145,6 +209,15 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                       >
                         <ShieldCheck className="w-3.5 h-3.5" /> Xác minh
                       </Link>
+                      {canCancel && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelOrder(o)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold hover:bg-rose-50"
+                        >
+                          <Ban className="w-3.5 h-3.5" /> Hủy
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -153,6 +226,50 @@ export default function OperatorPortalPage({ customsOnly = false }) {
           </tbody>
         </table>
       </div>
+
+      {activeOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form onSubmit={handleDetailSubmit} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 text-sm">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">Cập nhật hành trình đơn</h2>
+                <p className="font-mono text-xs text-slate-500">{activeOrder.orderNumber} · {activeOrder.buyerName}</p>
+              </div>
+              <button type="button" onClick={() => setActiveOrder(null)} className="p-1 text-slate-500 hover:text-slate-800">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold mb-1">Trạng thái mới</label>
+                <select value={detailForm.status} onChange={(e) => setDetailForm({ ...detailForm, status: e.target.value })} className="w-full border rounded-xl px-3 py-2">
+                  {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold mb-1">Vị trí hiện tại</label>
+                <input value={detailForm.location} onChange={(e) => setDetailForm({ ...detailForm, location: e.target.value })} placeholder="VD: Tan Son Nhat Customs / Narita Hub" className="w-full border rounded-xl px-3 py-2" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold mb-1">Ghi chú vận hành</label>
+                <input value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder="VD: Đã niêm phong kiện hàng và thông quan xuất khẩu" className="w-full border rounded-xl px-3 py-2" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Số giờ thông quan</label>
+                <input type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Số giờ vận chuyển</label>
+                <input type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button type="button" onClick={() => setActiveOrder(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-semibold">Đóng</button>
+              <button type="submit" className="px-5 py-2 rounded-xl portal-primary">Lưu cập nhật</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

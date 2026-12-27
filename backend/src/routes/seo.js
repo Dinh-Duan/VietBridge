@@ -6,7 +6,7 @@ import { requireAuth, requireRoles } from '../middleware/auth.js';
 
 const router = express.Router();
 
-const BASE_URL = () => process.env.PUBLIC_BASE_URL || 'http://localhost:5000';
+const BASE_URL = () => process.env.CLIENT_URL || process.env.PUBLIC_BASE_URL || 'http://localhost:5173';
 
 router.get('/robots.txt', (_req, res) => {
   res.type('text/plain').send(

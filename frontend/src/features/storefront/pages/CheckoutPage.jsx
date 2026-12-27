@@ -1,9 +1,10 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, ChevronLeft, CreditCard, FileDown, QrCode, Truck } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 import { formatLocalAmount } from '../cartPricing.js';
+import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
 
@@ -24,14 +25,17 @@ function checkoutPreferences() {
 }
 
 export default function CheckoutPage() {
-  const { user, lang, t, country, setCountry, countries, currency, formatPrice, cart, clearCart, addToCart, utm, sessionId, trackEvent } = useStorefront();
+  const { user, lang, t, country, setCountry, countries, currency, formatPrice, cart, clearCart, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
+  const [searchParams] = useSearchParams();
+  const acceptedInquiryId = searchParams.get('inquiryId') || '';
   const [preferences] = useState(checkoutPreferences);
   const [carrierCode, setCarrierCode] = useState(preferences.carrierCode || 'DHL');
   const [incoterms, setIncoterms] = useState(preferences.incoterms === 'DAP' ? 'DAP' : 'DDP');
   const [voucherInput, setVoucherInput] = useState(() => sessionStorage.getItem('vb_campaign_voucher') || preferences.voucherCode || '');
   const [voucherCode, setVoucherCode] = useState(voucherInput);
+  const [availableVouchers, setAvailableVouchers] = useState([]);
   const [provider, setProvider] = useState(preferences.provider === 'vietqr_dynamic' ? 'vietqr_dynamic' : 'stripe_sandbox');
   const [attempt, setAttempt] = useState(0);
   const [pricing, setPricing] = useState(null);
@@ -41,17 +45,48 @@ export default function CheckoutPage() {
   const [mapOpen, setMapOpen] = useState(false);
   const submitLock = useRef(false);
   const checkoutTracked = useRef(false);
-  const [address, setAddress] = useState(() => ({
-    fullName: user?.name || '',
-    street: user?.shippingAddress?.street || '',
-    city: user?.shippingAddress?.city || '',
-    postalCode: user?.shippingAddress?.postalCode || '',
-    phone: user?.shippingAddress?.phone || ''
-  }));
+  const completedRef = useRef(false);
+  const latestQuoteRef = useRef(null);
+  const idempotencyKeyRef = useRef(`idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+  const [address, setAddress] = useState(() => {
+    const def = user?.savedAddresses?.find((a) => a.isDefault) || user?.savedAddresses?.[0];
+    const src = def || user?.shippingAddress || {};
+    return {
+      fullName: src.fullName || user?.name || '',
+      street: src.street || '',
+      city: src.city || '',
+      postalCode: src.postalCode || '',
+      phone: src.phone || ''
+    };
+  });
+
+  useEffect(() => {
+    if (!user) return;
+    const def = user.savedAddresses?.find((a) => a.isDefault) || user.savedAddresses?.[0];
+    const src = def || user.shippingAddress;
+    if (!src) return;
+    setAddress((prev) => {
+      if (prev.street || prev.city || prev.postalCode) return prev;
+      return {
+        fullName: src.fullName || user.name || prev.fullName,
+        street: src.street || '',
+        city: src.city || '',
+        postalCode: src.postalCode || '',
+        phone: src.phone || ''
+      };
+    });
+    if (src.country) setCountry(src.country);
+  }, [user, setCountry]);
 
   const request = JSON.stringify({
     items: cart.map(({ productId, qty }) => ({ productId, qty })),
-    countryCode: country, carrierCode, currency, voucherCode, incoterms, provider
+    countryCode: country,
+    carrierCode,
+    currency,
+    voucherCode,
+    incoterms,
+    provider,
+    ...(acceptedInquiryId ? { acceptedInquiryId } : {})
   });
   const userId = user?.id;
   const requestKey = JSON.stringify([userId || null, request, attempt]);
@@ -80,6 +115,21 @@ export default function CheckoutPage() {
   }, [cart.length, request, requestKey, userId]);
 
   useEffect(() => {
+    completedRef.current = Boolean(completed);
+    latestQuoteRef.current = quote || null;
+  }, [completed, quote]);
+
+  useEffect(() => {
+    idempotencyKeyRef.current = `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }, [request]);
+
+  useEffect(() => {
+    apiRequest('/api/pricing/vouchers')
+      .then((d) => setAvailableVouchers(d.vouchers || []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!quote || checkoutTracked.current) return;
     checkoutTracked.current = true;
     trackEvent('begin_checkout', {
@@ -89,6 +139,38 @@ export default function CheckoutPage() {
       shippingRatio: quote.pricing.shippingToOrderRatio
     });
   }, [quote, trackEvent]);
+
+  // Track real cart abandonment if shopper leaves checkout without placing order
+  useEffect(() => {
+    return () => {
+      if (completedRef.current || !latestQuoteRef.current) return;
+      const q = latestQuoteRef.current;
+      try {
+        fetch('/api/marketing/events', {
+          method: 'POST',
+          keepalive: true,
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            eventType: 'cart_abandoned',
+            path: window.location.pathname,
+            category: q.items[0]?.category || 'handicrafts',
+            country,
+            currency,
+            cartValueUSD: q.pricing.subtotalUSD,
+            shippingFeeUSD: q.pricing.shippingFeeUSD,
+            shippingRatio: q.pricing.shippingToOrderRatio,
+            utmSource: utm.source,
+            utmMedium: utm.medium,
+            utmCampaign: utm.campaign
+          })
+        }).catch(() => {});
+      } catch {
+        // non-blocking
+      }
+    };
+  }, [country, currency, sessionId, utm.campaign, utm.medium, utm.source]);
 
   const placeOrder = async (event) => {
     event.preventDefault();
@@ -106,8 +188,17 @@ export default function CheckoutPage() {
       const response = await apiRequest('/api/orders/checkout', {
         method: 'POST',
         body: {
-          ...JSON.parse(request), shippingAddress, orderRef, timestamp, hmacSignature,
-          clientClaimedTotalUSD: serverTotalUSD, utm, sessionId, language: lang
+          ...JSON.parse(request),
+          shippingAddress,
+          orderRef,
+          timestamp,
+          hmacSignature,
+          idempotencyKey: idempotencyKeyRef.current,
+          affiliateCode,
+          clientClaimedTotalUSD: serverTotalUSD,
+          utm,
+          sessionId,
+          language: lang
         }
       });
       sessionStorage.removeItem('vb_campaign_voucher');
@@ -171,10 +262,56 @@ export default function CheckoutPage() {
         <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Về giỏ hàng' : 'Back to cart'}
       </Link>
       <h1 className="shop-title mb-6 text-4xl sm:text-5xl">{vi ? 'Thanh toán' : 'Checkout'}</h1>
+      {acceptedInquiryId && (
+        <div role="status" className="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <strong>{vi ? 'Đang áp dụng báo giá sỉ (RFQ) đã chốt.' : 'Negotiated wholesale RFQ quote active.'}</strong>{' '}
+          {vi ? 'Hệ thống sẽ tự động lấy đơn giá thương lượng trực tiếp từ máy chủ.' : 'Unit pricing is authoritatively overridden from your accepted inquiry.'}
+        </div>
+      )}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="space-y-5">
           <form id="delivery-form" onSubmit={placeOrder} className="shop-panel space-y-4 p-5 sm:p-6">
             <h2 className="text-lg font-bold">{vi ? 'Địa chỉ giao hàng' : 'Delivery address'}</h2>
+            {user && (user.savedAddresses?.length > 0 || user.shippingAddress?.street) && (
+              <div className="flex flex-wrap gap-2 text-xs">
+                {user.savedAddresses?.length > 0 ? user.savedAddresses.map((addr, idx) => (
+                  <button
+                    key={addr._id || idx}
+                    type="button"
+                    onClick={() => {
+                      setAddress({
+                        fullName: addr.fullName || user.name || '',
+                        phone: addr.phone || '',
+                        street: addr.street || '',
+                        city: addr.city || '',
+                        postalCode: addr.postalCode || ''
+                      });
+                      if (addr.country) setCountry(addr.country);
+                    }}
+                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700"
+                  >
+                    {addr.label || (vi ? 'Địa chỉ' : 'Address')} · {addr.city} ({addr.country})
+                  </button>
+                )) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddress({
+                        fullName: user.shippingAddress.fullName || user.name || '',
+                        phone: user.shippingAddress.phone || '',
+                        street: user.shippingAddress.street || '',
+                        city: user.shippingAddress.city || '',
+                        postalCode: user.shippingAddress.postalCode || ''
+                      });
+                      if (user.shippingAddress.country) setCountry(user.shippingAddress.country);
+                    }}
+                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700"
+                  >
+                    {vi ? 'Địa chỉ hồ sơ' : 'Profile address'} · {user.shippingAddress.city} ({user.shippingAddress.country || user.country})
+                  </button>
+                )}
+              </div>
+            )}
             {!user && <p className="text-sm text-slate-600">{vi ? 'Đăng nhập để nhập địa chỉ. Bạn vẫn có thể xem trước phí giao hàng.' : 'Sign in to enter your address. You can still preview delivery costs.'}</p>}
             <fieldset disabled={submitting} className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm font-semibold">
@@ -246,15 +383,47 @@ export default function CheckoutPage() {
 
         <aside className="shop-panel space-y-4 p-5 lg:sticky lg:top-5">
           <h2 className="text-lg font-bold">{vi ? 'Tóm tắt đơn hàng' : 'Order summary'}</h2>
+          {quote?.pricing?.subtotalUSD !== undefined && (
+            <FreeShippingBar subtotalUSD={quote.pricing.subtotalUSD} />
+          )}
           <ul className="space-y-1 text-sm text-slate-700">
             {cart.map((item) => <li key={item.productId} className="flex justify-between gap-3"><span>{item.name[lang]}</span><span className="shrink-0">× {item.qty}</span></li>)}
           </ul>
-          <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-1">
+          <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-2">
             <label htmlFor="voucher" className="text-sm font-semibold">{vi ? 'Mã ưu đãi' : 'Promo code'}</label>
             <div className="flex gap-2">
               <input id="voucher" value={voucherInput} disabled={submitting} onChange={(e) => setVoucherInput(e.target.value)} className="shop-field uppercase" />
               <button type="submit" disabled={submitting} className="shop-button-outline whitespace-nowrap">{t.checkout.apply}</button>
             </div>
+            {(() => {
+              const eligible = availableVouchers.filter(
+                (v) => !v.applicableCountries?.length || v.applicableCountries.includes(country)
+              );
+              if (eligible.length === 0) return null;
+              return (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {eligible.slice(0, 4).map((v) => (
+                    <button
+                      key={v.code}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        sessionStorage.removeItem('vb_campaign_voucher');
+                        setVoucherInput(v.code);
+                        setVoucherCode(v.code);
+                      }}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                        voucherCode === v.code
+                          ? 'border-brand-700 bg-[#234c38] text-white'
+                          : 'border-[#cbd2c8] bg-[#f7f8f4] text-[#234c38] hover:border-brand-600'
+                      }`}
+                    >
+                      {v.code}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
             {voucherRejected && <p role="status" className="text-xs text-amber-800">{vi ? 'Mã ưu đãi chưa đáp ứng điều kiện cho đơn này.' : 'This order does not qualify for the promo code.'}</p>}
             {quote?.appliedVoucher && <p role="status" className="text-xs font-semibold text-brand-800">{vi ? 'Đã áp dụng' : 'Applied'} · {quote.appliedVoucher.code}</p>}
           </form>

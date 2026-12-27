@@ -20,7 +20,7 @@ export function NoticeProvider({ children }) {
       {notice && (
         <div
           role={notice.type === 'error' ? 'alert' : 'status'}
-          className={`fixed bottom-5 right-5 z-[70] max-w-[calc(100vw-2.5rem)] rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${notice.type === 'error' ? 'bg-rose-700' : 'bg-slate-900'}`}
+          className={`fixed top-5 right-5 z-[70] max-w-[calc(100vw-2.5rem)] rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${notice.type === 'error' ? 'bg-rose-700' : 'bg-slate-900'}`}
         >
           {notice.message}
         </div>

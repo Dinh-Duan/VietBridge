@@ -7,6 +7,7 @@ export function DocumentVerification({ lang, t, basePath }) {
   const { docNumber: paramDoc } = useParams();
   const navigate = useNavigate();
 
+  const vi = lang === 'vi';
   const [inputDoc, setInputDoc] = useState(paramDoc || 'INV-2026-1450');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -48,7 +49,7 @@ export function DocumentVerification({ lang, t, basePath }) {
     <div className="max-w-4xl mx-auto px-4 py-10 space-y-6">
       <div className="text-center space-y-2">
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-100 text-brand-800 text-xs font-bold">
-          <Lock className="w-3.5 h-3.5" /> RSA-2048 + SHA-256 Public Verification Portal
+          <Lock className="w-3.5 h-3.5" /> {vi ? 'Cổng xác minh công khai RSA-2048 + SHA-256' : 'RSA-2048 + SHA-256 Public Verification Portal'}
         </span>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">{t.verify.title}</h1>
         <p className="text-sm text-slate-600 max-w-2xl mx-auto">{t.verify.subtitle}</p>
@@ -74,7 +75,7 @@ export function DocumentVerification({ lang, t, basePath }) {
       </form>
 
       <div className="flex flex-wrap justify-center gap-2 text-xs">
-        <span className="text-slate-500">Sample Certificates:</span>
+        <span className="text-slate-500">{vi ? 'Chứng từ mẫu:' : 'Sample Certificates:'}</span>
         {['INV-2026-1450', 'INV-2026-1449', 'INV-2026-1445'].map((sample) => (
           <button
             key={sample}
@@ -118,7 +119,7 @@ export function DocumentVerification({ lang, t, basePath }) {
                   {result.verification.valid ? t.verify.valid : t.verify.invalid}
                 </div>
                 <div className="text-xs opacity-80">
-                  Algorithm: {result.verification.algorithm} • Verified {result.document.verifiedCount} times
+                  {vi ? 'Thuật toán:' : 'Algorithm:'} {result.verification.algorithm} • {vi ? `Đã xác minh ${result.document.verifiedCount} lần` : `Verified ${result.document.verifiedCount} times`}
                 </div>
               </div>
             </div>
@@ -140,26 +141,26 @@ export function DocumentVerification({ lang, t, basePath }) {
                     : 'bg-white text-rose-700 border-rose-300 hover:bg-rose-50'
                 }`}
               >
-                {result.verification.simulatedTamper ? 'Restore Authentic Payload' : t.verify.simulateTamper}
+                {result.verification.simulatedTamper ? (vi ? 'Khôi phục dữ liệu gốc' : 'Restore Authentic Payload') : t.verify.simulateTamper}
               </button>
             </div>
           </div>
 
           {/* Cryptographic Proof Details */}
           <div className="bg-slate-900 text-slate-200 rounded-xl p-4 font-mono text-xs space-y-1.5 overflow-x-auto">
-            <div><span className="text-slate-400">Document No:</span> {result.document.docNumber} (Barcode: {result.document.barcodeValue})</div>
-            <div><span className="text-slate-400">PKI Fingerprint:</span> {result.verification.publicKeyFingerprint}</div>
-            <div><span className="text-slate-400">Signed SHA-256:</span>   <span className="text-emerald-400">{result.verification.expectedSha256}</span></div>
-            <div><span className="text-slate-400">Computed SHA-256:</span> <span className={result.verification.hashMatches ? 'text-emerald-400' : 'text-rose-400'}>{result.verification.computedSha256}</span></div>
-            <div><span className="text-slate-400">RSA Signature Verify:</span> <strong className={result.verification.signatureValid ? 'text-emerald-400' : 'text-rose-400'}>{String(result.verification.signatureValid).toUpperCase()}</strong></div>
+            <div><span className="text-slate-400">{vi ? 'Số chứng từ:' : 'Document No:'}</span> {result.document.docNumber} ({vi ? 'Mã vạch:' : 'Barcode:'} {result.document.barcodeValue})</div>
+            <div><span className="text-slate-400">{vi ? 'Dấu vân tay PKI:' : 'PKI Fingerprint:'}</span> {result.verification.publicKeyFingerprint}</div>
+            <div><span className="text-slate-400">{vi ? 'SHA-256 đã ký:' : 'Signed SHA-256:'}</span>   <span className="text-emerald-400">{result.verification.expectedSha256}</span></div>
+            <div><span className="text-slate-400">{vi ? 'SHA-256 tính lại:' : 'Computed SHA-256:'}</span> <span className={result.verification.hashMatches ? 'text-emerald-400' : 'text-rose-400'}>{result.verification.computedSha256}</span></div>
+            <div><span className="text-slate-400">{vi ? 'Kiểm tra chữ ký RSA:' : 'RSA Signature Verify:'}</span> <strong className={result.verification.signatureValid ? 'text-emerald-400' : 'text-rose-400'}>{vi ? (result.verification.signatureValid ? 'HỢP LỆ' : 'KHÔNG HỢP LỆ') : String(result.verification.signatureValid).toUpperCase()}</strong></div>
           </div>
 
           {/* Public document metadata */}
           <div className="grid sm:grid-cols-2 gap-4 text-xs">
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-              <div className="font-bold text-slate-900 uppercase mb-1">Exporter / Shipper</div>
+              <div className="font-bold text-slate-900 uppercase mb-1">{vi ? 'Đơn vị xuất khẩu / Giao hàng' : 'Exporter / Shipper'}</div>
               <div>{result.document.exporter?.company}</div>
-              <div>Tax ID: {result.document.exporter?.taxId}</div>
+              <div>{vi ? 'Mã số thuế:' : 'Tax ID:'} {result.document.exporter?.taxId}</div>
               <div className="text-slate-500">{result.document.exporter?.portOfExport}</div>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">

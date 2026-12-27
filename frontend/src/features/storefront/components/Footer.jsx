@@ -1,30 +1,81 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Send } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
+import { apiRequest } from '../../../utils/api.js';
 
 export default function Footer() {
-  const { lang, t } = useStorefront();
+  const { lang, t, country, showToast } = useStorefront();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
+  const [email, setEmail] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const subscribe = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await apiRequest('/api/marketing/newsletter', {
+        method: 'POST',
+        body: { email: email.trim(), country, language: lang }
+      });
+      setEmail('');
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <footer className="mt-14 bg-[#203b2e] text-[#e0e9df]">
-      <div className="shop-container grid gap-8 py-10 sm:grid-cols-3">
+      <div className="shop-container grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Link to={prefix} className="font-serif text-2xl font-bold text-white">VietBridge Export</Link>
-          <p className="mt-3 max-w-xs text-sm leading-relaxed">
-            {vi ? 'Hàng thủ công và đặc sản từ các xưởng Việt Nam, giao đến các thị trường quốc tế.' : 'Vietnamese crafts and specialties, shipped internationally from local workshops.'}
+          <p className="mt-3 max-w-xs text-xs leading-relaxed text-[#c9d9c7]">
+            {vi
+              ? 'Hàng thủ công và đặc sản từ các làng nghề Việt Nam, xuất khẩu trực tiếp tới 12+ thị trường quốc tế.'
+              : 'Vietnamese crafts and specialties, shipped directly from verified workshops to 12+ global markets.'}
           </p>
         </div>
+
         <div className="grid content-start gap-2 text-sm">
           <h2 className="mb-1 font-bold text-white">{vi ? 'Mua sắm' : 'Shop'}</h2>
           <Link to={`${prefix}/catalog`} className="hover:underline">{t.nav.catalog}</Link>
-          <Link to={`${prefix}/cart`} className="hover:underline">{t.nav.cart}</Link>
+          <Link to={`${prefix}/workshops`} className="hover:underline">{vi ? 'Xưởng & Làng nghề' : 'Workshops'}</Link>
+          <Link to={`${prefix}/vouchers`} className="hover:underline">{vi ? 'Kho ưu đãi' : 'Voucher wallet'}</Link>
+          <Link to={`${prefix}/compare`} className="hover:underline">{vi ? 'So sánh sản phẩm' : 'Compare'}</Link>
+          <Link to={`${prefix}/wishlist`} className="hover:underline">{vi ? 'Sản phẩm yêu thích' : 'Wishlist'}</Link>
         </div>
+
         <div className="grid content-start gap-2 text-sm">
-          <h2 className="mb-1 font-bold text-white">{vi ? 'Đơn hàng và chứng từ' : 'Orders and documents'}</h2>
+          <h2 className="mb-1 font-bold text-white">{vi ? 'Hỗ trợ & Tin cậy' : 'Trust & Support'}</h2>
+          <Link to={`${prefix}/track`} className="hover:underline">{vi ? 'Tra cứu vận đơn' : 'Track order'}</Link>
           <Link to={`${prefix}/orders`} className="hover:underline">{t.nav.orders}</Link>
           <Link to={`${prefix}/verify`} className="hover:underline">{t.nav.verify}</Link>
+          <Link to={`${prefix}/protection`} className="hover:underline">{vi ? 'Bảo vệ người mua & FAQ' : 'Buyer protection & FAQ'}</Link>
+        </div>
+
+        <div className="space-y-3">
+          <h2 className="font-bold text-white text-sm">{vi ? 'Nhận ưu đãi theo múi giờ' : 'Timezone-aware offers'}</h2>
+          <p className="text-xs text-[#c9d9c7]">
+            {vi ? 'Đăng ký để nhận mã freeship & bộ sưu tập mới vào 09:30 giờ địa phương của bạn.' : 'Get regional shipping deals delivered at 09:30 your local time.'}
+          </p>
+          <form onSubmit={subscribe} className="flex gap-1.5">
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="min-w-0 flex-1 rounded-lg bg-white/10 border border-white/20 px-3 py-2 text-xs text-white placeholder:text-white/60 outline-none focus:border-white"
+            />
+            <button type="submit" disabled={submitting} aria-label={vi ? 'Đăng ký' : 'Subscribe'} className="rounded-lg bg-[#e7ecdf] px-3 py-2 text-[#1d3026] font-bold hover:bg-white">
+              <Send size={15} />
+            </button>
+          </form>
         </div>
       </div>
     </footer>

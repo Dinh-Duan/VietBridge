@@ -45,8 +45,8 @@ const productSchema = new mongoose.Schema(
     stock: { type: Number, required: true, default: 50, min: 0 },
     images: { type: [String], default: [] },
     tags: { type: [String], default: [] },
-    rating: { type: Number, default: 4.8, min: 1, max: 5 },
-    reviewCount: { type: Number, default: 12 },
+    rating: { type: Number, default: 0, min: 0, max: 5 },
+    reviewCount: { type: Number, default: 0, min: 0 },
     featured: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true }
   },

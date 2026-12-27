@@ -1,6 +1,7 @@
 import CountryConfig from '../models/CountryConfig.js';
 import Product from '../models/Product.js';
 import Voucher from '../models/Voucher.js';
+import WholesaleInquiry from '../models/WholesaleInquiry.js';
 import { getExchangeRates, convertFromUSD } from './exchangeRateService.js';
 
 export function resolveUnitPriceUSD(product, qty) {
@@ -33,11 +34,23 @@ export async function calculateLandedCost({
   carrierCode = 'DHL',
   currency = 'USD',
   voucherCode = '',
-  incoterms = 'DDP'
+  incoterms = 'DDP',
+  acceptedInquiryId = '',
+  buyerId = null
 }) {
   const country = await CountryConfig.findOne({ code: String(countryCode).toUpperCase() });
   if (!country) {
     throw new Error(`Unsupported destination country: ${countryCode}`);
+  }
+
+  let acceptedInquiry = null;
+  if (acceptedInquiryId && buyerId) {
+    acceptedInquiry = await WholesaleInquiry.findOne({
+      _id: acceptedInquiryId,
+      buyerId,
+      status: 'accepted',
+      quotedUnitPriceUSD: { $gt: 0 }
+    }).lean();
   }
 
   const productIds = items.map((i) => i.productId);
@@ -59,7 +72,11 @@ export async function calculateLandedCost({
       throw new Error(`Product not found or inactive: ${reqItem.productId}`);
     }
     const qty = Math.max(1, Math.min(200, Number(reqItem.qty) || 1));
-    const unitPriceUSD = resolveUnitPriceUSD(product, qty);
+    const isInquiryProduct =
+      acceptedInquiry && String(acceptedInquiry.productId) === String(product._id);
+    const unitPriceUSD = isInquiryProduct
+      ? Number(acceptedInquiry.quotedUnitPriceUSD)
+      : resolveUnitPriceUSD(product, qty);
     const lineTotalUSD = Number((unitPriceUSD * qty).toFixed(2));
 
     const itemActual = Number(product.weightKg) * qty;

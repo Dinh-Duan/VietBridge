@@ -1,0 +1,178 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Plus, Tag } from 'lucide-react';
+import { apiRequest } from '../../utils/api.js';
+import { useNotice } from '../../context/NoticeContext.jsx';
+
+export default function VoucherManagerPanel() {
+  const showToast = useNotice();
+  const [vouchers, setVouchers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState({
+    code: '',
+    descriptionVi: '',
+    descriptionEn: '',
+    discountType: 'percent',
+    discountValue: 10,
+    minOrderUSD: 60,
+    applicableCountries: '',
+    expiresAt: ''
+  });
+
+  const loadVouchers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/api/pricing/vouchers/all');
+      setVouchers(data.vouchers || []);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    loadVouchers();
+  }, [loadVouchers]);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    try {
+      const countries = form.applicableCountries
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      await apiRequest('/api/pricing/vouchers', {
+        method: 'POST',
+        body: {
+          code: form.code,
+          description: {
+            vi: form.descriptionVi || form.code,
+            en: form.descriptionEn || form.descriptionVi || form.code
+          },
+          discountType: form.discountType,
+          discountValue: Number(form.discountValue),
+          minOrderUSD: Number(form.minOrderUSD),
+          applicableCountries: countries,
+          expiresAt: form.expiresAt || undefined
+        }
+      });
+      showToast(`Đã tạo mã ưu đãi ${form.code.toUpperCase()}`);
+      setForm({
+        code: '',
+        descriptionVi: '',
+        descriptionEn: '',
+        discountType: 'percent',
+        discountValue: 10,
+        minOrderUSD: 60,
+        applicableCountries: '',
+        expiresAt: ''
+      });
+      await loadVouchers();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const toggleActive = async (v) => {
+    try {
+      await apiRequest(`/api/pricing/vouchers/${v._id}`, {
+        method: 'PATCH',
+        body: { isActive: !v.isActive }
+      });
+      showToast(`Đã ${v.isActive ? 'tắt' : 'bật'} mã ${v.code}`);
+      await loadVouchers();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  return (
+    <div className="card-glass p-5 space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+          <Tag className="w-4 h-4 text-brand-600" /> Quản lý mã ưu đãi (Voucher theo quốc gia)
+        </h3>
+        <span className="text-xs text-slate-500">{vouchers.length} mã</span>
+      </div>
+
+      <form onSubmit={handleCreate} className="grid gap-2.5 sm:grid-cols-6 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200 items-end">
+        <label className="space-y-1 font-semibold">
+          <span>Mã voucher</span>
+          <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="VD: EU15" className="w-full border rounded-lg px-2.5 py-1.5 bg-white font-mono uppercase" />
+        </label>
+        <label className="space-y-1 font-semibold">
+          <span>Mô tả ngắn</span>
+          <input value={form.descriptionVi} onChange={(e) => setForm({ ...form, descriptionVi: e.target.value })} placeholder="Giảm 15% đơn EU" className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+        <label className="space-y-1 font-semibold">
+          <span>Loại ưu đãi</span>
+          <select value={form.discountType} onChange={(e) => setForm({ ...form, discountType: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="percent">Giảm %</option>
+            <option value="fixed_usd">Giảm USD</option>
+            <option value="free_shipping">Miễn phí ship</option>
+          </select>
+        </label>
+        <label className="space-y-1 font-semibold">
+          <span>Giá trị (% / USD)</span>
+          <input type="number" min="0" step="1" value={form.discountValue} onChange={(e) => setForm({ ...form, discountValue: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+        <label className="space-y-1 font-semibold">
+          <span>Đơn tối thiểu ($)</span>
+          <input type="number" min="0" step="1" value={form.minOrderUSD} onChange={(e) => setForm({ ...form, minOrderUSD: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+        <button type="submit" className="portal-primary !py-2 !px-3 text-xs justify-center">
+          <Plus size={14} /> Tạo mã
+        </button>
+        <label className="sm:col-span-4 space-y-1 font-semibold">
+          <span>Quốc gia áp dụng (phân cách bằng dấu phẩy; để trống = toàn cầu)</span>
+          <input value={form.applicableCountries} onChange={(e) => setForm({ ...form, applicableCountries: e.target.value })} placeholder="US,DE,JP" className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+        <label className="sm:col-span-2 space-y-1 font-semibold">
+          <span>Ngày hết hạn</span>
+          <input type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+      </form>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+            <tr>
+              <th className="p-2.5">Mã</th>
+              <th className="p-2.5">Loại / Giá trị</th>
+              <th className="p-2.5">Tối thiểu</th>
+              <th className="p-2.5">Thị trường</th>
+              <th className="p-2.5">Đã dùng</th>
+              <th className="p-2.5">Hết hạn</th>
+              <th className="p-2.5">Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr><td colSpan={7} className="p-4 text-center text-slate-500">Đang tải danh sách voucher…</td></tr>
+            ) : vouchers.map((v) => (
+              <tr key={v._id} className="hover:bg-slate-50">
+                <td className="p-2.5 font-mono font-bold text-slate-900">{v.code}</td>
+                <td className="p-2.5">
+                  {v.discountType === 'percent' ? `${v.discountValue}%` : v.discountType === 'fixed_usd' ? `$${v.discountValue}` : 'Freeship'}
+                </td>
+                <td className="p-2.5">${v.minOrderUSD}</td>
+                <td className="p-2.5">{v.applicableCountries?.length ? v.applicableCountries.join(', ') : 'Toàn cầu'}</td>
+                <td className="p-2.5">{v.usedCount} / {v.maxUses}</td>
+                <td className="p-2.5">{new Date(v.expiresAt).toLocaleDateString('vi-VN')}</td>
+                <td className="p-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleActive(v)}
+                    className={`px-2.5 py-0.5 rounded-full font-bold ${v.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}
+                  >
+                    {v.isActive ? 'Đang bật' : 'Đã tắt'}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

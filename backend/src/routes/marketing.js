@@ -254,4 +254,42 @@ router.post('/emails/:id/simulate-send', requireAuth, requireRoles('admin'), asy
   }
 });
 
+// Public Newsletter opt-in (schedules timezone-aware welcome email)
+router.post('/newsletter', async (req, res) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const country = String(req.body.country || 'US').toUpperCase();
+    const language = req.body.language === 'vi' ? 'vi' : 'en';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: language === 'vi' ? 'Email không hợp lệ.' : 'Please enter a valid email address.' });
+    }
+
+    const countryCfg = await CountryConfig.findOne({ code: country }).lean();
+    const timezone = countryCfg?.timezone || 'America/New_York';
+    await scheduleTimezoneEmail({
+      campaignName: 'Newsletter Welcome',
+      triggerType: 'seasonal_promo',
+      recipientEmail: email,
+      recipientName: email.split('@')[0],
+      country,
+      timezone,
+      language,
+      targetLocalHour: 9,
+      targetLocalMinute: 30,
+      voucherCode: 'WELCOMEUS10',
+      utmCampaign: 'newsletter_welcome',
+      isTimezoneOptimized: true
+    });
+
+    res.status(201).json({
+      ok: true,
+      message: language === 'vi'
+        ? 'Đăng ký thành công! Bạn sẽ nhận ưu đãi theo múi giờ địa phương.'
+        : 'Subscribed! You will receive offers timed to your local timezone.'
+    });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
 export default router;

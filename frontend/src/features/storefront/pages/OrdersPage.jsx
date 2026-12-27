@@ -1,9 +1,10 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FileDown, ShieldCheck, Package, MapPin, ChevronRight } from 'lucide-react';
+import { FileDown, ShieldCheck, Package, MapPin, ChevronRight, Repeat, RotateCcw, MessageSquareQuote } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 import { formatLocalAmount } from '../cartPricing.js';
+import { useNavigate } from 'react-router-dom';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
 
@@ -19,19 +20,156 @@ const statuses = {
   cancelled: ['Đã hủy', 'Cancelled']
 };
 
+const rfqStatuses = {
+  open: ['Chờ báo giá', 'Open', 'bg-amber-100 text-amber-800'],
+  quoted: ['Đã báo giá', 'Quoted', 'bg-sky-100 text-sky-800'],
+  accepted: ['Đã chốt', 'Accepted', 'bg-emerald-100 text-emerald-800'],
+  declined: ['Đã từ chối', 'Declined', 'bg-rose-100 text-rose-800']
+};
+
+const returnStatuses = {
+  pending: ['Chờ duyệt', 'Pending'],
+  approved: ['Đã duyệt hoàn tiền', 'Approved'],
+  refunded: ['Đã hoàn tiền', 'Refunded'],
+  rejected: ['Từ chối', 'Rejected']
+};
+
+const orderFilterGroups = [
+  ['all', 'Tất cả', 'All'],
+  ['processing', 'Đang xử lý', 'Processing'],
+  ['shipping', 'Đang vận chuyển', 'In transit'],
+  ['delivered', 'Đã giao', 'Delivered'],
+  ['cancelled', 'Đã hủy', 'Cancelled']
+];
+
 export default function OrdersPage() {
-  const { user, lang, countries, t } = useStorefront();
+  const { user, lang, countries, t, addToCart, showToast } = useStorefront();
+  const navigate = useNavigate();
   const vi = lang === 'vi';
   const [params, setParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
+  const [returnsList, setReturnsList] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
+  const [activeSection, setActiveSection] = useState('orders');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '' });
+  const [returnSaving, setReturnSaving] = useState(false);
   const userId = user?.id;
-  const selectedOrder = orders.find((order) => order.orderNumber === params.get('order')) || orders[0];
+  const filteredOrders = orders.filter((o) => {
+    if (statusFilter === 'processing' && !['pending_payment', 'paid', 'processing', 'packed'].includes(o.status)) return false;
+    if (statusFilter === 'shipping' && !['customs_clearance', 'cleared', 'in_transit'].includes(o.status)) return false;
+    if (statusFilter === 'delivered' && o.status !== 'delivered') return false;
+    if (statusFilter === 'cancelled' && o.status !== 'cancelled') return false;
+    const q = orderSearch.trim().toLowerCase();
+    if (!q) return true;
+    const itemsText = (o.items || []).map((it) => `${it.nameVi} ${it.nameEn}`).join(' ');
+    return `${o.orderNumber} ${o.destinationCountry} ${o.carrierName} ${itemsText}`.toLowerCase().includes(q);
+  });
+  const selectedOrder = filteredOrders.find((order) => order.orderNumber === params.get('order'))
+    || orders.find((order) => order.orderNumber === params.get('order'))
+    || filteredOrders[0];
+  const existingReturn = selectedOrder ? returnsList.find((r) => String(r.orderId) === String(selectedOrder._id)) : null;
   const statusLabel = (status) => statuses[status]?.[vi ? 0 : 1] || status;
   const date = (value) => new Date(value).toLocaleDateString(vi ? 'vi-VN' : 'en-US', { dateStyle: 'medium' });
   const total = (order) => formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang);
+  const canCancel = selectedOrder && ['paid', 'processing', 'packed'].includes(selectedOrder.status);
+  const canReturn = selectedOrder && ['delivered', 'in_transit', 'cleared'].includes(selectedOrder.status) && !existingReturn;
+
+  const handleBuyAgain = () => {
+    if (!selectedOrder?.items?.length) return;
+    let added = 0;
+    for (const it of selectedOrder.items) {
+      const ok = addToCart({
+        _id: it.productId,
+        slug: it.slug || it.sku,
+        name: { en: it.nameEn, vi: it.nameVi },
+        priceUSD: it.unitPriceUSD,
+        stock: 99,
+        weightKg: it.weightKg,
+        hsCode: it.hsCode,
+        category: it.category,
+        sellerName: it.sellerName,
+        images: []
+      }, it.qty || 1);
+      if (ok) added += 1;
+    }
+    if (added > 0) navigate(`/${lang}/cart`);
+  };
+
+  const handleOpenReturn = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    setReturnSaving(true);
+    try {
+      await apiRequest('/api/returns', {
+        method: 'POST',
+        body: {
+          orderId: selectedOrder._id,
+          reason: returnForm.reason,
+          description: returnForm.description,
+          requestedRefundUSD: Number(returnForm.requestedRefundUSD || selectedOrder.subtotalUSD)
+        }
+      });
+      showToast(vi ? 'Đã gửi yêu cầu đổi trả / hoàn tiền.' : 'Return request submitted.');
+      setReturnOpen(false);
+      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '' });
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setReturnSaving(false);
+    }
+  };
+
+  const checkoutAcceptedRfq = async (inq) => {
+    try {
+      const data = await apiRequest(`/api/products/${inq.productId}`);
+      const prod = data.product;
+      if (!prod) throw new Error(vi ? 'Không tìm thấy sản phẩm.' : 'Product not found.');
+      addToCart(prod, inq.requestedQty || 5);
+      navigate(`/${lang}/checkout?inquiryId=${encodeURIComponent(inq._id)}`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const respondRfq = async (inqId, decision) => {
+    try {
+      await apiRequest(`/api/inquiries/${inqId}/respond`, { method: 'PATCH', body: { decision } });
+      showToast(decision === 'accepted' ? (vi ? 'Đã chấp nhận báo giá sỉ!' : 'Quote accepted!') : (vi ? 'Đã từ chối báo giá.' : 'Quote declined.'));
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleCancelOrder = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    setCancelling(true);
+    try {
+      await apiRequest(`/api/orders/${selectedOrder._id}/cancel`, {
+        method: 'POST',
+        body: { reason: cancelReason.trim() || (vi ? 'Khách hàng yêu cầu hủy' : 'Cancelled by buyer') }
+      });
+      showToast(vi ? `Đã hủy đơn ${selectedOrder.orderNumber} và hoàn lại tồn kho.` : `Order ${selectedOrder.orderNumber} cancelled.`);
+      setCancelOpen(false);
+      setCancelReason('');
+      setAttempt((value) => value + 1);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -39,8 +177,16 @@ export default function OrdersPage() {
     setLoading(true);
     setError(false);
     setOrders([]);
-    apiRequest('/api/orders/mine', { signal: controller.signal })
-      .then((data) => setOrders(data.orders || []))
+    Promise.all([
+      apiRequest('/api/orders/mine', { signal: controller.signal }),
+      apiRequest('/api/returns/mine', { signal: controller.signal }).catch(() => ({ returns: [] })),
+      apiRequest('/api/inquiries/mine', { signal: controller.signal }).catch(() => ({ inquiries: [] }))
+    ])
+      .then(([ordData, retData, rfqData]) => {
+        setOrders(ordData.orders || []);
+        setReturnsList(retData.returns || []);
+        setInquiries(rfqData.inquiries || []);
+      })
       .catch((err) => { if (err.name !== 'AbortError') setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -64,9 +210,58 @@ export default function OrdersPage() {
 
   return (
     <div className="shop-container space-y-6 py-8 sm:py-12">
-      <h1 className="shop-title text-4xl sm:text-5xl">{t.nav.orders}</h1>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="shop-title text-4xl sm:text-5xl">{t.nav.orders}</h1>
+        <div className="inline-flex rounded-xl border border-[#d9e0d5] bg-white p-1 text-xs font-bold">
+          <button type="button" onClick={() => setActiveSection('orders')} className={`rounded-lg px-3 py-1.5 ${activeSection === 'orders' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
+            {vi ? `Đơn hàng (${orders.length})` : `Orders (${orders.length})`}
+          </button>
+          <button type="button" onClick={() => setActiveSection('rfq')} className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${activeSection === 'rfq' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
+            <MessageSquareQuote size={14} /> {vi ? `Báo giá sỉ (${inquiries.length})` : `Wholesale RFQs (${inquiries.length})`}
+          </button>
+        </div>
+      </div>
 
-      {loading ? (
+      {activeSection === 'rfq' ? (
+        <div className="space-y-3">
+          {inquiries.length === 0 ? (
+            <div className="shop-panel p-10 text-center text-sm text-slate-600">
+              {vi ? 'Bạn chưa gửi yêu cầu báo giá sỉ nào.' : 'You have no wholesale RFQs yet.'}
+            </div>
+          ) : inquiries.map((inq) => (
+            <article key={inq._id} className="shop-panel p-5 space-y-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong>{inq.productName}</strong>
+                {(() => {
+                  const rm = rfqStatuses[inq.status] || [inq.status, inq.status, 'bg-slate-100 text-slate-700'];
+                  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${rm[2]}`}>{rm[vi ? 0 : 1]}</span>;
+                })()}
+              </div>
+              <div className="text-xs text-slate-600">
+                {vi ? 'Số lượng' : 'Qty'}: <strong>{inq.requestedQty}</strong> · Incoterms: <strong>{inq.incoterms}</strong> · {vi ? 'Thị trường' : 'Market'}: <strong>{inq.destinationCountry}</strong>
+              </div>
+              {inq.quotedUnitPriceUSD && (
+                <div className="rounded-lg bg-[#f4f7f1] p-3 text-xs text-[#1d3026]">
+                  {vi ? 'Báo giá từ xưởng' : 'Workshop quote'}: <strong>${inq.quotedUnitPriceUSD}/sp</strong> ({vi ? 'tổng' : 'total'} <strong>${(inq.quotedUnitPriceUSD * inq.requestedQty).toFixed(2)}</strong>) · {inq.leadTimeDays} {vi ? 'ngày' : 'days'} {inq.sellerNote && `— ${inq.sellerNote}`}
+                </div>
+              )}
+              {inq.status === 'quoted' && (
+                <div className="flex gap-2 pt-2">
+                  <button type="button" onClick={() => respondRfq(inq._id, 'accepted')} className="shop-button !py-1.5 text-xs">{vi ? 'Chấp nhận báo giá' : 'Accept quote'}</button>
+                  <button type="button" onClick={() => respondRfq(inq._id, 'declined')} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">{vi ? 'Từ chối' : 'Decline'}</button>
+                </div>
+              )}
+              {inq.status === 'accepted' && (
+                <div className="pt-2">
+                  <button type="button" onClick={() => checkoutAcceptedRfq(inq)} className="shop-button !py-1.5 text-xs">
+                    {vi ? 'Thanh toán theo giá sỉ đã chốt' : 'Checkout with negotiated price'}
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : loading ? (
         <p role="status" className="text-slate-600">{t.common.loading}</p>
       ) : error ? (
         <div className="shop-panel space-y-4 p-8 text-center" role="alert">
@@ -79,9 +274,40 @@ export default function OrdersPage() {
           <Link to={`/${lang}/catalog`} className="shop-button">{t.nav.catalog}</Link>
         </div>
       ) : (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-4">
+          <div className="shop-panel p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <input
+              type="search"
+              value={orderSearch}
+              onChange={(e) => setOrderSearch(e.target.value)}
+              placeholder={vi ? 'Tìm mã đơn, quốc gia, sản phẩm…' : 'Search order #, country, item…'}
+              className="shop-field !min-h-9 sm:w-64"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {orderFilterGroups.map(([key, labelVi, labelEn]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`rounded-full px-3 py-1 font-bold transition ${
+                    statusFilter === key
+                      ? 'bg-[#234332] text-white'
+                      : 'bg-[#f4f7f1] text-slate-700 hover:bg-[#e7ecdf]'
+                  }`}
+                >
+                  {vi ? labelVi : labelEn}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-3">
-            {orders.map((o) => (
+            {filteredOrders.length === 0 ? (
+              <div className="shop-panel p-6 text-center text-xs text-slate-500">
+                {vi ? 'Không tìm thấy đơn hàng phù hợp bộ lọc.' : 'No orders match the current filter.'}
+              </div>
+            ) : filteredOrders.map((o) => (
                 <button
                   type="button"
                   key={o._id}
@@ -97,7 +323,7 @@ export default function OrdersPage() {
                       {statusLabel(o.status)}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-500 flex items-center justify-between">
+                  <div className="text-xs text-slate-500 flex items-center justify-between gap-2">
                     <span>
                       {date(o.createdAt)} · {o.destinationCountry}
                     </span>
@@ -168,9 +394,75 @@ export default function OrdersPage() {
               <div className="flex flex-wrap gap-2">
                 <a href={`/api/documents/${docNumber}/pdf`} className="shop-button"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
                 <Link to={`/${lang}/verify/${docNumber}`} className="shop-button-outline"><ShieldCheck size={16} /> {t.nav.verify}</Link>
+                <button type="button" onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
+                {canReturn && (
+                  <button type="button" onClick={() => { setReturnForm((f) => ({ ...f, requestedRefundUSD: String(selectedOrder.subtotalUSD) })); setReturnOpen((v) => !v); }} className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50">
+                    <RotateCcw size={16} /> {vi ? 'Đổi trả / Hoàn tiền' : 'Return / Refund'}
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    onClick={() => setCancelOpen((v) => !v)}
+                    className="shop-button-outline !border-rose-300 !text-rose-700 hover:!bg-rose-50"
+                  >
+                    {vi ? 'Hủy đơn hàng' : 'Cancel order'}
+                  </button>
+                )}
               </div>
+              {existingReturn && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
+                  <div className="font-bold">
+                    {vi ? 'Yêu cầu đổi trả' : 'Return claim'}: {(returnStatuses[existingReturn.status] || [existingReturn.status, existingReturn.status])[vi ? 0 : 1]} (${existingReturn.requestedRefundUSD})
+                  </div>
+                  <div>{existingReturn.description}</div>
+                  {existingReturn.resolutionNote && <div className="font-semibold">{vi ? 'Phản hồi vận hành' : 'Resolution'}: {existingReturn.resolutionNote}</div>}
+                </div>
+              )}
+              {returnOpen && canReturn && (
+                <form onSubmit={handleOpenReturn} className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3 text-sm">
+                  <h4 className="font-bold text-amber-950">{vi ? 'Gửi yêu cầu đổi trả / hoàn tiền' : 'Open a return / refund request'}</h4>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <select value={returnForm.reason} onChange={(e) => setReturnForm({ ...returnForm, reason: e.target.value })} className="shop-field">
+                      <option value="damaged_in_transit">{vi ? 'Hư hỏng khi vận chuyển' : 'Damaged in transit'}</option>
+                      <option value="wrong_item">{vi ? 'Giao sai sản phẩm' : 'Wrong item'}</option>
+                      <option value="not_as_described">{vi ? 'Không đúng mô tả' : 'Not as described'}</option>
+                      <option value="missing_parts">{vi ? 'Thiếu món / phụ kiện' : 'Missing parts'}</option>
+                      <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>
+                    </select>
+                    <input type="number" step="0.5" min="1" max={selectedOrder.totalUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} placeholder="Số tiền hoàn (USD)" className="shop-field" />
+                  </div>
+                  <textarea required rows={2} value={returnForm.description} onChange={(e) => setReturnForm({ ...returnForm, description: e.target.value })} placeholder={vi ? 'Mô tả tình trạng kiện hàng…' : 'Describe the issue…'} className="shop-field min-h-[4.5rem] py-2" />
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={returnSaving} className="shop-button !bg-amber-700 !border-amber-700">{returnSaving ? (vi ? 'Đang gửi…' : 'Submitting…') : (vi ? 'Gửi khiếu nại' : 'Submit claim')}</button>
+                    <button type="button" onClick={() => setReturnOpen(false)} className="shop-button-outline">{vi ? 'Đóng' : 'Cancel'}</button>
+                  </div>
+                </form>
+              )}
+              {cancelOpen && canCancel && (
+                <form onSubmit={handleCancelOrder} className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 space-y-3 text-sm">
+                  <p className="font-semibold text-rose-900">
+                    {vi ? `Xác nhận hủy đơn ${selectedOrder.orderNumber}? Tồn kho sẽ được hoàn tự động.` : `Cancel order ${selectedOrder.orderNumber}? Stock will be restored.`}
+                  </p>
+                  <input
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder={vi ? 'Lý do hủy đơn (tùy chọn)' : 'Cancellation reason (optional)'}
+                    className="shop-field"
+                  />
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={cancelling} className="shop-button !bg-rose-700 !border-rose-700 hover:!bg-rose-800">
+                      {cancelling ? (vi ? 'Đang hủy…' : 'Cancelling…') : (vi ? 'Xác nhận hủy' : 'Confirm cancel')}
+                    </button>
+                    <button type="button" onClick={() => setCancelOpen(false)} className="shop-button-outline">
+                      {vi ? 'Đóng' : 'Keep order'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </section>
           )}
+          </div>
         </div>
       )}
     </div>

@@ -105,6 +105,261 @@ export function StorefrontProvider({ children }) {
     refreshFx();
   }, [refreshFx]);
 
+  // Wishlist (synced to MongoDB when signed in, localStorage for guests)
+  const [wishlistIds, setWishlistIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vb_wishlist') || '[]');
+      return Array.isArray(saved) ? saved.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Reconcile localStorage cart/wishlist/compare against live active catalog (fixes BUG-07!)
+  useEffect(() => {
+    apiRequest('/api/products?limit=100')
+      .then((data) => {
+        const live = data.products || [];
+        if (live.length === 0) return;
+        const byId = new Map(live.map((p) => [String(p._id), p]));
+        const bySlug = new Map(live.map((p) => [p.slug, p]));
+
+        setCart((prev) => {
+          const seen = new Map();
+          for (const item of prev) {
+            const match = byId.get(String(item.productId)) || bySlug.get(item.slug);
+            if (!match) continue;
+            const key = match.slug;
+            const existing = seen.get(key);
+            const qty = Math.min(quantityLimit(match.stock), (existing?.qty || 0) + item.qty);
+            if (qty <= 0) continue;
+            seen.set(key, {
+              productId: match._id,
+              slug: match.slug,
+              name: match.name,
+              priceUSD: match.priceUSD,
+              tierPricing: match.tierPricing,
+              stock: match.stock,
+              weightKg: match.weightKg,
+              hsCode: match.hsCode,
+              category: match.category,
+              sellerName: match.sellerName,
+              image: match.images?.[0] || '',
+              qty
+            });
+          }
+          const next = [...seen.values()];
+          localStorage.setItem('vb_cart', JSON.stringify(next));
+          return next;
+        });
+
+        setCompareItems((prev) => {
+          const seen = new Map();
+          for (const item of prev) {
+            const match = byId.get(String(item._id)) || bySlug.get(item.slug);
+            if (!match || seen.has(match.slug)) continue;
+            seen.set(match.slug, {
+              _id: match._id,
+              slug: match.slug,
+              name: match.name,
+              category: match.category,
+              hsCode: match.hsCode,
+              priceUSD: match.priceUSD,
+              tierPricing: match.tierPricing || [],
+              weightKg: match.weightKg,
+              dimensionsCm: match.dimensionsCm,
+              rating: match.rating,
+              reviewCount: match.reviewCount,
+              originProvince: match.originProvince,
+              sellerName: match.sellerName,
+              sellerId: match.sellerId,
+              stock: match.stock,
+              images: match.images?.slice(0, 1) || []
+            });
+          }
+          const next = [...seen.values()].slice(0, 4);
+          localStorage.setItem('vb_compare', JSON.stringify(next));
+          return next;
+        });
+
+        setWishlistIds((prev) => {
+          const valid = [...new Set(prev.map(String).filter((id) => byId.has(id)))];
+          localStorage.setItem('vb_wishlist', JSON.stringify(valid));
+          return valid;
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  // Merge guest wishlist onto server when signing in (fixes BUG-06!)
+  useEffect(() => {
+    if (!user?.wishlist || !Array.isArray(user.wishlist)) return;
+    const serverIds = user.wishlist.map((id) => String(id._id || id));
+    let guestIds = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem('vb_wishlist') || '[]');
+      if (Array.isArray(raw)) guestIds = raw.map(String);
+    } catch {
+      guestIds = [];
+    }
+    const missingOnServer = guestIds.filter((id) => id && !serverIds.includes(id));
+    if (missingOnServer.length === 0) {
+      setWishlistIds(serverIds);
+      localStorage.setItem('vb_wishlist', JSON.stringify(serverIds));
+      return;
+    }
+    Promise.allSettled(
+      missingOnServer.map((id) => apiRequest(`/api/auth/wishlist/${id}`, { method: 'POST' }))
+    ).then(() => {
+      apiRequest('/api/auth/wishlist')
+        .then((res) => {
+          const synced = (res.products || []).map((p) => String(p._id));
+          setWishlistIds(synced);
+          localStorage.setItem('vb_wishlist', JSON.stringify(synced));
+        })
+        .catch(() => {
+          const merged = [...new Set([...serverIds, ...missingOnServer])];
+          setWishlistIds(merged);
+          localStorage.setItem('vb_wishlist', JSON.stringify(merged));
+        });
+    });
+  }, [user]);
+
+  const toggleWishlist = useCallback(
+    async (productId) => {
+      const id = String(productId);
+      const exists = wishlistIds.includes(id);
+      const nextLocal = exists ? wishlistIds.filter((x) => x !== id) : [...wishlistIds, id];
+      setWishlistIds(nextLocal);
+      localStorage.setItem('vb_wishlist', JSON.stringify(nextLocal));
+
+      if (user) {
+        try {
+          const data = await apiRequest(`/api/auth/wishlist/${id}`, {
+            method: exists ? 'DELETE' : 'POST'
+          });
+          setWishlistIds(data.wishlist || nextLocal);
+          localStorage.setItem('vb_wishlist', JSON.stringify(data.wishlist || nextLocal));
+        } catch {
+          // keep local state silently if network blip
+        }
+      }
+      showToast(
+        exists
+          ? (lang === 'vi' ? 'Đã bỏ khỏi danh sách yêu thích' : 'Removed from wishlist')
+          : (lang === 'vi' ? 'Đã lưu vào danh sách yêu thích' : 'Saved to wishlist')
+      );
+    },
+    [lang, showToast, user, wishlistIds]
+  );
+
+  // Side-by-side Product Compare (up to 4 products)
+  const [compareItems, setCompareItems] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vb_compare') || '[]');
+      return Array.isArray(saved) ? saved.slice(0, 4) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const toggleCompare = useCallback(
+    (product) => {
+      setCompareItems((prev) => {
+        const exists = prev.some((p) => p._id === product._id);
+        if (exists) {
+          const next = prev.filter((p) => p._id !== product._id);
+          localStorage.setItem('vb_compare', JSON.stringify(next));
+          return next;
+        }
+        if (prev.length >= 4) {
+          showToast(lang === 'vi' ? 'Chỉ so sánh tối đa 4 sản phẩm cùng lúc.' : 'Compare up to 4 products at once.', 'error');
+          return prev;
+        }
+        const compact = {
+          _id: product._id,
+          slug: product.slug,
+          name: product.name,
+          category: product.category,
+          hsCode: product.hsCode,
+          priceUSD: product.priceUSD,
+          tierPricing: product.tierPricing || [],
+          weightKg: product.weightKg,
+          dimensionsCm: product.dimensionsCm,
+          rating: product.rating,
+          reviewCount: product.reviewCount,
+          originProvince: product.originProvince,
+          sellerName: product.sellerName,
+          sellerId: product.sellerId,
+          stock: product.stock,
+          images: product.images?.slice(0, 1) || []
+        };
+        const next = [...prev, compact];
+        localStorage.setItem('vb_compare', JSON.stringify(next));
+        showToast(lang === 'vi' ? 'Đã thêm vào bảng so sánh' : 'Added to compare');
+        return next;
+      });
+    },
+    [lang, showToast]
+  );
+
+  const clearCompare = useCallback(() => {
+    setCompareItems([]);
+    localStorage.removeItem('vb_compare');
+  }, []);
+
+  // Recently Viewed Products (max 8)
+  const [recentlyViewed, setRecentlyViewed] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vb_recent') || '[]');
+      return Array.isArray(saved) ? saved.slice(0, 8) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const recordRecentlyViewed = useCallback((product) => {
+    if (!product?._id) return;
+    setRecentlyViewed((prev) => {
+      const compact = {
+        _id: product._id,
+        slug: product.slug,
+        name: product.name,
+        category: product.category,
+        priceUSD: product.priceUSD,
+        rating: product.rating,
+        originProvince: product.originProvince,
+        sellerName: product.sellerName,
+        sellerId: product.sellerId,
+        stock: product.stock,
+        images: product.images?.slice(0, 1) || []
+      };
+      const next = [compact, ...prev.filter((p) => p._id !== product._id)].slice(0, 8);
+      localStorage.setItem('vb_recent', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // Capture Affiliate / KOL referral (?ref=CODE) and report click with anti-fraud check
+  const [affiliateCode, setAffiliateCode] = useState(() => sessionStorage.getItem('vb_affiliate_ref') || '');
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ref = (params.get('ref') || '').trim().toUpperCase();
+    if (!ref) return;
+    sessionStorage.setItem('vb_affiliate_ref', ref);
+    setAffiliateCode(ref);
+    fetch('/api/affiliates/track', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: ref,
+        sessionId: getOrCreateSessionId(),
+        landingPath: window.location.pathname + window.location.search
+      })
+    }).catch(() => {});
+  }, []);
+
   // Persist cart
   useEffect(() => {
     localStorage.setItem('vb_cart', JSON.stringify(cart));
@@ -263,6 +518,14 @@ export function StorefrontProvider({ children }) {
         formatPrice,
         utm,
         setUtm,
+        affiliateCode,
+        wishlistIds,
+        toggleWishlist,
+        compareItems,
+        toggleCompare,
+        clearCompare,
+        recentlyViewed,
+        recordRecentlyViewed,
         cart,
         cartCount,
         addToCart,
