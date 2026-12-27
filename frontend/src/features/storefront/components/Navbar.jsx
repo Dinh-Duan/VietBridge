@@ -109,8 +109,8 @@ export default function Navbar() {
 
       <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-3.5 md:grid-cols-[auto_1fr_auto] md:gap-5">
         <Link to={prefix} className="inline-flex w-fit items-center gap-2.5" aria-label="VietBridge Export">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#234332] font-serif text-sm font-bold text-white">VB</span>
-          <span className="font-serif text-xl font-bold tracking-tight text-[#234332]">VietBridge<span className="hidden sm:inline"> Export</span></span>
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#234332] text-sm font-extrabold tracking-tight text-white">VB</span>
+          <span className="text-xl font-extrabold tracking-tight text-[#234332]">VietBridge<span className="hidden sm:inline"> Export</span></span>
         </Link>
 
         <div ref={searchBoxRef} className="relative order-last col-span-2 md:order-none md:col-span-1">
