@@ -191,6 +191,87 @@ router.get('/seller/questions', requireAuth, requireRoles('seller'), async (req,
   }
 });
 
+// Seller's own reviews inbox (must precede /:slugOrId)
+router.get('/seller/reviews', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    const myProducts = await Product.find({ sellerId: req.user._id }).select('_id name slug images').lean();
+    const productMap = new Map(myProducts.map((p) => [String(p._id), p]));
+    const productIds = myProducts.map((p) => p._id);
+
+    const reviews = await Review.find({ productId: { $in: productIds } })
+      .sort({ createdAt: -1 })
+      .limit(120)
+      .lean();
+
+    const formatted = reviews.map((r) => {
+      const prod = productMap.get(String(r.productId));
+      return {
+        ...r,
+        images: r.images || [],
+        helpfulCount: r.helpfulCount || 0,
+        helpfulBy: undefined,
+        productName: prod?.name || { en: 'Product', vi: 'Sản phẩm' },
+        productSlug: prod?.slug || '',
+        productImage: prod?.images?.[0] || ''
+      };
+    });
+
+    const total = formatted.length;
+    const unrepliedCount = formatted.filter((r) => !r.sellerReply?.text).length;
+    const avg = total
+      ? Number((formatted.reduce((sum, r) => sum + (r.rating || 0), 0) / total).toFixed(1))
+      : 0;
+
+    res.json({
+      reviews: formatted,
+      summary: { total, avg, unrepliedCount, repliedCount: total - unrepliedCount }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Seller replies to a buyer review on their own product (must precede /:slugOrId)
+router.patch('/reviews/:reviewId/reply', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    const { reviewId } = req.params;
+    if (!mongoose.isValidObjectId(reviewId)) {
+      return res.status(400).json({ message: 'Invalid review ID.' });
+    }
+    const text = String(req.body.text || '').trim();
+    if (text.length < 2) {
+      return res.status(400).json({ message: 'Reply must be at least 2 characters.' });
+    }
+
+    const review = await Review.findById(reviewId);
+    if (!review) return res.status(404).json({ message: 'Review not found.' });
+
+    const product = await Product.findById(review.productId).select('sellerId slug name').lean();
+    if (!product || String(product.sellerId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'You can only reply to reviews on your own workshop products.' });
+    }
+
+    review.sellerReply = {
+      text: text.slice(0, 1000),
+      repliedByName: req.user.shopName || req.user.name,
+      repliedAt: new Date()
+    };
+    await review.save();
+
+    await createNotification({
+      userId: review.userId,
+      type: 'system',
+      title: `Phản hồi đánh giá từ ${review.sellerReply.repliedByName}`,
+      message: review.sellerReply.text.slice(0, 120),
+      link: product.slug ? `/vi/products/${product.slug}#product-reviews` : '/vi/catalog'
+    });
+
+    res.json({ review });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
 // Toggle helpful vote on a product review (must precede /:slugOrId)
 router.post('/reviews/:reviewId/helpful', requireAuth, async (req, res) => {
   try {

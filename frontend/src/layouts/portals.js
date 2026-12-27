@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, MessageCircle, MessageCircleQuestion, MessageSquareQuote, Package, RotateCcw, Settings2, ShieldCheck, Store, Truck
+  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, MessageCircle, MessageCircleQuestion, MessageSquareQuote, MessageSquareReply, Package, RotateCcw, Settings2, ShieldCheck, Store, Truck
 } from 'lucide-react';
 
 export const portals = {
@@ -26,7 +26,8 @@ export const portals = {
       { to: '/seller/orders', label: 'Đơn hàng', icon: ClipboardList },
       { to: '/seller/messages', label: 'Tin nhắn', icon: MessageCircle },
       { to: '/seller/inquiries', label: 'Báo giá RFQ', icon: MessageSquareQuote },
-      { to: '/seller/qa', label: 'Hỏi & Đáp', icon: MessageCircleQuestion }
+      { to: '/seller/qa', label: 'Hỏi & Đáp', icon: MessageCircleQuestion },
+      { to: '/seller/reviews', label: 'Đánh giá', icon: MessageSquareReply }
     ]
   },
   operator: {
