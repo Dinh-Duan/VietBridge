@@ -35,6 +35,7 @@ const userSchema = new mongoose.Schema(
       }
     ],
     wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
+    followedWorkshops: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     workshopBio: {
       vi: { type: String, default: '' },
       en: { type: String, default: '' }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { KeyRound, Plus, Save, Trash2, UserRound } from 'lucide-react';
+import { KeyRound, Plus, Save, Store, Trash2, UserRound } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
@@ -29,8 +29,16 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [newAddr, setNewAddr] = useState({ label: 'Home', fullName: '', street: '', city: '', postalCode: '', country: 'US', phone: '' });
+  const [followedWorkshops, setFollowedWorkshops] = useState([]);
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [pwdSaving, setPwdSaving] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    apiRequest('/api/workshops/following/mine')
+      .then((d) => setFollowedWorkshops(d.workshops || []))
+      .catch(() => setFollowedWorkshops([]));
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -130,6 +138,17 @@ export default function ProfilePage() {
   const setDefaultAddress = async (idx) => {
     const next = savedAddresses.map((a, i) => ({ ...a, isDefault: i === idx }));
     await persistAddresses(next);
+  };
+
+  const unfollowWorkshop = async (sellerId) => {
+    try {
+      await apiRequest(`/api/workshops/${sellerId}/follow`, { method: 'DELETE' });
+      setFollowedWorkshops((prev) => prev.filter((w) => String(w._id) !== String(sellerId)));
+      await refreshSession();
+      showToast(vi ? 'Đã bỏ theo dõi xưởng.' : 'Unfollowed workshop.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   };
 
   const handleChangePassword = async (e) => {
@@ -291,6 +310,47 @@ export default function ProfilePage() {
           </select>
           <button type="submit" className="shop-button !min-h-9 text-xs"><Plus size={14} /> {vi ? 'Thêm địa chỉ' : 'Add address'}</button>
         </form>
+      </section>
+
+      {/* Followed Workshops */}
+      <section className="shop-panel p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Store size={18} className="text-brand-800" />
+            <h2 className="text-lg font-extrabold text-slate-900">
+              {vi ? `Xưởng & làng nghề đang theo dõi (${followedWorkshops.length})` : `Followed workshops (${followedWorkshops.length})`}
+            </h2>
+          </div>
+          <Link to={`/${lang}/workshops`} className="text-xs font-bold text-brand-800 hover:underline">
+            {vi ? 'Khám phá thêm →' : 'Explore workshops →'}
+          </Link>
+        </div>
+        {followedWorkshops.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            {vi ? 'Bạn chưa theo dõi xưởng nào. Theo dõi làng nghề yêu thích để cập nhật sản phẩm mới.' : 'You are not following any workshops yet.'}
+          </p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {followedWorkshops.map((w) => (
+              <div key={w._id} className="rounded-xl border border-[#e3e4d9] p-3.5 text-xs flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <Link to={`/${lang}/workshops/${w._id}`} className="font-bold text-sm text-slate-900 hover:text-brand-800 hover:underline block truncate">
+                    {w.sellerName}
+                  </Link>
+                  <div className="text-slate-500">{w.originProvince} · {w.productCount} {vi ? 'sản phẩm' : 'items'} · {w.followerCount} {vi ? 'người theo dõi' : 'followers'}</div>
+                  <div className="flex gap-3 pt-1">
+                    <Link to={`/${lang}/messages?sellerId=${w._id}`} className="font-bold text-brand-800 hover:underline">
+                      {vi ? 'Nhắn tin' : 'Message'}
+                    </Link>
+                    <button type="button" onClick={() => unfollowWorkshop(w._id)} className="text-rose-600 hover:underline">
+                      {vi ? 'Bỏ theo dõi' : 'Unfollow'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Change Password */}

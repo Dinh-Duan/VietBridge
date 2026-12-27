@@ -44,6 +44,7 @@ function sanitizeUser(u) {
     shippingAddress: u.shippingAddress,
     savedAddresses: u.savedAddresses || [],
     wishlist: (u.wishlist || []).map((id) => String(id._id || id)),
+    followedWorkshops: (u.followedWorkshops || []).map((id) => String(id._id || id)),
     emailMarketingOptIn: u.emailMarketingOptIn,
     isActive: u.isActive,
     createdAt: u.createdAt
