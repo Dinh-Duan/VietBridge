@@ -237,7 +237,7 @@ router.post('/conversations/:id/messages', requireAuth, requireRoles('customer',
       type: 'qa',
       title: `Tin nhắn mới từ ${senderDisplayName}`,
       message: cleanBody.slice(0, 120),
-      link: isBuyer ? '/seller' : `/vi/messages?conversationId=${conv._id}`
+      link: isBuyer ? `/seller/messages?conversationId=${conv._id}` : `/vi/messages?conversationId=${conv._id}`
     });
 
     res.status(201).json({

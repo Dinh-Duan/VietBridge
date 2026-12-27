@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, MessageCircleQuestion, MessageSquareQuote, Package, RotateCcw, Settings2, ShieldCheck, Store, Truck
+  BarChart3, Boxes, ClipboardList, FileCheck2, Globe2, Mail, MessageCircle, MessageCircleQuestion, MessageSquareQuote, MessageSquareReply, Package, RotateCcw, Settings2, ShieldCheck, Store, Truck, Wallet
 } from 'lucide-react';
 
 export const portals = {
@@ -21,11 +21,14 @@ export const portals = {
     description: 'Quản lý danh mục, tồn kho và đơn hàng của xưởng.',
     icon: Store,
     links: [
-      { to: '/seller', label: 'Tổng quan xưởng', icon: Globe2 },
-      { to: '/seller/products', label: 'Sản phẩm và tồn kho', icon: Boxes },
-      { to: '/seller/orders', label: 'Đơn hàng của xưởng', icon: ClipboardList },
-      { to: '/seller/inquiries', label: 'Báo giá sỉ (RFQ)', icon: MessageSquareQuote },
-      { to: '/seller/qa', label: 'Hỏi & Đáp (Q&A)', icon: MessageCircleQuestion }
+      { to: '/seller', label: 'Tổng quan', icon: Globe2 },
+      { to: '/seller/products', label: 'Sản phẩm', icon: Boxes },
+      { to: '/seller/orders', label: 'Đơn hàng', icon: ClipboardList },
+      { to: '/seller/messages', label: 'Tin nhắn', icon: MessageCircle },
+      { to: '/seller/inquiries', label: 'Báo giá RFQ', icon: MessageSquareQuote },
+      { to: '/seller/qa', label: 'Hỏi & Đáp', icon: MessageCircleQuestion },
+      { to: '/seller/reviews', label: 'Đánh giá', icon: MessageSquareReply },
+      { to: '/seller/finance', label: 'Tài chính', icon: Wallet }
     ]
   },
   operator: {

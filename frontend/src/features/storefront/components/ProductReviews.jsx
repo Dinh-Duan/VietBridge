@@ -343,6 +343,14 @@ export default function ProductReviews({ productSlug }) {
                     ))}
                   </div>
                 )}
+                {r.sellerReply?.text && (
+                  <div className="rounded-xl border border-[#d9e4d3] bg-[#f4f7f1] p-3 text-xs text-[#1d3026] space-y-1">
+                    <div className="font-bold text-brand-900">
+                      {vi ? 'Phản hồi từ xưởng' : 'Workshop response'} · {r.sellerReply.repliedByName}
+                    </div>
+                    <p className="leading-relaxed text-slate-700">{r.sellerReply.text}</p>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-slate-400">
                   <span>
                     {new Date(r.createdAt).toLocaleDateString(vi ? 'vi-VN' : 'en-US', { dateStyle: 'medium' })}

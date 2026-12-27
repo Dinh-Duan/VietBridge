@@ -545,6 +545,9 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
       return {
         _id: o._id,
         orderNumber: o.orderNumber,
+        buyerName: o.buyerName,
+        shippingCity: o.shippingAddress?.city || '',
+        incoterms: o.incoterms,
         destinationCountry: o.destinationCountry,
         currency: o.currency,
         carrierName: o.carrierName,
@@ -577,6 +580,58 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// Seller marks workshop order as packed & Ready to Ship (handover to export operations)
+router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+
+    const hasSellerItem = (order.items || []).some((i) => String(i.sellerId) === String(req.user._id));
+    if (!hasSellerItem) {
+      return res.status(403).json({ message: 'This order does not contain items from your workshop.' });
+    }
+    if (!['paid', 'processing'].includes(order.status)) {
+      return res.status(400).json({
+        error: 'INVALID_READY_STATE',
+        message: `Order with status "${order.status}" cannot be marked Ready to Ship.`
+      });
+    }
+
+    const workshopName = req.user.shopName || req.user.name;
+    const note = String(req.body?.note || '').trim() || `Xưởng ${workshopName} đã đóng gói chuẩn xuất khẩu và sẵn sàng bàn giao vận chuyển`;
+    order.status = 'packed';
+    order.timeline.push({
+      status: 'packed',
+      location: `${workshopName} (${req.user.originProvince || 'Vietnam'})`,
+      note,
+      timestamp: new Date()
+    });
+    await order.save();
+
+    await recordAudit({
+      action: 'SELLER_READY_TO_SHIP',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      country: order.destinationCountry,
+      resource: order.orderNumber,
+      details: { workshopName }
+    });
+
+    await createNotification({
+      userId: order.userId,
+      type: 'order',
+      title: `Đơn ${order.orderNumber} đã đóng gói xong`,
+      message: `${workshopName} đã hoàn tất đóng gói và sẵn sàng bàn giao hãng vận chuyển.`,
+      link: `/vi/orders?order=${order.orderNumber}`
+    });
+
+    res.json({ order });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
 });
 

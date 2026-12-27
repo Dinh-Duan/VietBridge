@@ -28,6 +28,7 @@ import returnRoutes from './routes/returns.js';
 import notificationRoutes from './routes/notifications.js';
 import uploadRoutes from './routes/uploads.js';
 import messageRoutes from './routes/messages.js';
+import payoutRoutes from './routes/payouts.js';
 import analyticsRoutes from './routes/analytics.js';
 import seoRoutes, { serveSeoInjectedSpa } from './routes/seo.js';
 import { startEmailScheduler, stopEmailScheduler } from './services/emailScheduler.js';
@@ -119,6 +120,7 @@ app.use('/api/returns', returnRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/payouts', payoutRoutes);
 app.use('/api/analytics', analyticsRoutes);
 
 // Serve user-uploaded review / return evidence images

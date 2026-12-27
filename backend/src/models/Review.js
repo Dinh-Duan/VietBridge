@@ -12,6 +12,11 @@ const reviewSchema = new mongoose.Schema(
     images: { type: [String], default: [] },
     helpfulCount: { type: Number, default: 0, min: 0 },
     helpfulBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    sellerReply: {
+      text: { type: String, default: '', trim: true, maxlength: 1000 },
+      repliedByName: { type: String, default: '' },
+      repliedAt: { type: Date, default: null }
+    },
     verifiedPurchase: { type: Boolean, default: false }
   },
   { timestamps: true }

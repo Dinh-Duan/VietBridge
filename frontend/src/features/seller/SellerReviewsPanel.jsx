@@ -1,0 +1,223 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, ExternalLink, MessageSquareReply, RefreshCw, Star } from 'lucide-react';
+import { apiRequest } from '../../utils/api.js';
+import { useNotice } from '../../context/NoticeContext.jsx';
+import ImageLightbox from '../storefront/components/ImageLightbox.jsx';
+
+export default function SellerReviewsPanel() {
+  const showToast = useNotice();
+  const [reviews, setReviews] = useState([]);
+  const [summary, setSummary] = useState({ total: 0, avg: 0, unrepliedCount: 0, repliedCount: 0 });
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [starFilter, setStarFilter] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [drafts, setDrafts] = useState({});
+  const [savingId, setSavingId] = useState('');
+  const [lightbox, setLightbox] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/api/products/seller/reviews');
+      setReviews(data.reviews || []);
+      setSummary(data.summary || { total: 0, avg: 0, unrepliedCount: 0, repliedCount: 0 });
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const submitReply = async (rev) => {
+    const text = (drafts[rev._id] ?? rev.sellerReply?.text ?? '').trim();
+    if (text.length < 2) {
+      showToast('Vui lòng nhập nội dung phản hồi ít nhất 2 ký tự.', 'error');
+      return;
+    }
+    setSavingId(rev._id);
+    try {
+      await apiRequest(`/api/products/reviews/${rev._id}/reply`, {
+        method: 'PATCH',
+        body: { text }
+      });
+      showToast('Đã gửi phản hồi đánh giá tới khách mua!');
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[rev._id];
+        return next;
+      });
+      await load();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSavingId('');
+    }
+  };
+
+  const filtered = reviews.filter((r) => {
+    if (statusFilter === 'unreplied' && r.sellerReply?.text) return false;
+    if (statusFilter === 'replied' && !r.sellerReply?.text) return false;
+    if (starFilter > 0 && r.rating !== starFilter) return false;
+    return true;
+  });
+
+  return (
+    <div className="portal-content space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
+            <MessageSquareReply className="text-amber-700" /> Đánh giá sản phẩm & Phản hồi
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Điểm trung bình <strong>{summary.avg}/5</strong> · {summary.total} đánh giá · {summary.unrepliedCount} chưa phản hồi
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Lọc trạng thái phản hồi"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="border rounded-xl px-3 py-2 text-xs font-bold bg-white"
+          >
+            <option value="all">Tất cả ({summary.total})</option>
+            <option value="unreplied">Chưa phản hồi ({summary.unrepliedCount})</option>
+            <option value="replied">Đã phản hồi ({summary.repliedCount})</option>
+          </select>
+          <select
+            aria-label="Lọc số sao"
+            value={starFilter}
+            onChange={(e) => setStarFilter(Number(e.target.value))}
+            className="border rounded-xl px-3 py-2 text-xs font-bold bg-white"
+          >
+            <option value={0}>Mọi số sao</option>
+            {[5, 4, 3, 2, 1].map((s) => (
+              <option key={s} value={s}>{s} sao</option>
+            ))}
+          </select>
+          <button type="button" onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50" aria-label="Tải lại">
+            <RefreshCw size={16} />
+          </button>
+        </div>
+      </header>
+
+      <div className="space-y-3">
+        {loading ? (
+          <div className="card-glass p-6 text-sm text-slate-500">Đang tải đánh giá sản phẩm…</div>
+        ) : filtered.length === 0 ? (
+          <div className="card-glass p-8 text-center text-sm text-slate-500">Không có đánh giá nào khớp bộ lọc.</div>
+        ) : (
+          filtered.map((r) => {
+            const hasReply = Boolean(r.sellerReply?.text);
+            const editing = drafts[r._id] !== undefined;
+            return (
+              <article key={r._id} className="card-glass p-5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star key={s} size={13} className={s <= r.rating ? 'fill-amber-400 text-amber-500' : 'text-slate-200'} />
+                      ))}
+                    </span>
+                    <strong className="text-sm text-slate-900">{r.productName?.vi || r.productName?.en}</strong>
+                    {r.productSlug && (
+                      <Link to={`/vi/products/${r.productSlug}#product-reviews`} className="inline-flex items-center gap-1 text-amber-800 hover:underline font-semibold">
+                        Xem SP <ExternalLink size={12} />
+                      </Link>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {r.verifiedPurchase && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+                        <CheckCircle2 size={12} /> Đã mua
+                      </span>
+                    )}
+                    <span className={`px-2.5 py-0.5 rounded-full font-bold ${hasReply ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {hasReply ? 'Đã phản hồi' : 'Chờ phản hồi'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-slate-500">
+                    <strong className="text-slate-800">{r.authorName}</strong> ({r.country}) · {new Date(r.createdAt).toLocaleDateString('vi-VN')}
+                  </div>
+                  {r.title && <div className="text-sm font-bold text-slate-900">{r.title}</div>}
+                  <p className="text-sm text-slate-700 leading-relaxed">{r.comment}</p>
+                </div>
+
+                {r.images?.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {r.images.map((url, idx) => (
+                      <button
+                        key={`${r._id}-img-${idx}`}
+                        type="button"
+                        onClick={() => setLightbox({ images: r.images, initialIndex: idx, alt: r.authorName })}
+                        className="h-14 w-14 overflow-hidden rounded-lg border border-slate-200 hover:border-amber-600"
+                      >
+                        <img src={url} alt="" className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {hasReply && !editing ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-0.5 text-emerald-950">
+                      <div className="font-bold">Phản hồi của xưởng ({r.sellerReply.repliedByName}):</div>
+                      <p className="text-sm">{r.sellerReply.text}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDrafts((prev) => ({ ...prev, [r._id]: r.sellerReply.text }))}
+                      className="text-xs font-bold text-amber-800 hover:underline"
+                    >
+                      Chỉnh sửa
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      value={drafts[r._id] ?? ''}
+                      onChange={(e) => setDrafts((prev) => ({ ...prev, [r._id]: e.target.value }))}
+                      placeholder="Cảm ơn khách hàng hoặc giải đáp thêm về bảo quản, đóng gói…"
+                      className="flex-1 min-w-60 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingId === r._id}
+                      onClick={() => submitReply(r)}
+                      className="portal-primary !py-2"
+                    >
+                      {savingId === r._id ? 'Đang gửi…' : (hasReply ? 'Lưu phản hồi' : 'Gửi phản hồi')}
+                    </button>
+                    {editing && (
+                      <button
+                        type="button"
+                        onClick={() => setDrafts((prev) => { const n = { ...prev }; delete n[r._id]; return n; })}
+                        className="rounded-lg border border-slate-300 px-3 py-2 font-semibold"
+                      >
+                        Hủy
+                      </button>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {lightbox && (
+        <ImageLightbox
+          images={lightbox.images}
+          initialIndex={lightbox.initialIndex}
+          alt={lightbox.alt}
+          onClose={() => setLightbox(null)}
+        />
+      )}
+    </div>
+  );
+}

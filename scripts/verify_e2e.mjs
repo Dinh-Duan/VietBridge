@@ -586,6 +586,92 @@ async function main() {
   const buyerThread = await req(`/api/messages/conversations/${convId}`, {}, fbCookie);
   assert(buyerThread.status === 200 && buyerThread.data.messages.length >= 2 && buyerThread.data.conversation.unreadCount === 0, 'Buyer fetched full 1-1 thread & unread counter reset to 0');
 
+  // 18. Seller Portal Completion Checks (Review Reply, Ready-to-Ship, Workshop Branding, Finance & Payouts)
+  const sellerReviews = await req('/api/products/seller/reviews', {}, sellerCookie);
+  assert(sellerReviews.status === 200 && sellerReviews.data.reviews.length >= 1, `Seller GET /api/products/seller/reviews loaded (${sellerReviews.data.reviews.length} reviews)`);
+
+  const firstSellerRev = sellerReviews.data.reviews[0];
+  const revReply = await req(`/api/products/reviews/${firstSellerRev._id}/reply`, {
+    method: 'PATCH',
+    body: { text: 'Thank you for supporting our Vietnamese craft village!' }
+  }, sellerCookie);
+  assert(revReply.status === 200 && revReply.data.review?.sellerReply?.text?.includes('Vietnamese craft village'), 'Seller replied to buyer review via PATCH /api/products/reviews/:id/reply');
+
+  // Seller Ready-to-Ship on a paid order belonging to this seller
+  const sellerOrdList = await req('/api/orders/seller', {}, sellerCookie);
+  const paidSellerOrd = sellerOrdList.data.orders.find((o) => ['paid', 'processing'].includes(o.status));
+  if (paidSellerOrd) {
+    const readyRes = await req(`/api/orders/${paidSellerOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+    assert(readyRes.status === 200 && readyRes.data.order.status === 'packed', `Seller marked order ${paidSellerOrd.orderNumber} Ready to Ship (packed)`);
+  } else {
+    // Create a fresh paid order for seller's product and mark it Ready to Ship
+    const sellerMineProds = await req('/api/products/seller/mine', {}, sellerCookie);
+    const activeSellerProd = sellerMineProds.data.products.find((p) => p.isActive !== false && p.stock >= 1);
+    const rPrep = await req('/api/orders/prepare-payment', {
+      method: 'POST',
+      body: { items: [{ productId: activeSellerProd._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
+    }, fbCookie);
+    const rOrd = await req('/api/orders/checkout', {
+      method: 'POST',
+      body: {
+        items: [{ productId: activeSellerProd._id, qty: 1 }],
+        countryCode: 'US',
+        carrierCode: 'DHL',
+        currency: 'USD',
+        provider: 'stripe_sandbox',
+        orderRef: rPrep.data.orderRef,
+        timestamp: rPrep.data.timestamp,
+        hmacSignature: rPrep.data.hmacSignature,
+        clientClaimedTotalUSD: rPrep.data.serverTotalUSD,
+        idempotencyKey: `idem-ready-${Date.now()}`
+      }
+    }, fbCookie);
+    const readyRes = await req(`/api/orders/${rOrd.data.order._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+    assert(readyRes.status === 200 && readyRes.data.order.status === 'packed', `Seller marked order ${rOrd.data.order.orderNumber} Ready to Ship (packed)`);
+  }
+
+  // Workshop branding (MOQ policy) persisted & returned publicly
+  const brandUpdate = await req('/api/auth/profile', {
+    method: 'PATCH',
+    body: { moqPolicy: { vi: 'Sỉ từ 5 sp, khắc logo từ 20 sp.', en: 'MOQ 5 pcs wholesale, custom logo from 20 pcs.' } }
+  }, sellerCookie);
+  assert(brandUpdate.status === 200 && brandUpdate.data.user?.moqPolicy?.en?.includes('MOQ 5'), 'Seller updated workshop MOQ branding');
+  const wsPublic = await req(`/api/workshops/${sellerIdForChat}`);
+  assert(wsPublic.status === 200 && wsPublic.data.workshop?.moqPolicy?.en?.includes('MOQ 5'), 'Public workshop endpoint returns updated MOQ policy');
+
+  // Seller Finance Summary & Payout Request + Over-balance Rejection
+  const finSummary = await req('/api/payouts/seller/summary', {}, sellerCookie);
+  assert(
+    finSummary.status === 200 &&
+      finSummary.data.summary.platformFeeRate === 0.08 &&
+      finSummary.data.summary.availableBalanceUSD >= 10 &&
+      Array.isArray(finSummary.data.ledger),
+    `Seller Finance summary loaded (available=$${finSummary.data.summary.availableBalanceUSD}, deliveredGross=$${finSummary.data.summary.grossDeliveredUSD})`
+  );
+
+  const overPayout = await req('/api/payouts/seller/request', {
+    method: 'POST',
+    body: {
+      amountUSD: finSummary.data.summary.availableBalanceUSD + 5000,
+      bankName: 'Vietcombank',
+      accountNo: '0011009999999',
+      accountHolder: 'HTX MAY TRE PHU VINH'
+    }
+  }, sellerCookie);
+  assert(overPayout.status === 400 && overPayout.data.error === 'INSUFFICIENT_BALANCE', 'Payout request exceeding available balance blocked (400)');
+
+  const validPayout = await req('/api/payouts/seller/request', {
+    method: 'POST',
+    body: {
+      amountUSD: 25,
+      bankName: 'Vietcombank',
+      accountNo: '0011009999999',
+      accountHolder: 'HTX MAY TRE PHU VINH',
+      note: 'E2E settlement payout test'
+    }
+  }, sellerCookie);
+  assert(validPayout.status === 201 && validPayout.data.payout?.status === 'pending' && validPayout.data.payout?.amountUSD === 25, 'Seller submitted $25 payout request (pending)');
+
   console.log(`\nALL ${passed}/${passed} E2E CHECKS PASSED 100%!`);
 }
 
