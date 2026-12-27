@@ -37,6 +37,9 @@ function sanitizeUser(u) {
     shopName: u.shopName,
     originProvince: u.originProvince,
     workshopBio: u.workshopBio || { en: '', vi: '' },
+    workshopBanner: u.workshopBanner || '',
+    workshopLogo: u.workshopLogo || '',
+    moqPolicy: u.moqPolicy || { en: '', vi: '' },
     preferredLang: u.preferredLang,
     preferredCurrency: u.preferredCurrency,
     country: u.country,
@@ -293,6 +296,9 @@ router.patch('/profile', requireAuth, async (req, res) => {
       'shippingAddress',
       'savedAddresses',
       'workshopBio',
+      'workshopBanner',
+      'workshopLogo',
+      'moqPolicy',
       'emailMarketingOptIn'
     ];
     for (const key of allowed) {

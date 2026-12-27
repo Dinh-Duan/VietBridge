@@ -40,6 +40,12 @@ const userSchema = new mongoose.Schema(
       vi: { type: String, default: '' },
       en: { type: String, default: '' }
     },
+    workshopBanner: { type: String, default: '' },
+    workshopLogo: { type: String, default: '' },
+    moqPolicy: {
+      vi: { type: String, default: '' },
+      en: { type: String, default: '' }
+    },
     emailMarketingOptIn: { type: Boolean, default: true },
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },

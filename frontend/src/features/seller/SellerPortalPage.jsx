@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, ExternalLink, Eye, Globe, Pencil, Plus, Printer, RotateCcw, Search, X } from 'lucide-react';
+import { Archive, Camera, CheckCircle2, ExternalLink, Eye, Globe, PackageCheck, Pencil, Plus, Printer, RotateCcw, Search, Users, X } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { apiRequest } from '../../utils/api.js';
+import { apiRequest, uploadImages } from '../../utils/api.js';
 import EChartBox from '../../components/EChartBox.jsx';
 
 const sectionTitles = {
@@ -65,24 +65,38 @@ export default function SellerPortalPage({ section }) {
   const [orderPage, setOrderPage] = useState(1);
   const [packingOrder, setPackingOrder] = useState(null);
 
-  // Workshop bio editor
+  // Workshop branding editor
   const [bioVi, setBioVi] = useState('');
   const [bioEn, setBioEn] = useState('');
+  const [moqVi, setMoqVi] = useState('');
+  const [moqEn, setMoqEn] = useState('');
+  const [workshopBanner, setWorkshopBanner] = useState('');
+  const [workshopLogo, setWorkshopLogo] = useState('');
+  const [followerCount, setFollowerCount] = useState(0);
   const [bioSaving, setBioSaving] = useState(false);
+  const [uploadingField, setUploadingField] = useState('');
+  const [readyBusyId, setReadyBusyId] = useState('');
 
   useEffect(() => {
     setBioVi(user?.workshopBio?.vi || '');
     setBioEn(user?.workshopBio?.en || '');
-  }, [user?.workshopBio?.vi, user?.workshopBio?.en]);
+    setMoqVi(user?.moqPolicy?.vi || '');
+    setMoqEn(user?.moqPolicy?.en || '');
+    setWorkshopBanner(user?.workshopBanner || '');
+    setWorkshopLogo(user?.workshopLogo || '');
+  }, [user?.workshopBio?.vi, user?.workshopBio?.en, user?.moqPolicy?.vi, user?.moqPolicy?.en, user?.workshopBanner, user?.workshopLogo]);
 
   const loadData = useCallback(async () => {
-    const [catalog, sales] = await Promise.all([
+    const sellerId = user?._id || user?.id;
+    const [catalog, sales, wsDetail] = await Promise.all([
       section !== 'orders' ? apiRequest('/api/products/seller/mine') : null,
-      section !== 'products' ? apiRequest('/api/orders/seller') : null
+      section !== 'products' ? apiRequest('/api/orders/seller') : null,
+      section === 'overview' && sellerId ? apiRequest(`/api/workshops/${sellerId}`).catch(() => null) : null
     ]);
     if (catalog) setProducts(catalog.products || []);
     if (sales) setOrderData(sales);
-  }, [section]);
+    if (wsDetail?.workshop) setFollowerCount(wsDetail.workshop.followerCount || 0);
+  }, [section, user?._id, user?.id]);
 
   useEffect(() => {
     setShowForm(false);
@@ -151,14 +165,53 @@ export default function SellerPortalPage({ section }) {
     try {
       await apiRequest('/api/auth/profile', {
         method: 'PATCH',
-        body: { workshopBio: { vi: bioVi.trim(), en: bioEn.trim() } }
+        body: {
+          workshopBio: { vi: bioVi.trim(), en: bioEn.trim() },
+          moqPolicy: { vi: moqVi.trim(), en: moqEn.trim() },
+          workshopBanner: workshopBanner.trim(),
+          workshopLogo: workshopLogo.trim()
+        }
       });
       await refreshSession();
-      showToast('Đã cập nhật giới thiệu xưởng!');
+      showToast('Đã cập nhật hồ sơ & nhận diện xưởng!');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
       setBioSaving(false);
+    }
+  };
+
+  const handleUploadImageFor = async (target, files) => {
+    if (!files?.length) return;
+    setUploadingField(target);
+    try {
+      const urls = await uploadImages(files);
+      if (target === 'banner' && urls[0]) setWorkshopBanner(urls[0]);
+      if (target === 'logo' && urls[0]) setWorkshopLogo(urls[0]);
+      if (target === 'product' && urls.length > 0) {
+        setForm((prev) => {
+          const existing = prev.imagesText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+          return { ...prev, imagesText: [...existing, ...urls].join('\n') };
+        });
+      }
+      showToast(`Đã tải lên ${urls.length} ảnh thành công.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setUploadingField('');
+    }
+  };
+
+  const handleMarkReadyToShip = async (order) => {
+    setReadyBusyId(order._id);
+    try {
+      await apiRequest(`/api/orders/${order._id}/seller-ready`, { method: 'PATCH', body: {} });
+      showToast(`Đơn ${order.orderNumber} đã chuyển sang "Đã đóng gói · Sẵn sàng giao vận"!`);
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setReadyBusyId('');
     }
   };
 
@@ -330,20 +383,24 @@ export default function SellerPortalPage({ section }) {
                   ${Number(orderData.summary.totalSellerRevenueUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
-              <div className="card-glass p-5 grid grid-cols-2 gap-4">
+              <div className="card-glass p-5 grid grid-cols-3 gap-3">
                 <div>
-                  <div className="text-xs text-slate-500">Sản phẩm đang bán</div>
+                  <div className="text-xs text-slate-500">SP đang bán</div>
                   <div className="text-2xl font-extrabold text-slate-900 mt-1">{activeProductsCount}</div>
                   {archivedProductsCount > 0 && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">({archivedProductsCount} đang ẩn)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">({archivedProductsCount} ẩn)</div>
                   )}
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Đơn hàng hợp lệ</div>
+                  <div className="text-xs text-slate-500">Đơn hợp lệ</div>
                   <div className="text-2xl font-extrabold text-slate-900 mt-1">{validOrdersCount}</div>
                   {cancelledOrdersCount > 0 && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">({cancelledOrdersCount} đã hủy)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">({cancelledOrdersCount} hủy)</div>
                   )}
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500 inline-flex items-center gap-1"><Users size={12} /> Theo dõi</div>
+                  <div className="text-2xl font-extrabold text-amber-800 mt-1">{followerCount}</div>
                 </div>
               </div>
             </div>
@@ -356,16 +413,36 @@ export default function SellerPortalPage({ section }) {
             </div>
           </div>
 
-          <form onSubmit={handleSaveBio} className="card-glass p-5 space-y-3 text-xs">
+          <form onSubmit={handleSaveBio} className="card-glass p-5 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-extrabold text-slate-900">Câu chuyện & Giới thiệu xưởng (Hiển thị trên trang gian hàng)</h2>
+              <h2 className="text-sm font-extrabold text-slate-900">Hồ sơ, nhận diện & Chính sách MOQ của xưởng</h2>
               {(user?._id || user?.id) && (
                 <Link to={`/vi/workshops/${user._id || user.id}`} className="text-brand-700 font-bold hover:underline inline-flex items-center gap-1">
-                  <Eye size={13} /> Mở xem trước
+                  <Eye size={13} /> Mở xem trước gian hàng
                 </Link>
               )}
             </div>
             <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <label htmlFor="ws-banner" className="block font-bold text-slate-700 mb-1">Ảnh bìa gian hàng (Banner)</label>
+                <div className="flex gap-2">
+                  <input id="ws-banner" value={workshopBanner} onChange={(e) => setWorkshopBanner(e.target.value)} placeholder="URL ảnh hoặc tải file lên…" className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2" />
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold hover:bg-slate-50">
+                    <Camera size={14} /> {uploadingField === 'banner' ? 'Đang tải…' : 'Tải lên'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { handleUploadImageFor('banner', e.target.files); e.target.value = ''; }} />
+                  </label>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="ws-logo" className="block font-bold text-slate-700 mb-1">Logo xưởng</label>
+                <div className="flex gap-2">
+                  <input id="ws-logo" value={workshopLogo} onChange={(e) => setWorkshopLogo(e.target.value)} placeholder="URL logo hoặc tải file lên…" className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2" />
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold hover:bg-slate-50">
+                    <Camera size={14} /> {uploadingField === 'logo' ? 'Đang tải…' : 'Tải lên'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { handleUploadImageFor('logo', e.target.files); e.target.value = ''; }} />
+                  </label>
+                </div>
+              </div>
               <div>
                 <label htmlFor="bio-vi" className="block font-bold text-slate-700 mb-1">Giới thiệu xưởng (Tiếng Việt)</label>
                 <textarea
@@ -388,10 +465,30 @@ export default function SellerPortalPage({ section }) {
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
                 />
               </div>
+              <div>
+                <label htmlFor="moq-vi" className="block font-bold text-slate-700 mb-1">Chính sách đặt sỉ / MOQ (Tiếng Việt)</label>
+                <input
+                  id="moq-vi"
+                  value={moqVi}
+                  onChange={(e) => setMoqVi(e.target.value)}
+                  placeholder="VD: Nhận đơn sỉ từ 5 sp, khắc logo riêng từ 20 sp, giao hàng 7-10 ngày."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+              </div>
+              <div>
+                <label htmlFor="moq-en" className="block font-bold text-slate-700 mb-1">Wholesale & MOQ Policy (English)</label>
+                <input
+                  id="moq-en"
+                  value={moqEn}
+                  onChange={(e) => setMoqEn(e.target.value)}
+                  placeholder="e.g., MOQ 5 pcs wholesale, custom branding from 20 pcs, 7-10 days lead time."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+              </div>
             </div>
             <div className="flex justify-end">
               <button type="submit" disabled={bioSaving} className="portal-primary !py-2">
-                {bioSaving ? 'Đang lưu…' : 'Lưu giới thiệu xưởng'}
+                {bioSaving ? 'Đang lưu…' : 'Lưu hồ sơ xưởng'}
               </button>
             </div>
           </form>
@@ -489,9 +586,39 @@ export default function SellerPortalPage({ section }) {
             </div>
           </div>
 
-          <div className="sm:col-span-3">
-            <label htmlFor="prod-images" className="block font-bold text-slate-700 mb-1">Danh sách URL ảnh sản phẩm (mỗi dòng hoặc dấu phẩy 1 URL https://...)</label>
+          <div className="sm:col-span-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="prod-images" className="block font-bold text-slate-700">Ảnh sản phẩm (tải ảnh trực tiếp hoặc dán URL, mỗi dòng 1 ảnh)</label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-bold text-amber-900 hover:bg-amber-50">
+                <Camera size={14} /> {uploadingField === 'product' ? 'Đang tải ảnh…' : 'Tải ảnh từ máy (JPG/PNG/WebP)'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={uploadingField === 'product'}
+                  onChange={(e) => { handleUploadImageFor('product', e.target.files); e.target.value = ''; }}
+                  className="sr-only"
+                />
+              </label>
+            </div>
             <textarea id="prod-images" rows={2} value={form.imagesText} onChange={(e) => setForm({ ...form, imagesText: e.target.value })} placeholder="https://images.unsplash.com/..." className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-xs" />
+            {form.imagesText.trim() && (
+              <div className="flex flex-wrap gap-2">
+                {form.imagesText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).map((url, idx, arr) => (
+                  <div key={`${url}-${idx}`} className="relative h-14 w-14 overflow-hidden rounded-lg border border-slate-300 bg-white">
+                    <img src={url} alt="" className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, imagesText: arr.filter((_, i) => i !== idx).join('\n') })}
+                      className="absolute right-0.5 top-0.5 rounded-full bg-black/70 p-0.5 text-white"
+                      aria-label="Xóa ảnh"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {editingId && (
@@ -663,7 +790,17 @@ export default function SellerPortalPage({ section }) {
                     </td>
                     <td className="p-3 font-bold text-brand-700 whitespace-nowrap">${Number(o.sellerRevenueUSD || 0).toFixed(2)}</td>
                     <td className="p-3">{statusBadge(o.status)}</td>
-                    <td className="p-3 whitespace-nowrap">
+                    <td className="p-3 whitespace-nowrap space-x-1.5">
+                      {['paid', 'processing'].includes(o.status) && (
+                        <button
+                          type="button"
+                          disabled={readyBusyId === o._id}
+                          onClick={() => handleMarkReadyToShip(o)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          <PackageCheck size={12} /> {readyBusyId === o._id ? 'Đang cập nhật…' : 'Sẵn sàng giao'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setPackingOrder(o)}
@@ -723,7 +860,10 @@ export default function SellerPortalPage({ section }) {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>Ngày đặt: <strong>{packingOrder.createdAt ? new Date(packingOrder.createdAt).toLocaleString('vi-VN') : '-'}</strong></span>
+              <div>
+                <div>Người nhận: <strong>{packingOrder.buyerName || 'Khách quốc tế'}</strong>{packingOrder.shippingCity ? ` · ${packingOrder.shippingCity}` : ''}</div>
+                <div>Ngày đặt: <strong>{packingOrder.createdAt ? new Date(packingOrder.createdAt).toLocaleString('vi-VN') : '-'}</strong>{packingOrder.incoterms ? ` · ${packingOrder.incoterms}` : ''}</div>
+              </div>
               <span>Trạng thái: {statusBadge(packingOrder.status)}</span>
             </div>
 

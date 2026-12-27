@@ -82,7 +82,13 @@ export default function WorkshopDetailPage() {
         <ChevronLeft size={16} /> {vi ? 'Tất cả làng nghề & xưởng' : 'All workshops'}
       </Link>
 
-      <header className="shop-panel p-6 sm:p-8 bg-gradient-to-br from-[#e7ecdf] via-white to-[#f7f5ee] space-y-4">
+      <header className="shop-panel overflow-hidden bg-gradient-to-br from-[#e7ecdf] via-white to-[#f7f5ee]">
+        {workshop.workshopBanner && (
+          <div className="h-40 sm:h-52 w-full overflow-hidden bg-[#dfe6d5]">
+            <img src={workshop.workshopBanner} alt="" className="h-full w-full object-cover" />
+          </div>
+        )}
+        <div className="p-6 sm:p-8 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1 rounded-full bg-[#234332] px-3 py-1 font-bold text-white">
@@ -122,14 +128,25 @@ export default function WorkshopDetailPage() {
         </div>
 
         <h1 className="shop-title text-3xl sm:text-5xl flex items-center gap-3">
-          <Store size={34} className="text-brand-800 hidden sm:block" /> {workshop.sellerName}
+          {workshop.workshopLogo ? (
+            <img src={workshop.workshopLogo} alt="" className="h-12 w-12 rounded-xl border border-slate-200 bg-white object-cover shrink-0" />
+          ) : (
+            <Store size={34} className="text-brand-800 hidden sm:block" />
+          )}
+          {workshop.sellerName}
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-slate-700">
           {workshop.workshopBio?.[lang] || (vi ? 'Xưởng thủ công truyền thống chuyên sản xuất hàng xuất khẩu.' : 'Traditional Vietnamese craft workshop specializing in export-grade goods.')}
         </p>
+        {workshop.moqPolicy?.[lang] && (
+          <div className="rounded-xl border border-[#d6e0cf] bg-white/80 px-4 py-2.5 text-xs text-[#1d3026]">
+            <strong>{vi ? 'Chính sách đặt sỉ / MOQ:' : 'Wholesale & MOQ Policy:'}</strong> {workshop.moqPolicy[lang]}
+          </div>
+        )}
         <div className="flex flex-wrap gap-6 pt-2 text-xs text-slate-600">
           <span>{vi ? 'Nghệ nhân đại diện' : 'Workshop lead'}: <strong className="text-slate-900">{workshop.ownerName}</strong></span>
           <span>{vi ? 'Sản phẩm đang bán' : 'Active listings'}: <strong className="text-slate-900">{workshop.productCount}</strong></span>
+        </div>
         </div>
       </header>
 

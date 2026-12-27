@@ -22,7 +22,7 @@ router.get('/', optionalAuth, async (req, res) => {
   try {
     const [sellers, statsAgg, followerMap] = await Promise.all([
       User.find({ role: 'seller', isActive: true })
-        .select('name shopName originProvince workshopBio createdAt')
+        .select('name shopName originProvince workshopBio workshopBanner workshopLogo moqPolicy createdAt')
         .lean(),
       Product.aggregate([
         { $match: { isActive: true } },
@@ -51,11 +51,14 @@ router.get('/', optionalAuth, async (req, res) => {
         ownerName: s.name,
         originProvince: s.originProvince || 'Vietnam',
         workshopBio: s.workshopBio || { vi: '', en: '' },
+        workshopBanner: s.workshopBanner || '',
+        workshopLogo: s.workshopLogo || '',
+        moqPolicy: s.moqPolicy || { vi: '', en: '' },
         productCount: st?.productCount || 0,
         avgRating: st ? Number(st.avgRating.toFixed(1)) : 4.8,
         minPriceUSD: st?.minPriceUSD || 0,
         categories: st?.categories || [],
-        coverImage: st?.coverImage || '',
+        coverImage: s.workshopBanner || st?.coverImage || '',
         followerCount: followerMap.get(idStr) || 0,
         isFollowing: viewerFollowing.has(idStr)
       };
@@ -192,7 +195,7 @@ router.get('/:sellerId', optionalAuth, async (req, res) => {
       return res.status(404).json({ message: 'Workshop not found' });
     }
     const seller = await User.findOne({ _id: req.params.sellerId, role: 'seller', isActive: true })
-      .select('name shopName originProvince workshopBio createdAt')
+      .select('name shopName originProvince workshopBio workshopBanner workshopLogo moqPolicy createdAt')
       .lean();
     if (!seller) return res.status(404).json({ message: 'Workshop not found' });
 
@@ -224,6 +227,9 @@ router.get('/:sellerId', optionalAuth, async (req, res) => {
         ownerName: seller.name,
         originProvince: seller.originProvince || 'Vietnam',
         workshopBio: seller.workshopBio || { vi: '', en: '' },
+        workshopBanner: seller.workshopBanner || '',
+        workshopLogo: seller.workshopLogo || '',
+        moqPolicy: seller.moqPolicy || { vi: '', en: '' },
         productCount: products.length,
         avgRating,
         followerCount,
