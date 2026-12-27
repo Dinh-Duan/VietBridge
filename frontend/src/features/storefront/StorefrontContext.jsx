@@ -55,7 +55,21 @@ export function StorefrontProvider({ children }) {
       const saved = JSON.parse(localStorage.getItem('vb_cart') || '[]');
       return Array.isArray(saved)
         ? saved.filter((item) => item?.productId && item.name && Number.isFinite(Number(item.priceUSD)) && Number(item.qty) >= 1)
-            .map((item) => ({ ...item, qty: Math.min(200, Math.floor(Number(item.qty))) }))
+            .map((item) => ({
+              ...item,
+              qty: Math.min(200, Math.floor(Number(item.qty))),
+              selected: item.selected !== false
+            }))
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [savedForLater, setSavedForLater] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vb_saved_for_later') || '[]');
+      return Array.isArray(saved)
+        ? saved.filter((item) => item?.productId && item.name && Number.isFinite(Number(item.priceUSD)))
         : [];
     } catch {
       return [];
@@ -145,11 +159,37 @@ export function StorefrontProvider({ children }) {
               category: match.category,
               sellerName: match.sellerName,
               image: match.images?.[0] || '',
-              qty
+              qty,
+              selected: existing ? (existing.selected || item.selected !== false) : item.selected !== false
             });
           }
           const next = [...seen.values()];
           localStorage.setItem('vb_cart', JSON.stringify(next));
+          return next;
+        });
+
+        setSavedForLater((prev) => {
+          const seen = new Map();
+          for (const item of prev) {
+            const match = byId.get(String(item.productId)) || bySlug.get(item.slug);
+            if (!match || seen.has(match.slug)) continue;
+            seen.set(match.slug, {
+              productId: match._id,
+              slug: match.slug,
+              name: match.name,
+              priceUSD: match.priceUSD,
+              tierPricing: match.tierPricing,
+              stock: match.stock,
+              weightKg: match.weightKg,
+              hsCode: match.hsCode,
+              category: match.category,
+              sellerName: match.sellerName,
+              image: match.images?.[0] || '',
+              qty: Math.max(1, Math.min(quantityLimit(match.stock) || 1, Number(item.qty) || 1))
+            });
+          }
+          const next = [...seen.values()];
+          localStorage.setItem('vb_saved_for_later', JSON.stringify(next));
           return next;
         });
 
@@ -360,10 +400,14 @@ export function StorefrontProvider({ children }) {
     }).catch(() => {});
   }, []);
 
-  // Persist cart
+  // Persist cart & saved-for-later
   useEffect(() => {
     localStorage.setItem('vb_cart', JSON.stringify(cart));
   }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem('vb_saved_for_later', JSON.stringify(savedForLater));
+  }, [savedForLater]);
 
   // Dynamic Client-side International SEO (hreflang) sync on navigation
   const syncSeoHead = useCallback(({ title, description, path = window.location.pathname }) => {
@@ -439,7 +483,9 @@ export function StorefrontProvider({ children }) {
         const existing = prev.find((i) => i.productId === product._id);
         if (existing) {
           return prev.map((i) =>
-            i.productId === product._id ? { ...i, stock: product.stock, qty: Math.min(limit, i.qty + added) } : i
+            i.productId === product._id
+              ? { ...i, stock: product.stock, qty: Math.min(limit, i.qty + added), selected: true }
+              : i
           );
         }
         return [
@@ -456,7 +502,8 @@ export function StorefrontProvider({ children }) {
             category: product.category,
             sellerName: product.sellerName,
             image: product.images?.[0] || '',
-            qty: added
+            qty: added,
+            selected: true
           }
         ];
       });
@@ -488,6 +535,62 @@ export function StorefrontProvider({ children }) {
     setCart((prev) => prev.filter((i) => i.productId !== productId));
   }, []);
 
+  const removeCartItems = useCallback((productIds) => {
+    const idSet = new Set((productIds || []).map(String));
+    if (idSet.size === 0) return;
+    setCart((prev) => prev.filter((i) => !idSet.has(String(i.productId))));
+  }, []);
+
+  const toggleCartItemSelected = useCallback((productId) => {
+    setCart((prev) =>
+      prev.map((i) => (i.productId === productId ? { ...i, selected: i.selected === false } : i))
+    );
+  }, []);
+
+  const toggleSelectAllCart = useCallback((checked) => {
+    setCart((prev) => prev.map((i) => ({ ...i, selected: Boolean(checked) })));
+  }, []);
+
+  const saveForLater = useCallback(
+    (productId) => {
+      const target = cart.find((i) => i.productId === productId);
+      if (!target) return;
+      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      setSavedForLater((prev) => {
+        const rest = prev.filter((i) => i.productId !== productId);
+        return [{ ...target, selected: undefined }, ...rest];
+      });
+      showToast(lang === 'vi' ? 'Đã chuyển sang mục Lưu mua sau' : 'Moved to Saved for later');
+    },
+    [cart, lang, showToast]
+  );
+
+  const moveSavedToCart = useCallback(
+    (productId) => {
+      const target = savedForLater.find((i) => i.productId === productId);
+      if (!target) return;
+      setSavedForLater((prev) => prev.filter((i) => i.productId !== productId));
+      setCart((prev) => {
+        const existing = prev.find((i) => i.productId === productId);
+        const limit = quantityLimit(target.stock);
+        if (existing) {
+          return prev.map((i) =>
+            i.productId === productId
+              ? { ...i, qty: Math.min(limit, i.qty + (target.qty || 1)), selected: true }
+              : i
+          );
+        }
+        return [...prev, { ...target, qty: Math.min(limit || 1, target.qty || 1), selected: true }];
+      });
+      showToast(lang === 'vi' ? 'Đã chuyển lại vào giỏ hàng' : 'Moved back to your cart');
+    },
+    [lang, savedForLater, showToast]
+  );
+
+  const removeSavedForLater = useCallback((productId) => {
+    setSavedForLater((prev) => prev.filter((i) => i.productId !== productId));
+  }, []);
+
   const clearCart = useCallback(() => setCart([]), []);
 
   const t = translations[lang] || translations.en;
@@ -498,6 +601,8 @@ export function StorefrontProvider({ children }) {
 
   const currentCountryConfig = countries.find((c) => c.code === country) || null;
   const cartCount = cart.reduce((sum, i) => sum + i.qty, 0);
+  const selectedCartItems = cart.filter((i) => i.selected !== false);
+  const selectedCartCount = selectedCartItems.reduce((sum, i) => sum + i.qty, 0);
 
   return (
     <StorefrontContext.Provider
@@ -528,9 +633,18 @@ export function StorefrontProvider({ children }) {
         recordRecentlyViewed,
         cart,
         cartCount,
+        selectedCartItems,
+        selectedCartCount,
+        savedForLater,
         addToCart,
         updateCartQty,
         removeFromCart,
+        removeCartItems,
+        toggleCartItemSelected,
+        toggleSelectAllCart,
+        saveForLater,
+        moveSavedToCart,
+        removeSavedForLater,
         clearCart,
         trackEvent,
         syncSeoHead,

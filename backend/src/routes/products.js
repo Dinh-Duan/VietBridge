@@ -4,7 +4,15 @@ import Product from '../models/Product.js';
 import Review from '../models/Review.js';
 import ProductQuestion from '../models/ProductQuestion.js';
 import Order from '../models/Order.js';
-import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
+
+function sanitizeImageUrls(input) {
+  if (!Array.isArray(input)) return [];
+  return input
+    .map((u) => String(u || '').trim())
+    .filter((u) => u.startsWith('/uploads/') || u.startsWith('https://') || u.startsWith('http://'))
+    .slice(0, 4);
+}
 import { createNotification } from '../services/notificationService.js';
 
 const router = express.Router();
@@ -183,6 +191,36 @@ router.get('/seller/questions', requireAuth, requireRoles('seller'), async (req,
   }
 });
 
+// Toggle helpful vote on a product review (must precede /:slugOrId)
+router.post('/reviews/:reviewId/helpful', requireAuth, async (req, res) => {
+  try {
+    const { reviewId } = req.params;
+    if (!mongoose.isValidObjectId(reviewId)) {
+      return res.status(400).json({ message: 'Invalid review ID.' });
+    }
+    const review = await Review.findById(reviewId);
+    if (!review) return res.status(404).json({ message: 'Review not found.' });
+
+    const uid = String(req.user._id);
+    const alreadyVoted = (review.helpfulBy || []).some((id) => String(id) === uid);
+    if (alreadyVoted) {
+      review.helpfulBy = review.helpfulBy.filter((id) => String(id) !== uid);
+    } else {
+      review.helpfulBy.push(req.user._id);
+    }
+    review.helpfulCount = review.helpfulBy.length;
+    await review.save();
+
+    res.json({
+      reviewId: review._id,
+      helpful: !alreadyVoted,
+      helpfulCount: review.helpfulCount
+    });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
 // Seller's own catalog (RBAC enforced)
 router.get('/seller/mine', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
@@ -193,22 +231,64 @@ router.get('/seller/mine', requireAuth, requireRoles('seller'), async (req, res)
   }
 });
 
-router.get('/:slugOrId/reviews', async (req, res) => {
+router.get('/:slugOrId/reviews', optionalAuth, async (req, res) => {
   try {
     const key = req.params.slugOrId;
     const query = mongoose.isValidObjectId(key) ? { _id: key } : { slug: key };
     const product = await Product.findOne(query).select('_id rating reviewCount').lean();
     if (!product) return res.status(404).json({ message: 'Product not found' });
 
-    const reviews = await Review.find({ productId: product._id })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    const filter = { productId: product._id };
+    const starFilter = Number(req.query.rating);
+    if (Number.isInteger(starFilter) && starFilter >= 1 && starFilter <= 5) {
+      filter.rating = starFilter;
+    }
+    if (req.query.verifiedOnly === 'true') {
+      filter.verifiedPurchase = true;
+    }
+    if (req.query.withImages === 'true') {
+      filter['images.0'] = { $exists: true };
+    }
+
+    const sortMap = {
+      newest: { createdAt: -1 },
+      helpful: { helpfulCount: -1, createdAt: -1 },
+      rating_desc: { rating: -1, createdAt: -1 },
+      rating_asc: { rating: 1, createdAt: -1 }
+    };
+    const sortBy = sortMap[req.query.sort] || sortMap.newest;
+
+    const [reviews, allStats] = await Promise.all([
+      Review.find(filter).sort(sortBy).limit(50).lean(),
+      Review.find({ productId: product._id }).select('rating verifiedPurchase images').lean()
+    ]);
+
+    const breakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let verifiedCount = 0;
+    let withImagesCount = 0;
+    for (const r of allStats) {
+      if (breakdown[r.rating] !== undefined) breakdown[r.rating] += 1;
+      if (r.verifiedPurchase) verifiedCount += 1;
+      if (Array.isArray(r.images) && r.images.length > 0) withImagesCount += 1;
+    }
+
+    const viewerId = req.user ? String(req.user._id) : null;
+    const formatted = reviews.map((r) => ({
+      ...r,
+      images: r.images || [],
+      helpfulCount: r.helpfulCount || 0,
+      viewerHelpful: viewerId ? (r.helpfulBy || []).some((id) => String(id) === viewerId) : false,
+      helpfulBy: undefined
+    }));
+
     res.json({
-      reviews,
+      reviews: formatted,
       summary: {
         avg: product.rating || 0,
-        count: product.reviewCount || reviews.length
+        count: allStats.length || product.reviewCount || 0,
+        breakdown,
+        verifiedCount,
+        withImagesCount
       }
     });
   } catch (err) {
@@ -226,6 +306,7 @@ router.post('/:slugOrId/reviews', requireAuth, async (req, res) => {
     const rating = Math.round(Number(req.body.rating));
     const comment = String(req.body.comment || '').trim();
     const title = String(req.body.title || '').trim().slice(0, 120);
+    const images = sanitizeImageUrls(req.body.images);
 
     if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({ message: 'Rating must be between 1 and 5.' });
@@ -249,6 +330,7 @@ router.post('/:slugOrId/reviews', requireAuth, async (req, res) => {
           rating,
           title,
           comment: comment.slice(0, 1500),
+          images,
           verifiedPurchase: Boolean(purchased)
         }
       },

@@ -1,4 +1,4 @@
-const BASE = 'http://localhost:5000';
+const BASE = process.env.E2E_BASE_URL || 'http://localhost:5000';
 
 function mergeCookies(prevHeader, setCookieList) {
   const jar = new Map();
@@ -428,6 +428,163 @@ async function main() {
       htmlTxt.includes('"@type":"AggregateRating"'),
     'SSR HTML outputs hreflang + Product JSON-LD + AggregateRating'
   );
+
+  // 16. Buyer Flow Completion Checks (Guest Session UX-06, Image Upload, Rich Reviews, Confirm Delivery, Return Evidence, Change Password)
+  const guestSession = await req('/api/auth/session');
+  assert(
+    guestSession.status === 200 && guestSession.data.authenticated === false && guestSession.data.user === null,
+    'Guest GET /api/auth/session returns 200 without 401 console error (UX-06)'
+  );
+
+  // Real PNG image upload via multipart FormData
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+X8wAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const formData = new FormData();
+  formData.append('images', new Blob([tinyPng], { type: 'image/png' }), 'evidence.png');
+  const uploadRaw = await fetch(`${BASE}/api/uploads/images`, {
+    method: 'POST',
+    headers: { Cookie: fbCookie },
+    body: formData
+  });
+  const uploadJson = await uploadRaw.json();
+  const uploadedUrl = uploadJson?.files?.[0]?.url || '';
+  assert(uploadRaw.status === 201 && uploadedUrl.startsWith('/uploads/'), `Multipart image upload succeeded (${uploadedUrl})`);
+
+  const servedImg = await fetch(`${BASE}${uploadedUrl}`);
+  assert(servedImg.status === 200 && (servedImg.headers.get('content-type') || '').includes('image/png'), 'Uploaded image served statically from /uploads');
+
+  // Review with photo + filter + helpful vote toggle
+  const richRev = await req(`/api/products/${sampleProd.slug}/reviews`, {
+    method: 'POST',
+    body: { rating: 5, title: 'Photo verified review', comment: 'Packaging survived international flight intact!', images: [uploadedUrl] }
+  }, fbCookie);
+  assert(richRev.status === 201 && richRev.data.review?.images?.includes(uploadedUrl), 'Buyer review with uploaded photo saved');
+
+  const filteredRevs = await req(`/api/products/${sampleProd.slug}/reviews?rating=5&withImages=true&sort=helpful`, {}, fbCookie);
+  assert(
+    filteredRevs.status === 200 &&
+      filteredRevs.data.reviews.some((r) => r._id === richRev.data.review._id) &&
+      filteredRevs.data.summary?.breakdown?.[5] >= 1,
+    'Review filter (rating=5 & withImages=true) & star breakdown returned accurately'
+  );
+
+  const helpfulToggle = await req(`/api/products/reviews/${richRev.data.review._id}/helpful`, { method: 'POST' }, fbCookie);
+  assert(helpfulToggle.status === 200 && helpfulToggle.data.helpful === true && helpfulToggle.data.helpfulCount === 1, 'Review helpful vote toggled ON (count=1)');
+
+  // Buyer Confirm Delivery + Return with Evidence Image on a fresh live order
+  const delPrep = await req('/api/orders/prepare-payment', {
+    method: 'POST',
+    body: { items: [{ productId: sampleProd._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
+  }, fbCookie);
+  const delOrder = await req('/api/orders/checkout', {
+    method: 'POST',
+    body: {
+      items: [{ productId: sampleProd._id, qty: 1 }],
+      countryCode: 'US',
+      carrierCode: 'DHL',
+      currency: 'USD',
+      provider: 'stripe_sandbox',
+      orderRef: delPrep.data.orderRef,
+      timestamp: delPrep.data.timestamp,
+      hmacSignature: delPrep.data.hmacSignature,
+      clientClaimedTotalUSD: delPrep.data.serverTotalUSD,
+      idempotencyKey: `idem-del-${Date.now()}`
+    }
+  }, fbCookie);
+  assert(delOrder.status === 201 && delOrder.data.order?._id, 'Created fresh order for delivery confirmation + return evidence test');
+
+  const moveTransit = await req(`/api/orders/${delOrder.data.order._id}/status`, {
+    method: 'PATCH',
+    body: { status: 'in_transit', location: 'LAX Hub', note: 'Arrived in destination country' }
+  }, opCookie);
+  assert(moveTransit.status === 200 && moveTransit.data.order.status === 'in_transit', 'Operator advanced order to in_transit');
+
+  const confirmDel = await req(`/api/orders/${delOrder.data.order._id}/confirm-delivery`, { method: 'POST' }, fbCookie);
+  assert(confirmDel.status === 200 && confirmDel.data.order.status === 'delivered', 'Buyer confirmed parcel delivery -> status=delivered');
+
+  const evidenceReturn = await req('/api/returns', {
+    method: 'POST',
+    body: {
+      orderId: delOrder.data.order._id,
+      reason: 'damaged_in_transit',
+      description: 'Outer carton corner dented during transit, photo attached.',
+      requestedRefundUSD: 10,
+      evidenceImages: [uploadedUrl]
+    }
+  }, fbCookie);
+  assert(
+    evidenceReturn.status === 201 && evidenceReturn.data.returnRequest?.evidenceImages?.includes(uploadedUrl),
+    'Return request created with uploaded evidence photo'
+  );
+
+  // Change password flow on a disposable registered buyer (keeps seeded buyer@vietbridge.com untouched)
+  const tempEmail = `e2e.pwd.${Date.now()}@vietbridge.test`;
+  const tempReg = await req('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'E2E Password Tester', email: tempEmail, password: 'OldPassword@123' }
+  });
+  assert(tempReg.status === 201 && tempReg.cookie, 'Registered disposable buyer for change-password check');
+
+  const chgPwd = await req('/api/auth/change-password', {
+    method: 'POST',
+    body: { currentPassword: 'OldPassword@123', newPassword: 'NewPassword@456' }
+  }, tempReg.cookie);
+  assert(chgPwd.status === 200 && chgPwd.data.ok === true, 'Buyer changed password via POST /api/auth/change-password');
+
+  const oldLoginFail = await req('/api/auth/login/customer', {
+    method: 'POST',
+    body: { email: tempEmail, password: 'OldPassword@123' }
+  });
+  assert(oldLoginFail.status === 401, 'Old password rejected after change-password (401)');
+
+  const newLoginOk = await req('/api/auth/login/customer', {
+    method: 'POST',
+    body: { email: tempEmail, password: 'NewPassword@456' }
+  });
+  assert(newLoginOk.status === 200 && newLoginOk.data.user?.email === tempEmail, 'New password accepted on login (200)');
+
+  // 17. Follow Workshop & Realtime 1-1 Buyer-Workshop Chat Checks
+  const followOn = await req(`/api/workshops/${firstWorkshop._id}/follow`, { method: 'POST' }, fbCookie);
+  assert(followOn.status === 201 && followOn.data.following === true && followOn.data.followerCount >= 1, `Buyer followed workshop ${firstWorkshop.sellerName} (followers=${followOn.data.followerCount})`);
+
+  const followedMine = await req('/api/workshops/following/mine', {}, fbCookie);
+  assert(
+    followedMine.status === 200 && followedMine.data.workshops.some((w) => String(w._id) === String(firstWorkshop._id)),
+    'GET /api/workshops/following/mine lists followed workshop'
+  );
+
+  const followOff = await req(`/api/workshops/${firstWorkshop._id}/follow`, { method: 'DELETE' }, fbCookie);
+  assert(followOff.status === 200 && followOff.data.following === false, 'Buyer unfollowed workshop cleanly');
+
+  // Open 1-1 chat with sampleProd's seller (who matches seller@vietbridge.vn if same, or firstWorkshop)
+  const sellerProfileRes = await req('/api/auth/me', {}, sellerCookie);
+  const sellerIdForChat = sellerProfileRes.data.user._id;
+  const openConv = await req('/api/messages/conversations', {
+    method: 'POST',
+    body: { sellerId: sellerIdForChat, productId: sampleProd._id }
+  }, fbCookie);
+  assert(openConv.status === 201 && openConv.data.conversation?._id && openConv.data.productContext?.slug === sampleProd.slug, 'Buyer opened 1-1 workshop conversation with product context');
+
+  const convId = openConv.data.conversation._id;
+  const buyerMsg = await req(`/api/messages/conversations/${convId}/messages`, {
+    method: 'POST',
+    body: { body: 'Hi workshop, can you add shock-proof export foam?', productId: sampleProd._id }
+  }, fbCookie);
+  assert(buyerMsg.status === 201 && buyerMsg.data.message?.productRef?.slug === sampleProd.slug, 'Buyer sent 1-1 message with attached product card');
+
+  const sellerUnread = await req('/api/messages/unread-count', {}, sellerCookie);
+  assert(sellerUnread.status === 200 && sellerUnread.data.unreadCount >= 1, `Seller received unread message badge (count=${sellerUnread.data.unreadCount})`);
+
+  const sellerReply = await req(`/api/messages/conversations/${convId}/messages`, {
+    method: 'POST',
+    body: { body: 'Yes! Double-wall export carton + foam included free.' }
+  }, sellerCookie);
+  assert(sellerReply.status === 201 && sellerReply.data.message?.senderRole === 'seller', 'Seller replied in 1-1 conversation');
+
+  const buyerThread = await req(`/api/messages/conversations/${convId}`, {}, fbCookie);
+  assert(buyerThread.status === 200 && buyerThread.data.messages.length >= 2 && buyerThread.data.conversation.unreadCount === 0, 'Buyer fetched full 1-1 thread & unread counter reset to 0');
 
   console.log(`\nALL ${passed}/${passed} E2E CHECKS PASSED 100%!`);
 }

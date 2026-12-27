@@ -33,7 +33,7 @@ export default function Footer() {
     <footer className="mt-14 bg-[#203b2e] text-[#e0e9df]">
       <div className="shop-container grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <Link to={prefix} className="font-serif text-2xl font-bold text-white">VietBridge Export</Link>
+          <Link to={prefix} className="text-2xl font-extrabold tracking-tight text-white">VietBridge Export</Link>
           <p className="mt-3 max-w-xs text-xs leading-relaxed text-[#c9d9c7]">
             {vi
               ? 'Hàng thủ công và đặc sản từ các làng nghề Việt Nam, xuất khẩu trực tiếp tới 12+ thị trường quốc tế.'

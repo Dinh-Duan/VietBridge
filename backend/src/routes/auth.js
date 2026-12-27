@@ -44,6 +44,7 @@ function sanitizeUser(u) {
     shippingAddress: u.shippingAddress,
     savedAddresses: u.savedAddresses || [],
     wishlist: (u.wishlist || []).map((id) => String(id._id || id)),
+    followedWorkshops: (u.followedWorkshops || []).map((id) => String(id._id || id)),
     emailMarketingOptIn: u.emailMarketingOptIn,
     isActive: u.isActive,
     createdAt: u.createdAt
@@ -223,8 +224,60 @@ router.post('/logout', optionalAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+router.get('/session', optionalAuth, (req, res) => {
+  if (req.user) {
+    return res.json({ authenticated: true, user: sanitizeUser(req.user), canRefresh: false });
+  }
+  return res.json({
+    authenticated: false,
+    user: null,
+    canRefresh: Boolean(req.cookies?.vb_refresh)
+  });
+});
+
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeUser(req.user) });
+});
+
+router.post('/change-password', requireAuth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (typeof currentPassword !== 'string' || !currentPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ message: 'Current password and new password (min 6 chars) are required.' });
+    }
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found.' });
+
+    const matches = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!matches) {
+      return res.status(400).json({ message: 'Current password is incorrect.' });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ message: 'New password must be different from your current password.' });
+    }
+
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    await user.save();
+
+    await revokeAllUserRefreshTokens(user._id);
+    const token = signAuthToken(user);
+    setAuthCookie(res, token);
+    await issueRefreshToken(user, req, res);
+
+    await recordAudit({
+      action: 'PASSWORD_CHANGED',
+      severity: 'info',
+      actor: user,
+      ip: req.ip,
+      country: user.country,
+      resource: 'POST /api/auth/change-password',
+      details: { role: user.role }
+    });
+
+    res.json({ ok: true, message: 'Password updated successfully.' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
 router.patch('/profile', requireAuth, async (req, res) => {

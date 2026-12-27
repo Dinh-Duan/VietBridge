@@ -10,10 +10,18 @@ const router = express.Router();
 const ALLOWED_REASONS = ['damaged_in_transit', 'wrong_item', 'not_as_described', 'missing_parts', 'customs_issue'];
 const ELIGIBLE_ORDER_STATUSES = ['delivered', 'in_transit', 'cleared'];
 
+function sanitizeEvidenceImages(input) {
+  if (!Array.isArray(input)) return [];
+  return input
+    .map((u) => String(u || '').trim())
+    .filter((u) => u.startsWith('/uploads/') || u.startsWith('https://') || u.startsWith('http://'))
+    .slice(0, 4);
+}
+
 // Buyer opens a return / refund request
 router.post('/', requireAuth, async (req, res) => {
   try {
-    const { orderId, reason, description, requestedRefundUSD } = req.body;
+    const { orderId, reason, description, requestedRefundUSD, evidenceImages } = req.body;
     if (!mongoose.isValidObjectId(orderId)) {
       return res.status(400).json({ message: 'Valid orderId is required.' });
     }
@@ -55,6 +63,7 @@ router.post('/', requireAuth, async (req, res) => {
       userId: req.user._id,
       reason,
       description: cleanDesc.slice(0, 1500),
+      evidenceImages: sanitizeEvidenceImages(evidenceImages),
       requestedRefundUSD: Number(refundAmount.toFixed(2))
     });
 

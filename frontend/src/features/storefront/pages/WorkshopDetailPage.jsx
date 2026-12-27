@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, ChevronLeft, MapPin, ShieldCheck, Star, Store } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CheckCircle2, ChevronLeft, MapPin, MessageCircle, ShieldCheck, Star, Store, UserCheck, UserPlus, Users } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
+import { useAuth } from '../../auth/AuthContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 
 export default function WorkshopDetailPage() {
   const { sellerId } = useParams();
-  const { lang } = useStorefront();
+  const navigate = useNavigate();
+  const { user, lang, showToast } = useStorefront();
+  const { refreshSession } = useAuth();
   const vi = lang === 'vi';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [followBusy, setFollowBusy] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -19,6 +23,44 @@ export default function WorkshopDetailPage() {
       .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, [sellerId]);
+
+  const toggleFollow = async () => {
+    if (!user) {
+      showToast(vi ? 'Vui lòng đăng nhập để theo dõi xưởng.' : 'Please sign in to follow workshops.', 'error');
+      navigate(`/${lang}/auth`, { state: { from: `/${lang}/workshops/${sellerId}` } });
+      return;
+    }
+    if (!data?.workshop || followBusy) return;
+    setFollowBusy(true);
+    const currentlyFollowing = Boolean(data.workshop.isFollowing);
+    try {
+      const res = await apiRequest(`/api/workshops/${encodeURIComponent(data.workshop._id)}/follow`, {
+        method: currentlyFollowing ? 'DELETE' : 'POST'
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              workshop: {
+                ...prev.workshop,
+                isFollowing: res.following,
+                followerCount: res.followerCount
+              }
+            }
+          : prev
+      );
+      await refreshSession();
+      showToast(
+        res.following
+          ? (vi ? `Đã theo dõi ${data.workshop.sellerName}` : `Following ${data.workshop.sellerName}`)
+          : (vi ? `Đã bỏ theo dõi ${data.workshop.sellerName}` : `Unfollowed ${data.workshop.sellerName}`)
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setFollowBusy(false);
+    }
+  };
 
   if (loading) {
     return <div className="shop-container py-12 text-center text-slate-500">{vi ? 'Đang tải thông tin xưởng…' : 'Loading workshop…'}</div>;
@@ -41,17 +83,44 @@ export default function WorkshopDetailPage() {
       </Link>
 
       <header className="shop-panel p-6 sm:p-8 bg-gradient-to-br from-[#e7ecdf] via-white to-[#f7f5ee] space-y-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#234332] px-3 py-1 font-bold text-white">
-            <ShieldCheck size={13} /> {vi ? 'Xưởng xác minh' : 'Verified Workshop'}
-          </span>
-          <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
-            <MapPin size={13} /> {workshop.originProvince}, Vietnam
-          </span>
-          <span className="inline-flex items-center gap-1 font-bold text-amber-600">
-            <Star size={14} className="fill-amber-400 text-amber-500" /> {workshop.avgRating} / 5
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#234332] px-3 py-1 font-bold text-white">
+              <ShieldCheck size={13} /> {vi ? 'Xưởng xác minh' : 'Verified Workshop'}
+            </span>
+            <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
+              <MapPin size={13} /> {workshop.originProvince}, Vietnam
+            </span>
+            <span className="inline-flex items-center gap-1 font-bold text-amber-600">
+              <Star size={14} className="fill-amber-400 text-amber-500" /> {workshop.avgRating} / 5
+            </span>
+            <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
+              <Users size={13} /> {workshop.followerCount || 0} {vi ? 'người theo dõi' : 'followers'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={followBusy}
+              onClick={toggleFollow}
+              className={workshop.isFollowing ? 'shop-button-outline !border-brand-700 !bg-[#edf2ea] !text-brand-900' : 'shop-button'}
+            >
+              {workshop.isFollowing ? <UserCheck size={16} /> : <UserPlus size={16} />}
+              {workshop.isFollowing
+                ? (vi ? 'Đang theo dõi' : 'Following')
+                : (vi ? 'Theo dõi xưởng' : 'Follow workshop')}
+            </button>
+            <Link
+              to={`/${lang}/messages?sellerId=${encodeURIComponent(workshop._id)}`}
+              className="shop-button-outline"
+            >
+              <MessageCircle size={16} />
+              {vi ? 'Nhắn tin cho xưởng' : 'Message workshop'}
+            </Link>
+          </div>
         </div>
+
         <h1 className="shop-title text-3xl sm:text-5xl flex items-center gap-3">
           <Store size={34} className="text-brand-800 hidden sm:block" /> {workshop.sellerName}
         </h1>

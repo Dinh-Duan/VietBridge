@@ -672,6 +672,51 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
   }
 });
 
+// Buyer confirms parcel delivery when shipment is cleared/in_transit
+router.post('/:id/confirm-delivery', requireAuth, requireRoles('customer'), async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (String(order.userId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'Not authorized to confirm delivery for this order.' });
+    }
+    if (!['in_transit', 'cleared'].includes(order.status)) {
+      return res.status(400).json({
+        error: 'INVALID_DELIVERY_STATE',
+        message: `Cannot confirm delivery when order status is "${order.status}".`
+      });
+    }
+
+    order.status = 'delivered';
+    order.transitHours = computeElapsedHours(
+      order.timeline,
+      ['cleared', 'in_transit', 'packed', 'paid'],
+      order.transitHours
+    );
+    order.timeline.push({
+      status: 'delivered',
+      location: order.shippingAddress?.city || order.destinationCountry,
+      note: 'Buyer confirmed parcel delivery',
+      timestamp: new Date()
+    });
+    await order.save();
+
+    await recordAudit({
+      action: 'ORDER_DELIVERY_CONFIRMED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      country: order.destinationCountry,
+      resource: order.orderNumber,
+      details: { transitHours: order.transitHours }
+    });
+
+    res.json({ order });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
 // Cancel order (restores stock/voucher, blocks delivered/cancelled, logs abnormal cancellations)
 router.post('/:id/cancel', requireAuth, requireRoles('customer', 'operator'), async (req, res) => {
   try {

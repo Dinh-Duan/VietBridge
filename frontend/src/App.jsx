@@ -25,6 +25,7 @@ import WorkshopDetailPage from './features/storefront/pages/WorkshopDetailPage.j
 import TrackOrderPage from './features/storefront/pages/TrackOrderPage.jsx';
 import VouchersPage from './features/storefront/pages/VouchersPage.jsx';
 import ProtectionPage from './features/storefront/pages/ProtectionPage.jsx';
+import MessagesPage from './features/storefront/pages/MessagesPage.jsx';
 import { DocumentVerification } from './features/documents/VerifyDocumentPage.jsx';
 import CampaignLandingPage from './features/storefront/pages/CampaignLandingPage.jsx';
 import AuthPage from './features/auth/AuthPage.jsx';
@@ -120,6 +121,7 @@ export default function App() {
                 <Route path="track" element={<TrackOrderPage />} />
                 <Route path="vouchers" element={<VouchersPage />} />
                 <Route path="protection" element={<ProtectionPage />} />
+                <Route path="messages" element={<MessagesPage />} />
                 <Route path="verify/:docNumber?" element={<VerifyPage />} />
                 <Route path="campaigns/:slug" element={<CampaignLandingPage />} />
                 <Route path="auth" element={<BuyerAuth />} />

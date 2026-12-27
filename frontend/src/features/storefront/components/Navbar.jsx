@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Globe2, Heart, LogOut, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
+import { ArrowRight, Globe2, Heart, LogOut, MessageCircle, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
@@ -27,6 +27,7 @@ export default function Navbar() {
   const [keyword, setKeyword] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   const searchBoxRef = useRef(null);
   const navigate = useNavigate();
   const prefix = `/${lang}`;
@@ -46,6 +47,16 @@ export default function Navbar() {
     }, 220);
     return () => clearTimeout(timer);
   }, [keyword]);
+
+  useEffect(() => {
+    if (!user) {
+      setUnreadMessages(0);
+      return;
+    }
+    apiRequest('/api/messages/unread-count')
+      .then((d) => setUnreadMessages(d.unreadCount || 0))
+      .catch(() => {});
+  }, [user, pathname]);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -98,8 +109,8 @@ export default function Navbar() {
 
       <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-3.5 md:grid-cols-[auto_1fr_auto] md:gap-5">
         <Link to={prefix} className="inline-flex w-fit items-center gap-2.5" aria-label="VietBridge Export">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#234332] font-serif text-sm font-bold text-white">VB</span>
-          <span className="font-serif text-xl font-bold tracking-tight text-[#234332]">VietBridge<span className="hidden sm:inline"> Export</span></span>
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#234332] text-sm font-extrabold tracking-tight text-white">VB</span>
+          <span className="text-xl font-extrabold tracking-tight text-[#234332]">VietBridge<span className="hidden sm:inline"> Export</span></span>
         </Link>
 
         <div ref={searchBoxRef} className="relative order-last col-span-2 md:order-none md:col-span-1">
@@ -147,6 +158,16 @@ export default function Navbar() {
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-semibold">
           {user && <NotificationBell lang={lang} />}
+          {user && (
+            <Link to={`${prefix}/messages`} aria-label={vi ? 'Tin nhắn xưởng' : 'Messages'} className="relative p-1.5 hover:text-brand-700" title={vi ? 'Tin nhắn xưởng' : 'Messages'}>
+              <MessageCircle size={19} aria-hidden="true" />
+              {unreadMessages > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#234332] px-1 text-[10px] font-bold text-white tabular-nums">
+                  {unreadMessages}
+                </span>
+              )}
+            </Link>
+          )}
           <Link to={`${prefix}/wishlist`} aria-label={vi ? 'Yêu thích' : 'Wishlist'} className="relative p-1.5 hover:text-rose-600" title={vi ? 'Yêu thích' : 'Wishlist'}>
             <Heart size={19} aria-hidden="true" />
             {wishlistIds.length > 0 && (

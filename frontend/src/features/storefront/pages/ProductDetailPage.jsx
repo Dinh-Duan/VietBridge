@@ -11,14 +11,17 @@ import {
   ArrowRight,
   CheckCircle2,
   Heart,
+  MessageCircle,
   MessageSquareQuote,
-  X
+  X,
+  ZoomIn
 } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 import ProductReviews from '../components/ProductReviews.jsx';
 import ProductQA from '../components/ProductQA.jsx';
+import ImageLightbox from '../components/ImageLightbox.jsx';
 import { quantityLimit, unitPrice } from '../cartPricing.js';
 
 export default function ProductDetailPage() {
@@ -44,6 +47,7 @@ export default function ProductDetailPage() {
   const [estimateStatus, setEstimateStatus] = useState('loading');
   const [attempt, setAttempt] = useState(0);
   const [imageIndex, setImageIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const stock = quantityLimit(product?.stock);
   const available = Math.max(0, stock - (cart.find((item) => item.productId === product?._id)?.qty || 0));
   const orderQty = Math.max(1, Math.min(qty, available || stock));
@@ -174,16 +178,27 @@ export default function ProductDetailPage() {
       <div className="grid lg:grid-cols-12 gap-8">
         {/* Left: Image & Specs */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="rounded-2xl overflow-hidden bg-white border border-slate-200 aspect-[4/3]">
+          <div className="group relative rounded-2xl overflow-hidden bg-white border border-slate-200 aspect-[4/3]">
             <img
               src={product.images?.[imageIndex] || getFallbackProductImage(product.category)}
               alt={title}
+              onClick={() => setLightboxOpen(true)}
               onError={(e) => {
                 const fallback = getFallbackProductImage(product.category);
                 if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
               }}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover cursor-zoom-in transition duration-300 group-hover:scale-[1.02]"
             />
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900/75 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm hover:bg-slate-900"
+              aria-label={lang === 'vi' ? 'Phóng to ảnh sản phẩm' : 'Zoom product image'}
+            >
+              <ZoomIn size={14} />
+              {lang === 'vi' ? 'Phóng to' : 'Zoom'}
+              {product.images?.length > 1 ? ` (${imageIndex + 1}/${product.images.length})` : ''}
+            </button>
           </div>
           {product.images?.length > 1 && (
             <div className="flex flex-wrap gap-2">
@@ -332,6 +347,13 @@ export default function ProductDetailPage() {
                 <MessageSquareQuote size={14} />
                 {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Request Wholesale Quote'}
               </button>
+              <Link
+                to={`/${lang}/messages?sellerId=${encodeURIComponent(product.sellerId)}&productId=${encodeURIComponent(product._id)}`}
+                className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs"
+              >
+                <MessageCircle size={14} />
+                {lang === 'vi' ? 'Nhắn tin cho xưởng' : 'Chat with workshop'}
+              </Link>
             </div>
           </div>
 
@@ -526,6 +548,15 @@ export default function ProductDetailPage() {
             ))}
           </div>
         </section>
+      )}
+
+      {lightboxOpen && (
+        <ImageLightbox
+          images={product.images?.length ? product.images : [getFallbackProductImage(product.category)]}
+          initialIndex={imageIndex}
+          alt={title}
+          onClose={() => setLightboxOpen(false)}
+        />
       )}
     </div>
   );

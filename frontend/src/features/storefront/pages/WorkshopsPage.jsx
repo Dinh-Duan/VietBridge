@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, MapPin, ShieldCheck, Star, Store } from 'lucide-react';
+import { ArrowRight, MapPin, ShieldCheck, Star, Store, Users } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
 
@@ -68,10 +68,10 @@ export default function WorkshopsPage() {
                   </p>
                   <div className="mt-auto pt-3 border-t border-[#eceee4] flex items-center justify-between text-xs">
                     <span className="text-slate-600">
-                      <strong>{w.productCount}</strong> {vi ? 'sản phẩm' : 'items'} · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
+                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · <span className="inline-flex items-center gap-0.5"><Users size={12} /> <strong>{w.followerCount || 0}</strong></span> · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1 font-bold text-brand-800">
-                      {vi ? 'Xem xưởng' : 'Visit'} <ArrowRight size={14} />
+                      {w.isFollowing ? (vi ? 'Đang theo dõi' : 'Following') : (vi ? 'Xem xưởng' : 'Visit')} <ArrowRight size={14} />
                     </span>
                   </div>
                   {w.categories?.length > 0 && (
