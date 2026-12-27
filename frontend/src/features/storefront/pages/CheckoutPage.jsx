@@ -25,11 +25,12 @@ function checkoutPreferences() {
 }
 
 export default function CheckoutPage() {
-  const { user, lang, t, country, setCountry, countries, currency, formatPrice, cart, clearCart, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
+  const { user, lang, t, country, setCountry, countries, currency, formatPrice, cart, selectedCartItems, removeCartItems, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
   const [searchParams] = useSearchParams();
   const acceptedInquiryId = searchParams.get('inquiryId') || '';
+  const checkoutItems = selectedCartItems.length > 0 ? selectedCartItems : (acceptedInquiryId ? cart : []);
   const [preferences] = useState(checkoutPreferences);
   const [carrierCode, setCarrierCode] = useState(preferences.carrierCode || 'DHL');
   const [incoterms, setIncoterms] = useState(preferences.incoterms === 'DAP' ? 'DAP' : 'DDP');
@@ -79,7 +80,7 @@ export default function CheckoutPage() {
   }, [user, setCountry]);
 
   const request = JSON.stringify({
-    items: cart.map(({ productId, qty }) => ({ productId, qty })),
+    items: checkoutItems.map(({ productId, qty }) => ({ productId, qty })),
     countryCode: country,
     carrierCode,
     currency,
@@ -103,7 +104,7 @@ export default function CheckoutPage() {
   }, [carrierCode, incoterms, voucherCode, provider, completed]);
 
   useEffect(() => {
-    if (cart.length === 0) return;
+    if (checkoutItems.length === 0) return;
     const controller = new AbortController();
     const path = userId ? '/api/orders/prepare-payment' : '/api/pricing/estimate';
     apiRequest(path, { method: 'POST', body: request, signal: controller.signal })
@@ -112,7 +113,7 @@ export default function CheckoutPage() {
         if (err.name !== 'AbortError') setPricing({ key: requestKey, error: err.message });
       });
     return () => controller.abort();
-  }, [cart.length, request, requestKey, userId]);
+  }, [checkoutItems.length, request, requestKey, userId]);
 
   useEffect(() => {
     completedRef.current = Boolean(completed);
@@ -203,7 +204,7 @@ export default function CheckoutPage() {
       });
       sessionStorage.removeItem('vb_campaign_voucher');
       setCompleted(response);
-      clearCart();
+      removeCartItems(checkoutItems.map((i) => i.productId));
       window.scrollTo({ top: 0, behavior: 'instant' });
     } catch (err) {
       if (err.code === 'PAYMENT_INTEGRITY_FAILED') {
@@ -237,11 +238,17 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!cart.length) {
+  if (!checkoutItems.length) {
     return (
-      <div className="shop-container py-12 text-center">
-        <h1 className="shop-title mb-5 text-4xl">{vi ? 'Giỏ hàng đang trống' : 'Your cart is empty'}</h1>
-        <Link to={`${prefix}/catalog`} className="shop-button">{vi ? 'Xem sản phẩm' : 'Browse products'}</Link>
+      <div className="shop-container py-12 text-center space-y-4">
+        <h1 className="shop-title text-4xl">
+          {cart.length > 0
+            ? (vi ? 'Chưa có sản phẩm nào được chọn để thanh toán' : 'No items selected for checkout')
+            : (vi ? 'Giỏ hàng đang trống' : 'Your cart is empty')}
+        </h1>
+        <Link to={cart.length > 0 ? `${prefix}/cart` : `${prefix}/catalog`} className="shop-button">
+          {cart.length > 0 ? (vi ? 'Quay lại chọn sản phẩm trong giỏ' : 'Back to cart to select items') : (vi ? 'Xem sản phẩm' : 'Browse products')}
+        </Link>
       </div>
     );
   }
@@ -387,7 +394,7 @@ export default function CheckoutPage() {
             <FreeShippingBar subtotalUSD={quote.pricing.subtotalUSD} />
           )}
           <ul className="space-y-1 text-sm text-slate-700">
-            {cart.map((item) => <li key={item.productId} className="flex justify-between gap-3"><span>{item.name[lang]}</span><span className="shrink-0">× {item.qty}</span></li>)}
+            {checkoutItems.map((item) => <li key={item.productId} className="flex justify-between gap-3"><span>{item.name[lang]}</span><span className="shrink-0">× {item.qty}</span></li>)}
           </ul>
           <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-2">
             <label htmlFor="voucher" className="text-sm font-semibold">{vi ? 'Mã ưu đãi' : 'Promo code'}</label>
