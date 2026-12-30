@@ -28,7 +28,7 @@ export default function ProductDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const {
-    user, lang, t, country, setCountry, countries, currency, formatPrice, cart,
+    user, requireBuyerAuth, lang, t, country, setCountry, countries, currency, formatPrice, cart,
     addToCart, trackEvent, syncSeoHead, wishlistIds, toggleWishlist, compareItems,
     toggleCompare, recentlyViewed, recordRecentlyViewed, showToast
   } = useStorefront();
@@ -302,7 +302,7 @@ export default function ProductDetailPage() {
 
             {/* Qty + Action Buttons */}
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center border border-slate-300 rounded-xl overflow-hidden bg-white">
+              <div className="inline-flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white transition focus-within:border-brand-700 focus-within:ring-2 focus-within:ring-brand-700/20">
                 <button type="button" aria-label={lang === 'vi' ? 'Giảm số lượng' : 'Decrease quantity'} disabled={orderQty <= 1} onClick={() => setQty(orderQty - 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">−</button>
                 <input
                   type="number"
@@ -312,7 +312,7 @@ export default function ProductDetailPage() {
                   disabled={!available}
                   aria-label={lang === 'vi' ? 'Số lượng' : 'Quantity'}
                   onChange={(e) => setQty(Math.max(1, Math.min(available, Math.floor(Number(e.target.value) || 1))))}
-                  className="w-14 text-center text-sm font-bold focus:outline-none"
+                  className="shop-composite-input w-14 text-center text-sm font-bold focus:outline-none"
                 />
                 <button type="button" aria-label={lang === 'vi' ? 'Tăng số lượng' : 'Increase quantity'} disabled={orderQty >= available} onClick={() => setQty(orderQty + 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">+</button>
               </div>
@@ -343,12 +343,25 @@ export default function ProductDetailPage() {
                 <Scale size={14} />
                 {compareItems.some((c) => c._id === product._id) ? (lang === 'vi' ? 'Đang so sánh' : 'Comparing') : (lang === 'vi' ? 'So sánh' : 'Compare')}
               </button>
-              <button type="button" onClick={() => setRfqOpen(true)} className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs !border-amber-600 !text-amber-800 hover:!bg-amber-50">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!requireBuyerAuth('gửi yêu cầu báo giá sỉ (RFQ)', 'request a wholesale quote (RFQ)')) return;
+                  setRfqOpen(true);
+                }}
+                className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs !border-amber-600 !text-amber-800 hover:!bg-amber-50"
+              >
                 <MessageSquareQuote size={14} />
                 {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Request Wholesale Quote'}
               </button>
               <Link
                 to={`/${lang}/messages?sellerId=${encodeURIComponent(product.sellerId)}&productId=${encodeURIComponent(product._id)}`}
+                onClick={(e) => {
+                  const target = `/${lang}/messages?sellerId=${encodeURIComponent(product.sellerId)}&productId=${encodeURIComponent(product._id)}`;
+                  if (!requireBuyerAuth('nhắn tin trực tiếp với xưởng', 'chat with the workshop', target)) {
+                    e.preventDefault();
+                  }
+                }}
                 className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs"
               >
                 <MessageCircle size={14} />

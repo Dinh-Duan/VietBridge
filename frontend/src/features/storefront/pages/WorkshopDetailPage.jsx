@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { CheckCircle2, ChevronLeft, MapPin, MessageCircle, ShieldCheck, Star, Store, UserCheck, UserPlus, Users } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { useAuth } from '../../auth/AuthContext.jsx';
@@ -8,8 +8,7 @@ import ProductCard from '../components/ProductCard.jsx';
 
 export default function WorkshopDetailPage() {
   const { sellerId } = useParams();
-  const navigate = useNavigate();
-  const { user, lang, showToast } = useStorefront();
+  const { requireBuyerAuth, lang, showToast } = useStorefront();
   const { refreshSession } = useAuth();
   const vi = lang === 'vi';
   const [data, setData] = useState(null);
@@ -25,11 +24,7 @@ export default function WorkshopDetailPage() {
   }, [sellerId]);
 
   const toggleFollow = async () => {
-    if (!user) {
-      showToast(vi ? 'Vui lòng đăng nhập để theo dõi xưởng.' : 'Please sign in to follow workshops.', 'error');
-      navigate(`/${lang}/auth`, { state: { from: `/${lang}/workshops/${sellerId}` } });
-      return;
-    }
+    if (!requireBuyerAuth('theo dõi xưởng và làng nghề', 'follow workshops')) return;
     if (!data?.workshop || followBusy) return;
     setFollowBusy(true);
     const currentlyFollowing = Boolean(data.workshop.isFollowing);
@@ -119,6 +114,12 @@ export default function WorkshopDetailPage() {
             </button>
             <Link
               to={`/${lang}/messages?sellerId=${encodeURIComponent(workshop._id)}`}
+              onClick={(e) => {
+                const target = `/${lang}/messages?sellerId=${encodeURIComponent(workshop._id)}`;
+                if (!requireBuyerAuth('nhắn tin trực tiếp với xưởng', 'message this workshop', target)) {
+                  e.preventDefault();
+                }
+              }}
               className="shop-button-outline"
             >
               <MessageCircle size={16} />

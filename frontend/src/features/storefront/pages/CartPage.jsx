@@ -8,6 +8,7 @@ import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
 export default function CartPage() {
   const {
+    user,
     cart,
     selectedCartItems,
     selectedCartCount,
@@ -26,6 +27,33 @@ export default function CartPage() {
   const prefix = `/${lang}`;
   const allSelected = cart.length > 0 && selectedCartItems.length === cart.length;
   const subtotal = selectedCartItems.reduce((sum, item) => sum + unitPrice(item, item.qty) * item.qty, 0);
+
+  if (!user) {
+    return (
+      <div className="shop-container space-y-8 py-8 sm:py-12">
+        <div>
+          <Link to={`${prefix}/catalog`} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
+            <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}
+          </Link>
+          <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Giỏ hàng' : 'Shopping cart'}</h1>
+        </div>
+        <div className="shop-panel grid justify-items-center gap-3 px-4 py-14 text-center">
+          <ShoppingBag size={34} className="text-brand-700" aria-hidden="true" />
+          <p className="font-bold text-slate-900">
+            {vi ? 'Vui lòng đăng nhập để sử dụng giỏ hàng.' : 'Please sign in to use your shopping cart.'}
+          </p>
+          <p className="max-w-md text-sm text-slate-600">
+            {vi
+              ? 'Đăng nhập tài khoản khách hàng để thêm sản phẩm, lưu mua sau, áp mã ưu đãi và thanh toán xuất khẩu.'
+              : 'Sign in with a buyer account to add items, save for later, apply vouchers, and place export orders.'}
+          </p>
+          <Link to={`${prefix}/auth`} state={{ from: `${prefix}/cart` }} className="shop-button mt-1">
+            {vi ? 'Đăng nhập / Tạo tài khoản' : 'Sign in / Register'}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="shop-container space-y-8 py-8 sm:py-12">

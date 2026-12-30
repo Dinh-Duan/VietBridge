@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { LogIn, ShieldAlert, X } from 'lucide-react';
 import { apiRequest, formatMoneyFromUSD } from '../../utils/api.js';
 import { translations } from '../../i18n/translations.js';
 import { useAuth } from '../auth/AuthContext.jsx';
@@ -40,6 +42,10 @@ function captureUtmParams() {
 export function StorefrontProvider({ children }) {
   const { user, logout } = useAuth();
   const showToast = useNotice();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isCustomer = user?.role === 'customer';
+  const [authPrompt, setAuthPrompt] = useState(null);
   const [lang, setLangState] = useState(() => {
     const segment = window.location.pathname.split('/')[1];
     if (segment === 'vi' || segment === 'en') return segment;
@@ -231,66 +237,91 @@ export function StorefrontProvider({ children }) {
       .catch(() => {});
   }, []);
 
-  // Merge guest wishlist onto server when signing in (fixes BUG-06!)
+  // Sync wishlist directly with authenticated buyer account (guests cannot persist wishlist)
   useEffect(() => {
-    if (!user?.wishlist || !Array.isArray(user.wishlist)) return;
-    const serverIds = user.wishlist.map((id) => String(id._id || id));
-    let guestIds = [];
-    try {
-      const raw = JSON.parse(localStorage.getItem('vb_wishlist') || '[]');
-      if (Array.isArray(raw)) guestIds = raw.map(String);
-    } catch {
-      guestIds = [];
-    }
-    const missingOnServer = guestIds.filter((id) => id && !serverIds.includes(id));
-    if (missingOnServer.length === 0) {
-      setWishlistIds(serverIds);
-      localStorage.setItem('vb_wishlist', JSON.stringify(serverIds));
+    if (!user || user.role !== 'customer') {
+      setWishlistIds([]);
       return;
     }
-    Promise.allSettled(
-      missingOnServer.map((id) => apiRequest(`/api/auth/wishlist/${id}`, { method: 'POST' }))
-    ).then(() => {
-      apiRequest('/api/auth/wishlist')
-        .then((res) => {
-          const synced = (res.products || []).map((p) => String(p._id));
-          setWishlistIds(synced);
-          localStorage.setItem('vb_wishlist', JSON.stringify(synced));
-        })
-        .catch(() => {
-          const merged = [...new Set([...serverIds, ...missingOnServer])];
-          setWishlistIds(merged);
-          localStorage.setItem('vb_wishlist', JSON.stringify(merged));
-        });
-    });
+    if (!Array.isArray(user.wishlist)) return;
+    const serverIds = user.wishlist.map((id) => String(id._id || id));
+    setWishlistIds(serverIds);
+    localStorage.setItem('vb_wishlist', JSON.stringify(serverIds));
   }, [user]);
+
+  const requireBuyerAuth = useCallback(
+    (actionVi, actionEn, returnToOverride = '') => {
+      if (!user) {
+        const returnTo = returnToOverride || `${location.pathname}${location.search}`;
+        const message =
+          lang === 'vi'
+            ? `Vui lòng đăng nhập để ${actionVi}.`
+            : `Please sign in to ${actionEn}.`;
+        setAuthPrompt({
+          id: Date.now(),
+          title: lang === 'vi' ? 'Yêu cầu đăng nhập' : 'Sign in required',
+          message,
+          returnTo
+        });
+        return false;
+      }
+      if (user.role !== 'customer') {
+        showToast(
+          lang === 'vi'
+            ? 'Tính năng này chỉ dành cho tài khoản khách mua hàng (Buyer).'
+            : 'This action is only available for buyer accounts.',
+          'error'
+        );
+        return false;
+      }
+      return true;
+    },
+    [lang, location.pathname, location.search, showToast, user]
+  );
+
+  useEffect(() => {
+    if (user && authPrompt) setAuthPrompt(null);
+  }, [user, authPrompt]);
+
+  useEffect(() => {
+    if (!authPrompt) return undefined;
+    const timer = window.setTimeout(() => setAuthPrompt(null), 6000);
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setAuthPrompt(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [authPrompt]);
 
   const toggleWishlist = useCallback(
     async (productId) => {
+      if (!requireBuyerAuth('lưu sản phẩm yêu thích', 'save items to your wishlist')) return false;
       const id = String(productId);
       const exists = wishlistIds.includes(id);
       const nextLocal = exists ? wishlistIds.filter((x) => x !== id) : [...wishlistIds, id];
       setWishlistIds(nextLocal);
       localStorage.setItem('vb_wishlist', JSON.stringify(nextLocal));
 
-      if (user) {
-        try {
-          const data = await apiRequest(`/api/auth/wishlist/${id}`, {
-            method: exists ? 'DELETE' : 'POST'
-          });
-          setWishlistIds(data.wishlist || nextLocal);
-          localStorage.setItem('vb_wishlist', JSON.stringify(data.wishlist || nextLocal));
-        } catch {
-          // keep local state silently if network blip
-        }
+      try {
+        const data = await apiRequest(`/api/auth/wishlist/${id}`, {
+          method: exists ? 'DELETE' : 'POST'
+        });
+        setWishlistIds(data.wishlist || nextLocal);
+        localStorage.setItem('vb_wishlist', JSON.stringify(data.wishlist || nextLocal));
+      } catch {
+        // keep local state silently if network blip
       }
       showToast(
         exists
           ? (lang === 'vi' ? 'Đã bỏ khỏi danh sách yêu thích' : 'Removed from wishlist')
           : (lang === 'vi' ? 'Đã lưu vào danh sách yêu thích' : 'Saved to wishlist')
       );
+      return true;
     },
-    [lang, showToast, user, wishlistIds]
+    [lang, requireBuyerAuth, showToast, wishlistIds]
   );
 
   // Side-by-side Product Compare (up to 4 products)
@@ -472,6 +503,7 @@ export function StorefrontProvider({ children }) {
 
   const addToCart = useCallback(
     (product, qty = 1) => {
+      if (!requireBuyerAuth('thêm sản phẩm vào giỏ hàng', 'add items to your cart')) return false;
       const limit = quantityLimit(product.stock);
       const inCart = cart.find((item) => item.productId === product._id)?.qty || 0;
       const added = Math.min(Math.floor(Number(qty) || 0), limit - inCart);
@@ -520,7 +552,7 @@ export function StorefrontProvider({ children }) {
       );
       return true;
     },
-    [cart, lang, showToast, trackEvent]
+    [cart, lang, requireBuyerAuth, showToast, trackEvent]
   );
 
   const updateCartQty = useCallback((productId, qty) => {
@@ -554,6 +586,7 @@ export function StorefrontProvider({ children }) {
 
   const saveForLater = useCallback(
     (productId) => {
+      if (!requireBuyerAuth('quản lý giỏ hàng', 'manage your cart')) return;
       const target = cart.find((i) => i.productId === productId);
       if (!target) return;
       setCart((prev) => prev.filter((i) => i.productId !== productId));
@@ -563,11 +596,12 @@ export function StorefrontProvider({ children }) {
       });
       showToast(lang === 'vi' ? 'Đã chuyển sang mục Lưu mua sau' : 'Moved to Saved for later');
     },
-    [cart, lang, showToast]
+    [cart, lang, requireBuyerAuth, showToast]
   );
 
   const moveSavedToCart = useCallback(
     (productId) => {
+      if (!requireBuyerAuth('quản lý giỏ hàng', 'manage your cart')) return;
       const target = savedForLater.find((i) => i.productId === productId);
       if (!target) return;
       setSavedForLater((prev) => prev.filter((i) => i.productId !== productId));
@@ -585,7 +619,7 @@ export function StorefrontProvider({ children }) {
       });
       showToast(lang === 'vi' ? 'Đã chuyển lại vào giỏ hàng' : 'Moved back to your cart');
     },
-    [lang, savedForLater, showToast]
+    [lang, requireBuyerAuth, savedForLater, showToast]
   );
 
   const removeSavedForLater = useCallback((productId) => {
@@ -601,8 +635,11 @@ export function StorefrontProvider({ children }) {
   );
 
   const currentCountryConfig = countries.find((c) => c.code === country) || null;
-  const cartCount = cart.reduce((sum, i) => sum + i.qty, 0);
-  const selectedCartItems = cart.filter((i) => i.selected !== false);
+  const visibleCart = isCustomer ? cart : [];
+  const visibleSavedForLater = isCustomer ? savedForLater : [];
+  const visibleWishlistIds = isCustomer ? wishlistIds : [];
+  const cartCount = visibleCart.reduce((sum, i) => sum + i.qty, 0);
+  const selectedCartItems = visibleCart.filter((i) => i.selected !== false);
   const selectedCartCount = selectedCartItems.reduce((sum, i) => sum + i.qty, 0);
 
   return (
@@ -610,6 +647,7 @@ export function StorefrontProvider({ children }) {
       value={{
         user,
         logout,
+        requireBuyerAuth,
         lang,
         setLang,
         t,
@@ -625,18 +663,18 @@ export function StorefrontProvider({ children }) {
         utm,
         setUtm,
         affiliateCode,
-        wishlistIds,
+        wishlistIds: visibleWishlistIds,
         toggleWishlist,
         compareItems,
         toggleCompare,
         clearCompare,
         recentlyViewed,
         recordRecentlyViewed,
-        cart,
+        cart: visibleCart,
         cartCount,
         selectedCartItems,
         selectedCartCount,
-        savedForLater,
+        savedForLater: visibleSavedForLater,
         addToCart,
         updateCartQty,
         removeFromCart,
@@ -654,6 +692,53 @@ export function StorefrontProvider({ children }) {
       }}
     >
       {children}
+      {authPrompt && (
+        <div
+          role="alert"
+          className="fixed right-4 top-4 z-50 w-[min(23rem,calc(100vw-2rem))] rounded-xl border border-amber-200 bg-white p-3.5 shadow-xl ring-1 ring-slate-900/5"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-700">
+              <ShieldAlert size={17} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-extrabold text-[#1F3D2E]">{authPrompt.title}</p>
+                <button
+                  type="button"
+                  aria-label={lang === 'vi' ? 'Đóng' : 'Close'}
+                  onClick={() => setAuthPrompt(null)}
+                  className="-mr-1 -mt-1 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{authPrompt.message}</p>
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = authPrompt.returnTo;
+                    setAuthPrompt(null);
+                    navigate(`/${lang}/auth`, { state: { from: target } });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#234332] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#173b28]"
+                >
+                  <LogIn size={13} aria-hidden="true" />
+                  {lang === 'vi' ? 'Đăng nhập ngay' : 'Sign in now'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthPrompt(null)}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  {lang === 'vi' ? 'Để sau' : 'Later'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </StorefrontContext.Provider>
   );
 }

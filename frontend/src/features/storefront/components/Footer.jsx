@@ -73,7 +73,7 @@ export default function Footer() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="min-w-0 flex-1 rounded-lg bg-white/10 border border-white/20 px-3 py-2 text-xs text-white placeholder:text-white/60 outline-none focus:border-white"
+              className="shop-composite-input min-w-0 flex-1 rounded-lg bg-white/10 border border-white/20 px-3 py-2 text-xs text-white placeholder:text-white/60 outline-none transition focus:border-white focus:ring-2 focus:ring-white/30"
             />
             <button type="submit" disabled={submitting} aria-label={vi ? 'Đăng ký' : 'Subscribe'} className="rounded-lg bg-[#e7ecdf] px-3 py-2 text-[#1d3026] font-bold hover:bg-white">
               <Send size={15} />

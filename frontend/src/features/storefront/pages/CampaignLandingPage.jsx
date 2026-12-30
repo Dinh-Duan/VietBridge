@@ -7,7 +7,7 @@ import ProductCard from '../components/ProductCard.jsx';
 
 export default function CampaignLandingPage() {
   const { slug } = useParams();
-  const { lang, t, setCountry, setCurrency, trackEvent, syncSeoHead, showToast } = useStorefront();
+  const { requireBuyerAuth, lang, t, setCountry, setCurrency, trackEvent, syncSeoHead, showToast } = useStorefront();
   const [campaign, setCampaign] = useState(null);
   const [products, setProducts] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -46,6 +46,7 @@ export default function CampaignLandingPage() {
 
   const copyCode = () => {
     if (!campaign) return;
+    if (!requireBuyerAuth('lưu mã ưu đãi cho đơn hàng', 'save promo codes for checkout')) return;
     sessionStorage.setItem('vb_campaign_voucher', campaign.voucherCode);
     navigator.clipboard?.writeText(campaign.voucherCode).catch(() => {});
     setCopied(true);

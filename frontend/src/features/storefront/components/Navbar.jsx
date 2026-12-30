@@ -114,7 +114,10 @@ export default function Navbar() {
         </Link>
 
         <div ref={searchBoxRef} className="relative order-last col-span-2 md:order-none md:col-span-1">
-          <form onSubmit={submitSearch} className="flex min-w-0 items-center rounded-lg border border-[#d9e0d5] bg-[#f7f8f4]">
+          <form
+            onSubmit={submitSearch}
+            className="flex min-w-0 items-center overflow-hidden rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] transition focus-within:border-brand-700 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-700/20"
+          >
             <Search size={18} className="ml-3 shrink-0 text-brand-700" aria-hidden="true" />
             <input
               aria-label={vi ? 'Tìm sản phẩm' : 'Search products'}
@@ -122,7 +125,7 @@ export default function Navbar() {
               onFocus={() => setSuggestOpen(true)}
               onChange={(e) => { setKeyword(e.target.value); setSuggestOpen(true); }}
               placeholder={vi ? 'Tìm gốm, mây tre, cà phê, mã HS…' : 'Search ceramics, rattan, coffee, HS code…'}
-              className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
+              className="shop-composite-input h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
             />
             <button type="submit" aria-label={vi ? 'Tìm kiếm' : 'Search'} className="p-2.5 text-brand-800 hover:bg-brand-50"><ArrowRight size={17} /></button>
           </form>

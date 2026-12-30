@@ -6,7 +6,7 @@ import { apiRequest, uploadImages } from '../../../utils/api.js';
 import ImageLightbox from './ImageLightbox.jsx';
 
 export default function ProductReviews({ productSlug }) {
-  const { user, lang, showToast } = useStorefront();
+  const { user, requireBuyerAuth, lang, showToast } = useStorefront();
   const vi = lang === 'vi';
   const [reviews, setReviews] = useState([]);
   const [summary, setSummary] = useState({
@@ -97,10 +97,7 @@ export default function ProductReviews({ productSlug }) {
   };
 
   const toggleHelpful = async (reviewId) => {
-    if (!user) {
-      showToast(vi ? 'Vui lòng đăng nhập để bình chọn hữu ích.' : 'Please sign in to mark a review helpful.', 'error');
-      return;
-    }
+    if (!requireBuyerAuth('bình chọn đánh giá hữu ích', 'mark reviews as helpful')) return;
     try {
       const data = await apiRequest(`/api/products/reviews/${reviewId}/helpful`, { method: 'POST' });
       setReviews((prev) =>

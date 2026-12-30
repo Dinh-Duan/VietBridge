@@ -5,12 +5,12 @@ import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 
 export default function VouchersPage() {
-  const { lang, country, showToast } = useStorefront();
+  const { user, requireBuyerAuth, lang, country, showToast } = useStorefront();
   const navigate = useNavigate();
   const vi = lang === 'vi';
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [savedCode, setSavedCode] = useState(() => sessionStorage.getItem('vb_campaign_voucher') || '');
+  const [savedCode, setSavedCode] = useState(() => (user ? sessionStorage.getItem('vb_campaign_voucher') || '' : ''));
 
   useEffect(() => {
     apiRequest('/api/pricing/vouchers')
@@ -19,11 +19,17 @@ export default function VouchersPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    setSavedCode(user ? sessionStorage.getItem('vb_campaign_voucher') || '' : '');
+  }, [user]);
+
   const saveAndApply = (code) => {
+    if (!requireBuyerAuth('lưu và sử dụng mã ưu đãi', 'save and use vouchers')) return false;
     sessionStorage.setItem('vb_campaign_voucher', code);
     setSavedCode(code);
     navigator.clipboard?.writeText(code).catch(() => {});
     showToast(vi ? `Đã lưu mã ${code} để áp dụng khi thanh toán!` : `Saved promo code ${code} for checkout!`);
+    return true;
   };
 
   return (
@@ -69,7 +75,7 @@ export default function VouchersPage() {
                   <button type="button" onClick={() => saveAndApply(v.code)} className={isSaved ? 'shop-button flex-1 text-xs' : 'shop-button-outline flex-1 text-xs'}>
                     {isSaved ? <><Check size={14} /> {vi ? 'Đã lưu mã' : 'Saved'}</> : <><Copy size={14} /> {vi ? 'Lưu mã' : 'Save code'}</>}
                   </button>
-                  <button type="button" onClick={() => { saveAndApply(v.code); navigate(`/${lang}/checkout`); }} className="shop-button text-xs">
+                  <button type="button" onClick={() => { if (saveAndApply(v.code)) navigate(`/${lang}/checkout`); }} className="shop-button text-xs">
                     {vi ? 'Dùng ngay' : 'Use'}
                   </button>
                 </div>

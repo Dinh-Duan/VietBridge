@@ -45,7 +45,8 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
   if (user) {
     const from = location.state?.from;
     const scope = portal?.home || `/${lang}`;
-    const requested = user.role === role && typeof from === 'string' && from.startsWith(`${scope}/`) &&
+    const requested = user.role === role && typeof from === 'string' &&
+      (from === scope || from.startsWith(`${scope}/`) || from.startsWith(`${scope}?`)) &&
       !from.includes('\\') && !from.startsWith(`${scope}/login`) && !from.startsWith(`${scope}/auth`);
     return <Navigate to={requested ? from : roleHome(user.role, lang)} replace />;
   }
