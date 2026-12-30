@@ -66,6 +66,7 @@ export default function OrdersPage() {
   const [returnSaving, setReturnSaving] = useState(false);
   const [confirmingDelivery, setConfirmingDelivery] = useState(false);
   const [justDeliveredOrder, setJustDeliveredOrder] = useState('');
+  const [retryingDocId, setRetryingDocId] = useState('');
   const [evidenceLightbox, setEvidenceLightbox] = useState(null);
   const userId = user?.id;
   const filteredOrders = orders.filter((o) => {
@@ -88,6 +89,26 @@ export default function OrdersPage() {
   const canCancel = selectedOrder && ['paid', 'processing', 'packed'].includes(selectedOrder.status);
   const canConfirmDelivery = selectedOrder && ['in_transit', 'cleared'].includes(selectedOrder.status);
   const canReturn = selectedOrder && ['delivered', 'in_transit', 'cleared'].includes(selectedOrder.status) && !existingReturn;
+
+  const handleRetryDocument = async (order) => {
+    if (!order?._id || retryingDocId) return;
+    setRetryingDocId(order._id);
+    try {
+      const res = await apiRequest(`/api/orders/${order._id}/retry-post-actions`, { method: 'POST' });
+      if (res?.order) {
+        setOrders((prev) => prev.map((o) => (o._id === order._id ? res.order : o)));
+      }
+      if (res?.postCheckoutStatus?.documentStatus === 'ready') {
+        showToast(vi ? 'Chứng từ hải quan đã sẵn sàng!' : 'Customs documents are ready!');
+      } else {
+        showToast(vi ? 'Chứng từ vẫn đang được xử lý, vui lòng thử lại sau.' : 'Documents are still generating, please retry shortly.', 'info');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setRetryingDocId('');
+    }
+  };
 
   const handleBuyAgain = () => {
     if (!selectedOrder?.items?.length) return;
@@ -249,7 +270,14 @@ export default function OrdersPage() {
   const destCfg = selectedOrder
     ? countries.find((c) => c.code === selectedOrder.destinationCountry)
     : null;
-  const docNumber = selectedOrder && (selectedOrder.documentNumber || `INV-${selectedOrder.orderNumber.replace(/^VB-/, '')}`);
+  const isDocPending = Boolean(
+    selectedOrder &&
+    !selectedOrder.documentNumber &&
+    ['pending', 'failed'].includes(selectedOrder.postCheckout?.documentStatus)
+  );
+  const docNumber = !isDocPending && selectedOrder
+    ? (selectedOrder.documentNumber || `INV-${selectedOrder.orderNumber.replace(/^VB-/, '')}`)
+    : '';
 
   return (
     <div className="shop-container space-y-6 py-8 sm:py-12">
@@ -448,8 +476,23 @@ export default function OrdersPage() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <a href={`/api/documents/${docNumber}/pdf`} className="shop-button"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
-                <Link to={`/${lang}/verify/${docNumber}`} className="shop-button-outline"><ShieldCheck size={16} /> {t.nav.verify}</Link>
+                {docNumber ? (
+                  <>
+                    <a href={`/api/documents/${docNumber}/pdf`} className="shop-button"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
+                    <Link to={`/${lang}/verify/${docNumber}`} className="shop-button-outline"><ShieldCheck size={16} /> {t.nav.verify}</Link>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={retryingDocId === selectedOrder._id}
+                    onClick={() => handleRetryDocument(selectedOrder)}
+                    className="shop-button-outline !border-amber-400 !bg-amber-50 !text-amber-900"
+                  >
+                    {retryingDocId === selectedOrder._id
+                      ? (vi ? 'Đang tải lại chứng từ…' : 'Refreshing documents…')
+                      : (vi ? 'Đang tạo chứng từ · Tải lại trạng thái' : 'Generating documents · Refresh')}
+                  </button>
+                )}
                 <button type="button" onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
                 {selectedOrder.items?.[0]?.sellerId && (
                   <Link

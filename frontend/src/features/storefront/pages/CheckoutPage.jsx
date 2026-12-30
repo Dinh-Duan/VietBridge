@@ -43,6 +43,7 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState('');
   const [completed, setCompleted] = useState(null);
+  const [retryingDoc, setRetryingDoc] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const submitLock = useRef(false);
   const checkoutTracked = useRef(false);
@@ -219,8 +220,26 @@ export default function CheckoutPage() {
     }
   };
 
+  const retryCompletedDocuments = async () => {
+    if (!completed?.order?._id || retryingDoc) return;
+    setRetryingDoc(true);
+    try {
+      const refreshed = await apiRequest(`/api/orders/${completed.order._id}/retry-post-actions`, { method: 'POST' });
+      setCompleted((prev) => ({
+        ...(prev || {}),
+        ...refreshed
+      }));
+    } catch {
+      // Keep pending state visible so buyer can retry again
+    } finally {
+      setRetryingDoc(false);
+    }
+  };
+
   if (completed) {
-    const { order, customsDocument } = completed;
+    const { order, customsDocument, postCheckoutStatus } = completed;
+    const docNumber = customsDocument?.docNumber || (postCheckoutStatus?.documentStatus === 'ready' ? order.documentNumber : '');
+    const docPending = !docNumber;
     return (
       <div className="shop-container py-10">
         <section className="shop-panel mx-auto max-w-2xl p-6 sm:p-10">
@@ -228,10 +247,36 @@ export default function CheckoutPage() {
           <h1 className="shop-title text-4xl">{vi ? 'Đặt hàng thành công' : 'Order placed'}</h1>
           <p className="mt-3 text-sm text-slate-600">{order.orderNumber} · {order.destinationCountry} · {order.carrierName}</p>
           <p className="mt-4 text-lg font-bold">{formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang)}</p>
+          {docPending && (
+            <div role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950 space-y-2">
+              <div className="font-bold">
+                {vi ? 'Đơn hàng đã được ghi nhận — Đang tạo chứng từ hải quan' : 'Order received — Generating customs documents'}
+              </div>
+              <p className="text-xs text-amber-900">
+                {vi
+                  ? 'Bạn không cần đặt lại đơn. Hệ thống đang hoàn tất hóa đơn ký số RSA-2048 và lịch email xác nhận.'
+                  : 'No need to reorder. Our server is finalizing your RSA-2048 customs invoice and confirmation email.'}
+              </p>
+              <button
+                type="button"
+                disabled={retryingDoc}
+                onClick={retryCompletedDocuments}
+                className="shop-button-outline !py-1.5 text-xs"
+              >
+                {retryingDoc
+                  ? (vi ? 'Đang kiểm tra lại…' : 'Checking status…')
+                  : (vi ? 'Tải lại trạng thái chứng từ' : 'Refresh document status')}
+              </button>
+            </div>
+          )}
           <div className="mt-6 flex flex-wrap gap-2">
             <Link to={`${prefix}/orders?order=${encodeURIComponent(order.orderNumber)}`} className="shop-button">{vi ? 'Theo dõi đơn' : 'Track order'}</Link>
-            <a href={`/api/documents/${customsDocument.docNumber}/pdf`} className="shop-button-outline"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
-            <Link to={`${prefix}/verify/${customsDocument.docNumber}`} className="shop-button-outline">{t.nav.verify}</Link>
+            {docNumber && (
+              <>
+                <a href={`/api/documents/${docNumber}/pdf`} className="shop-button-outline"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
+                <Link to={`${prefix}/verify/${docNumber}`} className="shop-button-outline">{t.nav.verify}</Link>
+              </>
+            )}
           </div>
         </section>
       </div>
