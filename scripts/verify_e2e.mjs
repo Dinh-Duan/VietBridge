@@ -49,7 +49,7 @@ function assert(cond, msg) {
 }
 
 async function main() {
-  console.log('=== VietBridge Export Full E2E Verification (ECC Phase 4) ===');
+  console.log('=== VietBridge Export Full E2E Verification ===');
 
   // 1. Health & Live FX API
   const health = await req('/api/health');

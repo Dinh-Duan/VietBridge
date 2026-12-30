@@ -43,7 +43,7 @@ flowchart LR
 
 | Khu vực | Thành phần chính |
 | --- | --- |
-| Frontend (`frontend/src/`) | [App.jsx](../frontend/src/App.jsx) khai báo toàn bộ tuyến công khai và 3 cổng nội bộ lazy-load. [StorefrontContext.jsx](../frontend/src/features/storefront/StorefrontContext.jsx) quản lý ngôn ngữ, tiền tệ, giỏ chọn món + lưu mua sau, wishlist, so sánh, UTM, affiliate ref và event tracking. [echarts.js](../frontend/src/utils/echarts.js) đăng ký có chọn lọc `echarts/core` cho 8 biểu đồ BI và `RouteMap`. |
+| Frontend (`frontend/src/`) | [App.jsx](../frontend/src/App.jsx) khai báo toàn bộ tuyến công khai và 3 cổng nội bộ lazy-load. [StorefrontContext.jsx](../frontend/src/features/storefront/StorefrontContext.jsx) quản lý ngôn ngữ, tiền tệ, giỏ chọn món + lưu mua sau, wishlist, so sánh, UTM, affiliate ref và event tracking. [EChartBox.jsx](../frontend/src/components/EChartBox.jsx) và [AdminChart.jsx](../frontend/src/features/admin/AdminChart.jsx) tải có chọn lọc `echarts/core` theo từng tính năng cho 8 biểu đồ BI và `RouteMap`. |
 | Backend (`backend/src/`) | [index.js](../backend/src/index.js) khởi tạo Express, 16 nhóm REST routes, Socket.IO, MongoDB, seed tự động khi trống, startup recovery cho đơn chưa xong chứng từ/email và `emailScheduler`. Các service nghiệp vụ gồm `landedCostService`, `documentService`, `checkoutRecoveryService`, `settlementService`, `analyticsService`, `emailService`, `exchangeRateService`, `paymentService`, `notificationService`, `auditService`, `realtimeService`. |
 | Dữ liệu & Kiểm thử | **21 Mongoose models** trong `backend/src/models/`, **16 route modules** trong `backend/src/routes/`, [seedData.js](../backend/src/seed/seedData.js), cùng 4 bộ kiểm thử tự động: [verify_e2e.mjs](../scripts/verify_e2e.mjs), [test_checkout_recovery.mjs](../scripts/test_checkout_recovery.mjs), [test_settlement_payouts.mjs](../scripts/test_settlement_payouts.mjs) và [test_analytics_kpis.mjs](../scripts/test_analytics_kpis.mjs). |
 
@@ -81,7 +81,7 @@ flowchart LR
 
 ## 5. Kết quả kiểm thử, hiệu năng và nghiệm thu (`31/12/2026`)
 
-Chi tiết đầy đủ nằm tại [VERIFICATION-REPORT.md](ecc/VERIFICATION-REPORT.md). Tóm tắt các kết quả thực đo:
+Tóm tắt các kết quả kiểm thử thực đo:
 
 - **Kiểm tra cú pháp (`node --check`):** `0` lỗi trên toàn bộ `backend/src/**/*.js` và `scripts/*.mjs`.
 - **Kiểm thử tự động trên DB in-memory độc lập (162/162 PASS, 0 bỏ qua):**
