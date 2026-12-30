@@ -87,6 +87,10 @@ const orderSchema = new mongoose.Schema(
     },
     customsHours: { type: Number, default: 0 },
     transitHours: { type: Number, default: 0 },
+    readySellerIds: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+      default: []
+    },
     timeline: { type: [timelineSchema], default: [] },
     payment: {
       provider: { type: String, enum: ['stripe_sandbox', 'vietqr_dynamic', 'vnpay_sandbox'], default: 'stripe_sandbox' },

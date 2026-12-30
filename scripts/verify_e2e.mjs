@@ -597,38 +597,202 @@ async function main() {
   }, sellerCookie);
   assert(revReply.status === 200 && revReply.data.review?.sellerReply?.text?.includes('Vietnamese craft village'), 'Seller replied to buyer review via PATCH /api/products/reviews/:id/reply');
 
-  // Seller Ready-to-Ship on a paid order belonging to this seller
-  const sellerOrdList = await req('/api/orders/seller', {}, sellerCookie);
-  const paidSellerOrd = sellerOrdList.data.orders.find((o) => ['paid', 'processing'].includes(o.status));
-  if (paidSellerOrd) {
-    const readyRes = await req(`/api/orders/${paidSellerOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
-    assert(readyRes.status === 200 && readyRes.data.order.status === 'packed', `Seller marked order ${paidSellerOrd.orderNumber} Ready to Ship (packed)`);
-  } else {
-    // Create a fresh paid order for seller's product and mark it Ready to Ship
-    const sellerMineProds = await req('/api/products/seller/mine', {}, sellerCookie);
-    const activeSellerProd = sellerMineProds.data.products.find((p) => p.isActive !== false && p.stock >= 1);
-    const rPrep = await req('/api/orders/prepare-payment', {
+  // Deterministic single-seller Ready-to-Ship + duplicate ALREADY_MARKED_READY check
+  const sellerMineProds = await req('/api/products/seller/mine', {}, sellerCookie);
+  const activeSellerProds = sellerMineProds.data.products.filter((p) => p.isActive !== false && p.stock >= 5);
+  const activeSellerProd1 = activeSellerProds[0];
+  const activeSellerProd2 = activeSellerProds[1] || activeSellerProd1;
+
+  async function createOrderForItems(itemsList, buyerC, idemPrefix) {
+    const prep = await req('/api/orders/prepare-payment', {
       method: 'POST',
-      body: { items: [{ productId: activeSellerProd._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
-    }, fbCookie);
-    const rOrd = await req('/api/orders/checkout', {
+      body: { items: itemsList, countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
+    }, buyerC);
+    if (prep.status !== 200) throw new Error(`prepare-payment failed (${prep.status}): ${JSON.stringify(prep.data)}`);
+    const ord = await req('/api/orders/checkout', {
       method: 'POST',
       body: {
-        items: [{ productId: activeSellerProd._id, qty: 1 }],
+        items: itemsList,
         countryCode: 'US',
         carrierCode: 'DHL',
         currency: 'USD',
         provider: 'stripe_sandbox',
-        orderRef: rPrep.data.orderRef,
-        timestamp: rPrep.data.timestamp,
-        hmacSignature: rPrep.data.hmacSignature,
-        clientClaimedTotalUSD: rPrep.data.serverTotalUSD,
-        idempotencyKey: `idem-ready-${Date.now()}`
+        orderRef: prep.data.orderRef,
+        timestamp: prep.data.timestamp,
+        hmacSignature: prep.data.hmacSignature,
+        clientClaimedTotalUSD: prep.data.serverTotalUSD,
+        idempotencyKey: `${idemPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
       }
-    }, fbCookie);
-    const readyRes = await req(`/api/orders/${rOrd.data.order._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
-    assert(readyRes.status === 200 && readyRes.data.order.status === 'packed', `Seller marked order ${rOrd.data.order.orderNumber} Ready to Ship (packed)`);
+    }, buyerC);
+    if (ord.status !== 201) throw new Error(`checkout failed (${ord.status}): ${JSON.stringify(ord.data)}`);
+    return ord.data.order;
   }
+
+  const singleSellerOrd = await createOrderForItems([{ productId: activeSellerProd1._id, qty: 1 }], fbCookie, 'idem-single-ready');
+  const readyRes = await req(`/api/orders/${singleSellerOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+  assert(
+    readyRes.status === 200 &&
+      readyRes.data.order.status === 'packed' &&
+      readyRes.data.workshopProgress?.readyCount === 1 &&
+      readyRes.data.workshopProgress?.totalWorkshops === 1,
+    `Single-seller order ${singleSellerOrd.orderNumber} packed after 1st workshop confirmation`
+  );
+  const dupSingleReady = await req(`/api/orders/${singleSellerOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+  assert(
+    dupSingleReady.status === 400 && dupSingleReady.data.error === 'ALREADY_MARKED_READY',
+    'Single-seller duplicate ready click even when packed returns 400 ALREADY_MARKED_READY'
+  );
+
+  // 18b. Multi-seller fulfillment: sequential, multi-line same workshop, non-member 403, Ops guard, concurrency, cancelled/terminal guards
+  const seller2Login = await req('/api/auth/login/seller', {
+    method: 'POST',
+    body: { email: 'battrang.ceramic@vietbridge.vn', password: 'Seller@123' }
+  });
+  assert(seller2Login.status === 200, 'Second workshop (Bat Trang) logged in for multi-seller tests');
+  const seller2Cookie = seller2Login.cookie;
+  const seller2Prods = await req('/api/products/seller/mine', {}, seller2Cookie);
+  const s2Prod = seller2Prods.data.products.find((p) => p.isActive !== false && p.stock >= 5);
+
+  const seller3Login = await req('/api/auth/login/seller', {
+    method: 'POST',
+    body: { email: 'vanphuc.silk@vietbridge.vn', password: 'Seller@123' }
+  });
+  const seller3Cookie = seller3Login.cookie;
+
+  // Multi-seller order with 2 lines from Seller 1 + 1 line from Seller 2 (2 unique workshops)
+  const multiSeqOrd = await createOrderForItems(
+    [
+      { productId: activeSellerProd1._id, qty: 1 },
+      ...(activeSellerProd2._id !== activeSellerProd1._id ? [{ productId: activeSellerProd2._id, qty: 1 }] : []),
+      { productId: s2Prod._id, qty: 1 }
+    ],
+    fbCookie,
+    'idem-multi-seq'
+  );
+
+  // Non-member seller -> 403
+  const outsiderRes = await req(`/api/orders/${multiSeqOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, seller3Cookie);
+  assert(outsiderRes.status === 403, 'Unrelated workshop blocked from marking order ready (403)');
+
+  // Ops cannot bypass incomplete workshops to packed/in_transit
+  const opsBypass = await req(`/api/orders/${multiSeqOrd._id}/status`, {
+    method: 'PATCH',
+    body: { status: 'packed', location: 'HCMC Hub', note: 'Attempt bypass' }
+  }, opCookie);
+  assert(
+    opsBypass.status === 400 && opsBypass.data.error === 'WORKSHOPS_NOT_ALL_READY',
+    'Ops blocked from skipping incomplete multi-seller workshops to packed (400 WORKSHOPS_NOT_ALL_READY)'
+  );
+
+  // Seller 1 confirms -> processing (1/2)
+  const ms1 = await req(`/api/orders/${multiSeqOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+  assert(
+    ms1.status === 200 &&
+      ms1.data.order.status === 'processing' &&
+      ms1.data.workshopProgress?.readyCount === 1 &&
+      ms1.data.workshopProgress?.totalWorkshops === 2,
+    `Multi-seller order ${multiSeqOrd.orderNumber}: Seller 1 ready -> processing (1/2)`
+  );
+
+  // GET /api/orders/seller reflects sellerReady=true & only Seller 1 items
+  const s1OrdersAfter = await req('/api/orders/seller', {}, sellerCookie);
+  const s1Found = s1OrdersAfter.data.orders.find((o) => o._id === multiSeqOrd._id);
+  assert(
+    s1Found &&
+      s1Found.sellerReady === true &&
+      s1Found.readyWorkshopsCount === 1 &&
+      s1Found.totalWorkshopsCount === 2 &&
+      s1Found.sellerItems.every((i) => String(i.sellerId) === String(sellerIdForChat)),
+    'GET /api/orders/seller reports sellerReady=true, 1/2 progress, and scoped items only'
+  );
+
+  // Seller 1 duplicate click -> 400 ALREADY_MARKED_READY
+  const ms1Dup = await req(`/api/orders/${multiSeqOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+  assert(ms1Dup.status === 400 && ms1Dup.data.error === 'ALREADY_MARKED_READY', 'Seller 1 repeat click returns 400 ALREADY_MARKED_READY');
+
+  // Seller 2 confirms -> packed (2/2)
+  const ms2 = await req(`/api/orders/${multiSeqOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, seller2Cookie);
+  assert(
+    ms2.status === 200 &&
+      ms2.data.order.status === 'packed' &&
+      ms2.data.workshopProgress?.readyCount === 2 &&
+      ms2.data.workshopProgress?.totalWorkshops === 2,
+    `Multi-seller order ${multiSeqOrd.orderNumber}: Seller 2 ready -> packed (2/2)`
+  );
+
+  // Verify persisted via Ops GET & single packed milestone
+  const opsMultiCheck = await req(`/api/orders?search=${multiSeqOrd.orderNumber}`, {}, opCookie);
+  const persistedMulti = opsMultiCheck.data.orders.find((o) => o._id === multiSeqOrd._id);
+  const packedEntries = (persistedMulti?.timeline || []).filter((t) => t.status === 'packed');
+  assert(
+    persistedMulti &&
+      persistedMulti.status === 'packed' &&
+      persistedMulti.workshopProgress?.allReady === true &&
+      packedEntries.length === 1,
+    'Multi-seller order persisted as packed with exactly 1 packed timeline milestone'
+  );
+
+  // Seller 2 repeat click right after completing -> 400 ALREADY_MARKED_READY
+  const ms2Dup = await req(`/api/orders/${multiSeqOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, seller2Cookie);
+  assert(ms2Dup.status === 400 && ms2Dup.data.error === 'ALREADY_MARKED_READY', 'Seller 2 repeat click after completing returns 400 ALREADY_MARKED_READY');
+
+  // Concurrent two-seller confirmation (Promise.all)
+  const multiConcOrd = await createOrderForItems(
+    [{ productId: activeSellerProd1._id, qty: 1 }, { productId: s2Prod._id, qty: 1 }],
+    fbCookie,
+    'idem-multi-conc'
+  );
+  const [concA, concB] = await Promise.all([
+    req(`/api/orders/${multiConcOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie),
+    req(`/api/orders/${multiConcOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, seller2Cookie)
+  ]);
+  const opsConcCheck = await req(`/api/orders?search=${multiConcOrd.orderNumber}`, {}, opCookie);
+  const persistedConc = opsConcCheck.data.orders.find((o) => o._id === multiConcOrd._id);
+  const concPacked = (persistedConc?.timeline || []).filter((t) => t.status === 'packed');
+  const concProc = (persistedConc?.timeline || []).filter((t) => t.status === 'processing');
+  assert(
+    concA.status === 200 &&
+      concB.status === 200 &&
+      persistedConc?.status === 'packed' &&
+      persistedConc?.readySellerIds?.length === 2 &&
+      concProc.length === 1 &&
+      concPacked.length === 1,
+    'Concurrent 2-workshop confirmation finishes consistently as packed (1 processing + 1 packed milestone)'
+  );
+
+  // Concurrent duplicate same-seller confirmation
+  const sameSellerConcOrd = await createOrderForItems(
+    [{ productId: activeSellerProd1._id, qty: 1 }, { productId: s2Prod._id, qty: 1 }],
+    fbCookie,
+    'idem-same-conc'
+  );
+  const [dupC1, dupC2] = await Promise.all([
+    req(`/api/orders/${sameSellerConcOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie),
+    req(`/api/orders/${sameSellerConcOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie)
+  ]);
+  const concStatuses = [dupC1.status, dupC2.status].sort();
+  const concErrs = [dupC1.data?.error, dupC2.data?.error].filter(Boolean);
+  assert(
+    concStatuses[0] === 200 && concStatuses[1] === 400 && concErrs.includes('ALREADY_MARKED_READY'),
+    'Concurrent duplicate same-workshop requests produce 1x200 and 1x400 ALREADY_MARKED_READY'
+  );
+
+  // Cancelled order cannot be marked ready or reopened by Ops
+  const cancelTargetOrd = await createOrderForItems([{ productId: activeSellerProd1._id, qty: 1 }], fbCookie, 'idem-cancel-ready');
+  await req(`/api/orders/${cancelTargetOrd._id}/cancel`, { method: 'POST', body: { reason: 'E2E multi-seller cancel check' } }, fbCookie);
+  const readyOnCancelled = await req(`/api/orders/${cancelTargetOrd._id}/seller-ready`, { method: 'PATCH', body: {} }, sellerCookie);
+  assert(
+    readyOnCancelled.status === 400 && readyOnCancelled.data.error === 'INVALID_READY_STATE',
+    'Cancelled order rejects seller-ready with 400 INVALID_READY_STATE'
+  );
+  const reopenCancelled = await req(`/api/orders/${cancelTargetOrd._id}/status`, {
+    method: 'PATCH',
+    body: { status: 'processing', location: 'HCMC', note: 'Attempt reopen' }
+  }, opCookie);
+  assert(
+    reopenCancelled.status === 400 && reopenCancelled.data.error === 'INVALID_STATUS_TRANSITION',
+    'Ops cannot reopen a cancelled order (400 INVALID_STATUS_TRANSITION)'
+  );
 
   // Workshop branding (MOQ policy) persisted & returned publicly
   const brandUpdate = await req('/api/auth/profile', {

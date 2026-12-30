@@ -31,6 +31,22 @@ const ALLOWED_ORDER_STATUSES = [
   'delivered',
   'cancelled'
 ];
+const POST_PACKED_STATUSES = ['packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered'];
+
+function getWorkshopProgress(order) {
+  const uniqueSellerIds = [...new Set((order.items || []).map((i) => String(i.sellerId)).filter(Boolean))];
+  const readySet = new Set((order.readySellerIds || []).map((id) => String(id)));
+  const readyIds = uniqueSellerIds.filter((id) => readySet.has(id));
+  const totalWorkshops = uniqueSellerIds.length;
+  const readyCount = readyIds.length;
+  return {
+    uniqueSellerIds,
+    readySellerIds: readyIds,
+    readyCount,
+    totalWorkshops,
+    allReady: totalWorkshops > 0 ? readyCount >= totalWorkshops : true
+  };
+}
 
 async function restoreOrderInventoryAndVoucher(order) {
   await Promise.all(
@@ -536,12 +552,15 @@ router.get('/mine', requireAuth, requireRoles('customer'), async (req, res) => {
 router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
     const orders = await Order.find({ 'items.sellerId': req.user._id }).sort({ createdAt: -1 }).limit(100).lean();
+    const mySellerId = String(req.user._id);
 
     const scoped = orders.map((o) => {
-      const sellerItems = o.items.filter((i) => String(i.sellerId) === String(req.user._id));
+      const sellerItems = o.items.filter((i) => String(i.sellerId) === mySellerId);
       const sellerRevenueUSD = Number(
         sellerItems.reduce((sum, i) => sum + Number(i.lineTotalUSD || 0), 0).toFixed(2)
       );
+      const progress = getWorkshopProgress(o);
+      const sellerReady = progress.readySellerIds.includes(mySellerId);
       return {
         _id: o._id,
         orderNumber: o.orderNumber,
@@ -554,7 +573,10 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
         status: o.status,
         createdAt: o.createdAt,
         sellerItems,
-        sellerRevenueUSD
+        sellerRevenueUSD,
+        sellerReady,
+        readyWorkshopsCount: progress.readyCount,
+        totalWorkshopsCount: progress.totalWorkshops
       };
     });
 
@@ -583,53 +605,132 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
   }
 });
 
-// Seller marks workshop order as packed & Ready to Ship (handover to export operations)
+// Seller marks workshop order as packed & Ready to Ship (per-workshop atomic handover)
 router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id);
-    if (!order) return res.status(404).json({ message: 'Order not found' });
+    const mySellerId = String(req.user._id);
+    const workshopName = req.user.shopName || req.user.name;
+    const customNote = String(req.body?.note || '').trim();
+    const location = `${workshopName} (${req.user.originProvince || 'Vietnam'})`;
+    const MAX_RETRIES = 6;
 
-    const hasSellerItem = (order.items || []).some((i) => String(i.sellerId) === String(req.user._id));
-    if (!hasSellerItem) {
-      return res.status(403).json({ message: 'This order does not contain items from your workshop.' });
-    }
-    if (!['paid', 'processing'].includes(order.status)) {
-      return res.status(400).json({
-        error: 'INVALID_READY_STATE',
-        message: `Order with status "${order.status}" cannot be marked Ready to Ship.`
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt += 1) {
+      const order = await Order.findById(req.params.id).lean();
+      if (!order) return res.status(404).json({ message: 'Order not found' });
+
+      const progress = getWorkshopProgress(order);
+      if (!progress.uniqueSellerIds.includes(mySellerId)) {
+        return res.status(403).json({
+          error: 'FORBIDDEN_WORKSHOP',
+          message: 'This order does not contain items from your workshop.'
+        });
+      }
+
+      if (order.status === 'cancelled') {
+        return res.status(400).json({
+          error: 'INVALID_READY_STATE',
+          message: 'Order has been cancelled and cannot be marked Ready to Ship.'
+        });
+      }
+
+      if (progress.readySellerIds.includes(mySellerId)) {
+        return res.status(400).json({
+          error: 'ALREADY_MARKED_READY',
+          message: 'Xưởng của bạn đã xác nhận đóng gói cho đơn hàng này trước đó.'
+        });
+      }
+
+      if (!['paid', 'processing'].includes(order.status)) {
+        return res.status(400).json({
+          error: 'INVALID_READY_STATE',
+          message: `Order with status "${order.status}" cannot be marked Ready to Ship.`
+        });
+      }
+
+      const nextReadyCount = progress.readyCount + 1;
+      const totalWorkshops = progress.totalWorkshops;
+      const allReady = nextReadyCount >= totalWorkshops;
+      const nextStatus = allReady ? 'packed' : 'processing';
+      const defaultNote = allReady
+        ? (totalWorkshops > 1
+          ? `${nextReadyCount}/${totalWorkshops} xưởng đã đóng gói (${workshopName}) — Hoàn tất bàn giao xuất khẩu`
+          : `Xưởng ${workshopName} đã đóng gói chuẩn xuất khẩu và sẵn sàng bàn giao vận chuyển`)
+        : `${nextReadyCount}/${totalWorkshops} xưởng đã đóng gói (${workshopName} đã bàn giao xuất khẩu)`;
+
+      const readyCountCondition = progress.readyCount === 0
+        ? { $or: [{ readySellerIds: { $exists: false } }, { readySellerIds: { $size: 0 } }] }
+        : { readySellerIds: { $size: progress.readyCount } };
+
+      const updated = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          status: order.status,
+          $and: [
+            { readySellerIds: { $ne: req.user._id } },
+            readyCountCondition
+          ]
+        },
+        {
+          $addToSet: { readySellerIds: req.user._id },
+          $set: { status: nextStatus },
+          $push: {
+            timeline: {
+              status: nextStatus,
+              location,
+              note: customNote || defaultNote,
+              timestamp: new Date()
+            }
+          }
+        },
+        { new: true }
+      );
+
+      if (!updated) {
+        continue;
+      }
+
+      const finalProgress = getWorkshopProgress(updated);
+      await recordAudit({
+        action: 'SELLER_READY_TO_SHIP',
+        severity: 'info',
+        actor: req.user,
+        ip: req.ip,
+        country: updated.destinationCountry,
+        resource: updated.orderNumber,
+        details: {
+          workshopName,
+          readyCount: finalProgress.readyCount,
+          totalWorkshops: finalProgress.totalWorkshops,
+          resultingStatus: updated.status
+        }
+      });
+
+      await createNotification({
+        userId: updated.userId,
+        type: 'order',
+        title: allReady
+          ? `Đơn ${updated.orderNumber} đã đóng gói xong`
+          : `Đơn ${updated.orderNumber}: ${finalProgress.readyCount}/${finalProgress.totalWorkshops} xưởng đã đóng gói`,
+        message: allReady
+          ? `${workshopName} đã hoàn tất đóng gói và sẵn sàng bàn giao hãng vận chuyển.`
+          : `${workshopName} đã bàn giao phần hàng của xưởng (${finalProgress.readyCount}/${finalProgress.totalWorkshops} xưởng hoàn tất).`,
+        link: `/vi/orders?order=${updated.orderNumber}`
+      });
+
+      return res.json({
+        order: updated,
+        workshopProgress: {
+          readyCount: finalProgress.readyCount,
+          totalWorkshops: finalProgress.totalWorkshops,
+          allReady: finalProgress.allReady
+        }
       });
     }
 
-    const workshopName = req.user.shopName || req.user.name;
-    const note = String(req.body?.note || '').trim() || `Xưởng ${workshopName} đã đóng gói chuẩn xuất khẩu và sẵn sàng bàn giao vận chuyển`;
-    order.status = 'packed';
-    order.timeline.push({
-      status: 'packed',
-      location: `${workshopName} (${req.user.originProvince || 'Vietnam'})`,
-      note,
-      timestamp: new Date()
+    return res.status(409).json({
+      error: 'CONCURRENT_UPDATE_CONFLICT',
+      message: 'Đơn hàng đang được cập nhật đồng thời. Vui lòng thử lại.'
     });
-    await order.save();
-
-    await recordAudit({
-      action: 'SELLER_READY_TO_SHIP',
-      severity: 'info',
-      actor: req.user,
-      ip: req.ip,
-      country: order.destinationCountry,
-      resource: order.orderNumber,
-      details: { workshopName }
-    });
-
-    await createNotification({
-      userId: order.userId,
-      type: 'order',
-      title: `Đơn ${order.orderNumber} đã đóng gói xong`,
-      message: `${workshopName} đã hoàn tất đóng gói và sẵn sàng bàn giao hãng vận chuyển.`,
-      link: `/vi/orders?order=${order.orderNumber}`
-    });
-
-    res.json({ order });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
@@ -647,10 +748,21 @@ router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res)
       const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [{ orderNumber: rx }, { buyerName: rx }, { buyerEmail: rx }];
     }
-    const orders = await Order.find(filter)
+    const rawOrders = await Order.find(filter)
       .sort({ createdAt: -1 })
       .limit(Math.min(200, Number(limit) || 60))
       .lean();
+    const orders = rawOrders.map((o) => {
+      const progress = getWorkshopProgress(o);
+      return {
+        ...o,
+        workshopProgress: {
+          readyCount: progress.readyCount,
+          totalWorkshops: progress.totalWorkshops,
+          allReady: progress.allReady
+        }
+      };
+    });
     res.json({ orders });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -669,12 +781,68 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
     }
 
     const previousStatus = order.status;
+    if (['cancelled', 'delivered'].includes(previousStatus)) {
+      return res.status(400).json({
+        error: 'INVALID_STATUS_TRANSITION',
+        message: `Không thể cập nhật trạng thái cho đơn hàng đã ở trạng thái cuối "${previousStatus}".`
+      });
+    }
+
+    const progress = getWorkshopProgress(order);
+    if (
+      status &&
+      ['paid', 'processing'].includes(previousStatus) &&
+      progress.totalWorkshops > 1 &&
+      POST_PACKED_STATUSES.includes(status) &&
+      !progress.allReady
+    ) {
+      return res.status(400).json({
+        error: 'WORKSHOPS_NOT_ALL_READY',
+        message: `Đơn có ${progress.totalWorkshops} xưởng nhưng mới xác nhận ${progress.readyCount}/${progress.totalWorkshops}. Chưa thể chuyển sang "${status}" khi còn thiếu xưởng bàn giao.`
+      });
+    }
+
     if (status === 'cancelled') {
-      if (previousStatus === 'delivered' || previousStatus === 'cancelled') {
-        return res.status(400).json({ message: `Cannot cancel order with status "${previousStatus}".` });
+      const claimed = await Order.findOneAndUpdate(
+        { _id: order._id, status: { $nin: ['cancelled', 'delivered'] } },
+        {
+          $set: { status: 'cancelled', cancelledAt: new Date() },
+          $push: {
+            timeline: {
+              status: 'cancelled',
+              location: location || 'VietBridge Export Hub / Customs',
+              note: note || `Status updated to cancelled by ${req.user.name}`,
+              timestamp: new Date()
+            }
+          }
+        },
+        { new: true }
+      );
+      if (!claimed) {
+        return res.status(400).json({
+          error: 'INVALID_STATUS_TRANSITION',
+          message: 'Đơn hàng đã ở trạng thái cuối và không thể hủy.'
+        });
       }
-      await restoreOrderInventoryAndVoucher(order);
-      order.cancelledAt = new Date();
+      await restoreOrderInventoryAndVoucher(claimed);
+      await auditIfAbnormalCancellation(claimed, req.user, req.ip);
+      await recordAudit({
+        action: 'ORDER_CANCELLED',
+        severity: 'warn',
+        actor: req.user,
+        ip: req.ip,
+        country: claimed.destinationCountry,
+        resource: claimed.orderNumber,
+        details: { previousStatus, status: 'cancelled' }
+      });
+      await createNotification({
+        userId: claimed.userId,
+        type: 'order',
+        title: `Đơn ${claimed.orderNumber} đã hủy`,
+        message: note || `Đơn hàng đã được hủy bởi vận hành (${req.user.name}).`,
+        link: `/vi/orders?order=${claimed.orderNumber}`
+      });
+      return res.json({ order: claimed });
     }
 
     if (status) order.status = status;
@@ -682,13 +850,13 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
     if (customsHours !== undefined && customsHours !== '') {
       order.customsHours = Math.max(0, Number(customsHours));
     } else if (status === 'cleared') {
-      order.customsHours = computeElapsedHours(order.timeline, ['customs_clearance', 'paid'], order.customsHours);
+      order.customsHours = computeElapsedHours(order.timeline, ['customs_clearance'], order.customsHours);
     }
 
     if (transitHours !== undefined && transitHours !== '') {
       order.transitHours = Math.max(0, Number(transitHours));
     } else if (status === 'delivered') {
-      order.transitHours = computeElapsedHours(order.timeline, ['cleared', 'in_transit', 'packed', 'paid'], order.transitHours);
+      order.transitHours = computeElapsedHours(order.timeline, ['in_transit'], order.transitHours);
     }
 
     order.timeline.push({
@@ -699,13 +867,9 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
     });
     await order.save();
 
-    if (status === 'cancelled') {
-      await auditIfAbnormalCancellation(order, req.user, req.ip);
-    }
-
     await recordAudit({
-      action: status === 'cancelled' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_UPDATED',
-      severity: status === 'cancelled' ? 'warn' : 'info',
+      action: 'ORDER_STATUS_UPDATED',
+      severity: 'info',
       actor: req.user,
       ip: req.ip,
       country: order.destinationCountry,
