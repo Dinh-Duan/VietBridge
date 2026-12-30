@@ -3,6 +3,7 @@ import { KeyRound } from 'lucide-react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
 import SessionLoading from '../../components/SessionLoading.jsx';
+import { BrandMark } from '../../components/BrandLogo.jsx';
 import { portals, roleHome } from '../../layouts/portals.js';
 
 export default function AuthPage({ role = 'customer', lang = 'vi', countries = [] }) {
@@ -57,9 +58,15 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
     <section className={portal ? `portal-login portal-${role}` : 'mx-auto max-w-lg px-4 py-12'}>
       <div className={portal ? 'portal-login-panel' : 'card-glass space-y-5 p-6 sm:p-8'}>
         <div>
-          <span className={portal ? 'portal-mark mb-4' : 'mb-4 inline-flex rounded-xl bg-brand-100 p-3 text-brand-700'}>
-            <Icon size={22} aria-hidden="true" />
-          </span>
+          {portal ? (
+            <span className="portal-mark mb-4">
+              <Icon size={22} aria-hidden="true" />
+            </span>
+          ) : (
+            <div className="mb-4 inline-flex items-center gap-2.5">
+              <BrandMark size={42} />
+            </div>
+          )}
           <h1 className="text-2xl font-extrabold">{title}</h1>
           {portal && <p className="mt-2 text-sm text-slate-600">{portal.description}</p>}
         </div>

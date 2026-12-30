@@ -3,6 +3,7 @@ import { ArrowRight, Globe2, Heart, LogOut, MessageCircle, Scale, Search, Shoppi
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
+import { BrandLogo } from '../../../components/BrandLogo.jsx';
 import NotificationBell from './NotificationBell.jsx';
 
 export default function Navbar() {
@@ -108,9 +109,8 @@ export default function Navbar() {
       </div>
 
       <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-3.5 md:grid-cols-[auto_1fr_auto] md:gap-5">
-        <Link to={prefix} className="inline-flex w-fit items-center gap-2.5" aria-label="VietBridge Export">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#234332] text-sm font-extrabold tracking-tight text-white">VB</span>
-          <span className="text-xl font-extrabold tracking-tight text-[#234332]">VietBridge<span className="hidden sm:inline"> Export</span></span>
+        <Link to={prefix} className="inline-flex w-fit items-center" aria-label="VietBridge Export">
+          <BrandLogo size={38} stacked />
         </Link>
 
         <div ref={searchBoxRef} className="relative order-last col-span-2 md:order-none md:col-span-1">

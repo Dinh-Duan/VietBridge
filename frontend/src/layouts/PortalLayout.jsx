@@ -4,13 +4,14 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { useNotice } from '../context/NoticeContext.jsx';
 import NotificationBell from '../features/storefront/components/NotificationBell.jsx';
+import { BrandMark } from '../components/BrandLogo.jsx';
 import { portals } from './portals.js';
 
 export default function PortalLayout({ role }) {
   const { user, logout } = useAuth();
   const showToast = useNotice();
   const portal = portals[role];
-  const Icon = portal.icon;
+  const markTheme = role === 'seller' ? 'light' : 'dark';
 
   const signOut = async () => {
     try {
@@ -25,7 +26,7 @@ export default function PortalLayout({ role }) {
       <a className="sr-only focus:not-sr-only" href="#portal-content">Đến nội dung chính</a>
       <div className="portal-chrome">
         <NavLink to={portal.home} end className="portal-brand">
-          <span className="portal-mark"><Icon size={21} aria-hidden="true" /></span>
+          <BrandMark size={36} theme={markTheme} />
           <span><strong>VietBridge</strong><small>{portal.title}</small></span>
         </NavLink>
         <nav aria-label={portal.title} className="portal-nav">

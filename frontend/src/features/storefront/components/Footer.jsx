@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
+import { BrandLogo } from '../../../components/BrandLogo.jsx';
 
 export default function Footer() {
   const { lang, t, country, showToast } = useStorefront();
@@ -33,7 +34,9 @@ export default function Footer() {
     <footer className="mt-14 bg-[#203b2e] text-[#e0e9df]">
       <div className="shop-container grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <Link to={prefix} className="text-2xl font-extrabold tracking-tight text-white">VietBridge Export</Link>
+          <Link to={prefix} className="inline-flex items-center" aria-label="VietBridge Export">
+            <BrandLogo size={42} theme="dark" stacked />
+          </Link>
           <p className="mt-3 max-w-xs text-xs leading-relaxed text-[#c9d9c7]">
             {vi
               ? 'Hàng thủ công và đặc sản từ các làng nghề Việt Nam, xuất khẩu trực tiếp tới 12+ thị trường quốc tế.'

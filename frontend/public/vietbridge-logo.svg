@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 100" fill="none">
+  <g>
+    <path d="M 8 22 H 23.5 L 47 73 L 61.5 41.5 Q 70 36.5 80 35 L 55.5 88 H 38.5 Z" fill="#1F3D2E"/>
+    <path d="M 37.5 41 Q 56 18.5 82.5 18.2 L 81.8 9.5 L 96 22.5 L 84.2 37.5 L 83.6 29.8 Q 59 29.5 44.2 55.5 Z" fill="#D99B26"/>
+  </g>
+  <text x="112" y="57" fill="#1F3D2E" font-family="'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="40" font-weight="800" letter-spacing="-0.8">VietBridge</text>
+  <text x="114" y="83" fill="#C88A1E" font-family="'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="700" letter-spacing="4.2">EXPORT</text>
+</svg>
