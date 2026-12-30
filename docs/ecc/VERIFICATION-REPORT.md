@@ -1,89 +1,69 @@
-# ECC Verification Report — VietBridge Export (Post-QA Fix & Feature Completion Pass)
+# ECC Verification Report — VietBridge Export
 
-> **Status:** `PASS` (all 6 ECC phases verified with fresh evidence on 2026-12-25)  
-> **Skills Applied:** ECC `verification-loop`, ECC `security-review`, ECC `coding-standards`, Superpowers `verification-before-completion`  
+> **Latest Pass Status:** `PASS` (verified with fresh evidence on **2026-12-31** on branch `integration/vietbridge-completion` / `docs/verification-results`)  
+> **Environment:** Windows 11 · PowerShell `5.1.26100.10248` · Node.js `v22.14.0` · Isolated `USE_MEMORY_DB=true` instances  
 > **QA Defect Backlog:** [docs/qa/THREE-AGENT-QA-REPORT.md](../qa/THREE-AGENT-QA-REPORT.md)  
-> **Benchmark Spec:** [docs/benchmark/MARKETPLACE-BENCHMARK.md](../benchmark/MARKETPLACE-BENCHMARK.md)
+> **Benchmark Spec:** [docs/benchmark/MARKETPLACE-BENCHMARK.md](../benchmark/MARKETPLACE-BENCHMARK.md)  
+> **Project Report:** [docs/DO_AN_VIETBRIDGE_EXPORT.md](../DO_AN_VIETBRIDGE_EXPORT.md)
 
 ---
 
-## Summary Table
+## 1. Final Verification Pass (2026-12-31 — Multi-Seller, Checkout Recovery, Settlement/Payouts, Analytics KPIs & ECharts Perf)
 
-| Phase | Gate | Status | Evidence |
+### Summary Table
+
+| Phase | Gate | Status | Fresh Evidence (2026-12-31) |
 | :--- | :--- | :--- | :--- |
-| 1 | Build (`npm.cmd run build`) | **PASS** | Vite v6.4.6 built in 13.50s, exit code `0` (`BUILD_EXIT=0`, 2,247 modules transformed) |
-| 2 | Syntax (`node --check` backend + E2E) | **PASS** | `SYNTAX_FAILURES=0` across all `backend/src/**/*.js` and `scripts/verify_e2e.mjs` |
-| 3 | Security Scan (secrets grep + `.gitignore`) | **PASS** | `SECRET_HITS=0`; `.gitignore` protects `backend/.env`, `backend/.env.*`, `backend/.keys/` |
-| 4 | E2E Suite (`node scripts/verify_e2e.mjs`) | **PASS** | **62/62 checks passed 100%** (expanded from 56 with 6 new QA regression checks + Admin global orders) |
-| 5 | Browser Visual Verification (Sequential 3 Roles) | **PASS** | Admin → Seller → Buyer verified sequentially on `http://localhost:5173`; Admin sidebar CSS defect caught at `1280×800`, fixed in [index.css](file:///c:/Users/bangn/Music/Ecommerce/frontend/src/index.css), rebuilt, and visually re-verified `PASS` |
-| 6 | Diff Review (`git status -sb`, `git diff --stat`) | **PASS** | `42 files changed, 4829 insertions(+), 630 deletions(-)` plus modular new code/doc files; zero leaked secrets |
+| 1 | Syntax (`node --check`) | **PASS** | `SYNTAX_FAILURES=0` across all `backend/src/**/*.js` and `scripts/*.mjs` |
+| 2 | Production Build (`npm.cmd run build`) | **PASS** | `BUILD_EXIT=0`, Vite v6.4.6 built in `5.21s` (`2,251` modules); `EChartBox` shrunk **-38.24%** minified (`1,036.92 kB → 640.43 kB`) and **-38.05%** gzip (`343.69 kB → 212.91 kB`) |
+| 3 | Main E2E Suite (`scripts/verify_e2e.mjs`) | **PASS** | **110/110 PASS** on Express built mode (`CLIENT_URL=http://localhost:5095`) AND **110/110 PASS** on Vite default (`http://localhost:5173`, port `5094`); Live FX API (`open.er-api.com`, `1 USD = 25954.16 VND`) |
+| 4 | Focused Suites (`checkout`, `settlement`, `analytics`) | **PASS** | `test_checkout_recovery.mjs`: **17/17 PASS** · `test_settlement_payouts.mjs`: **24/24 PASS** · `test_analytics_kpis.mjs`: **11/11 PASS** (**Total: 162/162 PASS, 0 skipped**) |
+| 5 | Browser End-to-End Walkthrough (`http://localhost:5080`) | **PASS** | Host-verified origin `http://localhost:5080` (`blocked_origins: none`). Single defense order **`VB-2026-8147` / `INV-2026-8147`** verified across Buyer → Seller → Ops → Admin. **1/1** `RouteMap` (opened before Admin) + **8/8** Admin ECharts canvases rendered with **0 console errors**; Admin Payout tab `Duyệt chi → Đã chuyển khoản` persisted across reload; mobile `390×844` clean |
+| 6 | Security & Git Hygiene | **PASS** | `.gitignore` protects `backend/.env`, `backend/.keys/`, `backend/uploads/`; bank `accountNo` masked in list & excluded from audit logs; isolated test uploads cleaned |
 
-## Fresh Evidence (2026-12-25 Post-QA Fix Pass)
+### Bundle Size Comparison (Before vs After `echarts/core` Tree-Shaking)
 
-### Phase 1 — Production Build (Final after Admin sidebar CSS fix)
-```text
-npm.cmd run build
-✓ 2247 modules transformed.
-dist/index.html                                   1.10 kB │ gzip:   0.62 kB
-dist/assets/index-C-NH7VHa.css                   47.71 kB │ gzip:   9.42 kB
-dist/assets/SellerQAPanel-DUXj7aAm.js             3.83 kB │ gzip:   1.63 kB
-dist/assets/OperatorReturnsPanel-tE8sOSOL.js      4.01 kB │ gzip:   1.71 kB
-dist/assets/AdminOperationsPanel-Cr0I7_Kx.js      6.15 kB │ gzip:   2.27 kB
-dist/assets/SellerInquiriesPanel-DdE0409v.js      7.11 kB │ gzip:   2.59 kB
-dist/assets/OperatorPortalPage-Dj7lMUwR.js       10.72 kB │ gzip:   3.52 kB
-dist/assets/SellerPortalPage--swQGiGZ.js         31.49 kB │ gzip:   7.94 kB
-dist/assets/AdminDashboardPage-B60mMNT-.js       97.57 kB │ gzip:  27.22 kB
-dist/assets/worldMap-wh5mQ4wl.js                109.98 kB │ gzip:  39.90 kB
-dist/assets/index-C9EGTwvw.js                   385.29 kB │ gzip: 116.18 kB
-dist/assets/EChartBox-BgTDkKs0.js             1,036.92 kB │ gzip: 343.69 kB
-✓ built in 13.50s
-BUILD_EXIT=0
-```
+| Chunk | Baseline (Before) | Final (After) | Delta | % Change |
+| :--- | ---: | ---: | ---: | ---: |
+| `EChartBox` (minified) | `1,036.92 kB` | `640.43 kB` | `-396.49 kB` | `-38.24%` |
+| `EChartBox` (gzip) | `343.69 kB` | `212.91 kB` | `-130.78 kB` | `-38.05%` |
+| `index` entry (minified) | `471.33 kB` | `473.80 kB` | `+2.47 kB` | `+0.52%` |
+| `index` entry (gzip) | `141.32 kB` | `142.16 kB` | `+0.84 kB` | `+0.59%` |
+| `worldMap` (minified / gzip) | `109.98 kB` / `39.90 kB` | `109.98 kB` / `39.90 kB` | `0.00 kB` | `0.00%` |
+| `AdminOperationsPanel` (minified) | `6.15 kB` | `19.37 kB` | `+13.22 kB` | `+214.96%` *(added `AdminPayoutsPanel`)* |
+| `AdminDashboardPage` (minified) | `55.27 kB` | `60.64 kB` | `+5.37 kB` | `+9.72%` *(KPI & VI sync)* |
 
-### Phase 2 & 3 — Syntax & Security Scan
-```text
-SYNTAX_FAILURES=0
-SECRET_HITS=0
-```
+*Note: Vite's default `500 kB` chunk warning remains visible solely for the lazy-loaded `EChartBox` chunk (`640.43 kB`), which is never downloaded on initial storefront landing load.*
 
-### Seed Verification (`task-450` nodemon restart log)
-```text
-[Seed] Complete! Products: 64 | Orders: 450 | Events: 4925 | Emails: 120 | Reviews: 127 | QA: 12 | RFQs: 2 | Returns: 2 | Affiliates: 4 | Audits: 43
-```
+### Browser Verification Notes & Observed Limits (2026-12-31)
+- **Defense Order Verified:** `VB-2026-8147` (`INV-2026-8147`, 2× Bat Trang Celadon Crackle Glaze Teapot Set, `JP / JPY / DHL DDP`, voucher `JPTEA10` `-2.408 ¥`, total `36.803 ¥` / `$226.23`, UTM `pinterest`).
+- **Console Errors:** `0` across all 4 portals (Buyer, Seller, Operator, Admin).
+- **Minor UX observation noted during browser pass:** On `/en/campaigns/jp-artisan-ceramics`, toggling the header currency selector `JPY → USD` did not immediately re-render the static campaign card price, whereas the Product Detail Page switched `¥12,038 ↔ $74.00` cleanly. Fast route navigation triggered 2 expected aborted-fetch cancellations (`net::ERR_ABORTED`) by `AbortController`.
+- **Lighthouse Mobile:** Not measured in this environment because the `lighthouse` CLI is not installed locally; no synthetic score is claimed.
 
-### Phase 4 — Expanded E2E Suite (`node scripts/verify_e2e.mjs`)
-```text
-ALL 62/62 E2E CHECKS PASSED 100%!
-```
-New QA-regression assertions added and passed:
-- `BUG-12`: `POST /api/products` defaults to `rating === 0 && reviewCount === 0`
-- `BUG-04`: `PUT /api/products/:id` price change auto-recalculates `tierPricing` (`$40` → `5+: $36.8`, `15+: $34`)
-- `Admin Operations`: `GET /api/orders?limit=20` returns `200` (20 orders) for `admin`
-- `BUG-05`: `Product.reviewCount` matches actual `Review` documents (`chu-dau-hand-painted-blue-cobalt-vase`: `3`)
-- `BUG-03`: `GET /api/products/seller/questions` returns seller Q&A inbox (`13` items)
-- `BUG-16`: `POST /api/orders/prepare-payment` with `acceptedInquiryId` applies negotiated `unitPriceUSD=$42.50` authoritatively
-- `BUG-09`: `GET /robots.txt` references `http://localhost:5173/sitemap.xml`
-- Strictly monotonic Export Conversion Funnel: `1629 → 922 → 914 → 698 → 429`
+---
 
-### Phase 5 — Sequential Browser Verification (`http://localhost:5173`, host-verified origin)
-- **Admin:** `/admin` Chart 2 Y-axis `0%–110%` unclipped, Chart 3 clean legend, World Map clean (no antimeridian wrap), `Xuất CSV`, Audit Log `Time` visible, `NotificationBell` on header; `/admin/operations` global Orders (100) + Returns tab; `/admin/marketing` disabled `Hoàn tất` on 7 `clicked` rows + labeled Voucher/Affiliate forms; `/admin/settings` editable `VAT/GST` + RBAC showing all 25 users with search/role filter/`Khóa TK`.
-- **Admin Sidebar Fix Re-verification (`1280×800`):** `.portal-chrome` width `248px` (`15.5rem`), `.portal-nav` stacks vertically under brand header with `flex-direction: column` and `overflow-x: visible`; all 4 links (`Tổng quan BI`, `Đơn hàng & Đổi trả`, `Tiếp thị & Ưu đãi`, `Cấu hình hệ thống`) fully readable with zero clipping/scrollbar.
-- **Seller:** `/seller` KPIs formatted (`$5,005.20`, `15` active / `1` hidden, `95` valid / `5` cancelled), `Xem trước gian hàng` preview banner works, `workshopBio` vi/en editor; `/seller/products` 18/18 labeled form fields incl. `tierPricing` + `shortDesc`/`description` + multi-image URLs + search/filter; `/seller/orders` VI statuses, search/filter, pagination (`Trang 1/7` → `2/7`), `Phiếu đóng gói` modal; `/seller/inquiries` VI badges, computed totals (`$850.00`, `$1,536.00`, `$936.00`), `Từ chối` buttons; `/seller/qa` 13 items with status filter (`Tất cả (13)`, `Chưa trả lời (3)`, `Đã trả lời (10)`).
-- **Buyer & Guest:** `/vi/track` localized 404 message; `/vi/verify/INV-2026-1450` localized labels (`HỢP LỆ`); `/vi/checkout` auto-prefills `412 Mercer St, New York, 10013` + quick-select chip; `/vi/orders` search + status filter pills + `Báo giá sỉ (2)` tab showing `Đã chốt`/`Chờ báo giá` & `Thanh toán theo giá sỉ đã chốt` button.
-- **Zero unexpected console/network errors** across all 3 flows.
+## 2. Historical Pass Archive (2026-12-25 — Post-QA Fix & Feature Completion Pass)
 
-### Phase 6 — Git Diff Summary
-```text
-42 files changed, 4829 insertions(+), 630 deletions(-)
-```
-New modular files added across `backend/src/models/`, `backend/src/routes/`, `backend/src/services/`, `frontend/src/features/admin/`, `frontend/src/features/ops/`, `frontend/src/features/seller/`, `frontend/src/features/storefront/`, and `docs/`.
+> Retained for historical traceability. All file links below were normalized to repository-relative paths on 2026-12-31.
+
+| Phase | Gate | Status | Historical Evidence (2026-12-25) |
+| :--- | :--- | :--- | :--- |
+| 1 | Build (`npm.cmd run build`) | **PASS** | Vite v6.4.6 built in 13.50s, exit code `0` (`2,247` modules; `EChartBox` `1,036.92 kB` / `343.69 kB` gzip) |
+| 2 | Syntax (`node --check`) | **PASS** | `SYNTAX_FAILURES=0` |
+| 3 | Security Scan | **PASS** | `SECRET_HITS=0`; `.gitignore` protects `backend/.env`, `backend/.env.*`, `backend/.keys/` |
+| 4 | E2E Suite (`scripts/verify_e2e.mjs`) | **PASS** | **62/62 checks passed 100%** (subsequently expanded to 92/92 on `main` and 110/110 on 2026-12-31) |
+| 5 | Browser Visual Verification (3 Roles) | **PASS** | Admin → Seller → Buyer verified sequentially on `http://localhost:5173`; Admin sidebar CSS defect caught at `1280×800`, fixed in [index.css](../../frontend/src/index.css), rebuilt, and re-verified `PASS` |
+| 6 | Diff Review | **PASS** | `42 files changed, 4829 insertions(+), 630 deletions(-)`; zero leaked secrets |
 
 ## Security Checklist (`security-review`)
 - [x] No hardcoded secrets (`SECRET_HITS=0`)
-- [x] Mandatory HMAC-SHA256 verification & idempotency key on checkout
+- [x] Mandatory HMAC-SHA256 verification, normalized idempotency key & durable post-order recovery on checkout
 - [x] Authoritative server-side RFQ override (`acceptedInquiryId` validated against `buyerId` + `status === 'accepted'`)
-- [x] Atomic stock deduction with compensating rollback & stock restore on cancel
+- [x] Atomic stock deduction + voucher limit guard with compensating rollback & atomic single-restore cancel
+- [x] Per-workshop atomic `seller-ready` handover with multi-seller Ops guard & terminal status lock
+- [x] Cent-exact refund allocation (`settlementService.js`), locked return/payout terminal states, concurrency locks, masked bank account numbers
 - [x] Refresh tokens hashed (SHA-256) with rotation & revocation
 - [x] Affiliate anti-click-fraud burst heuristic (`>= 5` clicks / IP hash / 10 min)
 - [x] Public guest tracking PII-safe (requires matching email or postal code; never exposes buyer PII)
-- [x] RBAC & resource ownership enforced on Q&A answers, RFQ quotes/declines/responses, global orders (`operator`/`admin`), and Return claim resolutions
+- [x] RBAC & resource ownership enforced across Q&A, RFQ, global orders, returns, payouts, and customs documents

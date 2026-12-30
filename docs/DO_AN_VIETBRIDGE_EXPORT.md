@@ -2,32 +2,30 @@
 
 **Đề tài số 5 · Nền tảng TMĐT xuất khẩu vi mô xuyên biên giới (Cross-border Micro-export)**  
 **Môn học · Thương mại điện tử (ECOM430984)**  
-**Ngày rà soát · 17/12/2026**
+**Ngày rà soát · 31/12/2026**
 
 ## 1. Giới thiệu đề tài
 
-VietBridge Export kết nối các xưởng và làng nghề Việt Nam với khách quốc tế mua lẻ và tiểu thương đặt lô nhỏ. Bài toán là giúp người mua biết trước tổng chi phí theo thị trường, đồng thời hỗ trợ xưởng và nhân viên vận hành xử lý đơn, chứng từ và theo dõi kết quả xuất khẩu.
+VietBridge Export kết nối các xưởng và làng nghề Việt Nam với khách quốc tế mua lẻ và tiểu thương đặt lô nhỏ (Micro-B2B). Bài toán là giúp người mua biết trước tổng chi phí ước tính (Landed Cost) theo thị trường, đồng thời hỗ trợ xưởng, vận hành và quản trị xử lý trọn vòng đời đơn xuất khẩu, chứng từ hải quan, đổi trả, đối soát tài chính và phân tích kinh doanh.
 
-Đề tài số 5 trong ảnh xác định ba nhóm chức năng chuyên biệt. PDF đính kèm gồm bốn trang quy định yêu cầu chung của môn học về dữ liệu, website, bảo mật, marketing, Dashboard, báo cáo và demo. Các nhận định triển khai bên dưới dựa trên mã nguồn hiện có, cùng kết quả kiểm tra ghi ở chương 7.
-
-| Thành phần | Phạm vi VietBridge Export |
+| Thành phần | Phạm vi triển khai thực tế của VietBridge Export |
 | --- | --- |
-| Mô hình TMĐT | Marketplace xuất khẩu B2C là chính, có hỗ trợ một phần nhu cầu mua lô nhỏ bằng giá theo số lượng. |
-| Khách hàng mục tiêu | Khách quốc tế mua thủ công mỹ nghệ, gốm sứ, cà phê/trà và lụa. |
-| Chuỗi giá trị | Thu hút qua SEO hoặc chiến dịch UTM → chọn sản phẩm và thị trường → báo giá → checkout → chứng từ và theo dõi vận chuyển → hậu mãi và phân tích. |
-| Dịch vụ tích hợp | Báo giá quốc tế, thanh toán mô phỏng và VietQR, chứng từ mẫu RSA/QR/barcode, bản đồ hành trình, gợi ý tận dụng nấc cân nặng và cập nhật thời gian thực. |
-| Tiếp thị số | SEO quốc tế, landing page UTM, voucher theo thị trường, lập lịch email theo múi giờ và ghi nhận hành vi. |
-| Trực quan hóa | Doanh thu theo quốc gia, phí ship và bỏ giỏ, thời gian thông quan/vận chuyển, xu hướng doanh thu, kênh marketing và an toàn vận hành. |
+| Mô hình TMĐT | Marketplace xuất khẩu B2C + Micro-B2B (giá sỉ theo bậc số lượng và báo giá thương lượng RFQ → Checkout). |
+| Khách hàng mục tiêu | Khách quốc tế mua thủ công mỹ nghệ mây tre đan (`4602.12`), gốm sứ Bát Tràng/Chu Đậu (`6912.00`), cà phê/trà (`0901.21`, `0902.10`), lụa/thổ cẩm (`6214.10`). |
+| Chuỗi giá trị | Thu hút qua SEO quốc tế, chiến dịch UTM hoặc Affiliate → xem sản phẩm/so sánh/nhắn tin xưởng/xin RFQ → báo giá Landed Cost → checkout có phục hồi lỗi → đóng gói từng xưởng → thông quan & vận chuyển → hậu mãi (đánh giá, đổi trả/hoàn tiền) → đối soát tài chính & duyệt Payout → phân tích BI. |
+| Dịch vụ tích hợp | Báo giá quốc tế 12 thị trường / 4 hãng vận chuyển / 11 đồng tiền, thanh toán mô phỏng HMAC + VietQR, chứng từ PDF 2 trang ký số RSA-2048/QR/Code128, bản đồ hành trình `RouteMap`, gợi ý tối ưu nấc 0,5 kg, chat 1-1 realtime Socket.IO, tải ảnh bằng chứng & Lightbox. |
+| Tiếp thị số | SEO quốc tế (`hreflang`, canonical, OG, JSON-LD `Product` + `AggregateRating`, sitemap, robots.txt), 3 landing page UTM, quản trị Voucher & Affiliate (kèm phát hiện click ảo), lập lịch email theo múi giờ (Luxon + DB scheduler). |
+| Trực quan hóa | Dashboard BI 8 biểu đồ ECharts (bản đồ thế giới lọc chéo, phí ship vs bỏ giỏ theo cửa sổ 30 phút, thông quan/vận chuyển thực đo vs ước tính & SLA, xu hướng doanh thu, kênh UTM, cơ cấu tiền tệ, phễu chuyển đổi, heatmap email theo múi giờ) và Giám sát an toàn vận hành. |
 
-Danh mục demo dùng mã HS mẫu gồm mây tre đan (`4602.12`), gốm Bát Tràng và Chu Đậu (`6912.00`), cà phê và trà (`0901.21`, `0902.10`), lụa và thổ cẩm (`6214.10`). [Dữ liệu sản phẩm](../backend/src/seed/seedData.js)
+## 2. Tổng quan lý thuyết, quy ước nghiệp vụ và chỉ số
 
-## 2. Tổng quan lý thuyết và chỉ số
-
-- **Landed cost** là chi phí ước tính của đơn xuyên biên giới. Trong mô hình của dự án, tổng thu tại checkout gồm tiền hàng, cước vận chuyển, phần thuế thu trước theo cấu hình DDP/DAP và khoản giảm giá. Các mức phí, ngưỡng và biểu thuế trong seed phục vụ mô phỏng đồ án.
-- **International SEO** giúp hệ thống tìm kiếm nhận biết các trang tương đương theo ngôn ngữ/thị trường. VietBridge dùng URL `/en/…`, `/vi/…`, canonical, `hreflang`, Open Graph, JSON-LD và sitemap.
-- **UTM attribution** gắn nguồn, phương tiện và tên chiến dịch vào lượt truy cập và đơn hàng. Khi đọc Dashboard, cần nêu quy tắc gán nguồn của hệ thống và kỳ thống kê.
-- **Bỏ giỏ hàng** nên đo theo giỏ hoặc phiên có thêm hàng nhưng hết cửa sổ theo dõi mà chưa mua. Mã hiện tại tính số event `cart_abandoned` chia cho số event `add_to_cart`. Dashboard vì vậy phản ánh định nghĩa theo event và phụ thuộc mạnh vào dữ liệu mô phỏng.
-- **Thời gian thông quan và vận chuyển** nên tính từ cặp mốc trạng thái tương ứng. API hiện lấy trung bình các trường `customsHours` và `transitHours`, có cả giá trị dự kiến hoặc mô phỏng.
+- **Landed Cost** ([landedCostService.js](../backend/src/services/landedCostService.js)): tính từ giá theo bậc sỉ hoặc đơn giá RFQ đã `accepted`, trọng lượng tính cước = `max(cân thực, (D×R×C)/5000)` làm tròn lên bậc `0,5 kg`, cước 4 hãng (DHL, FedEx, UPS, EMS), thuế nhập khẩu theo đầu mã HS & ngưỡng De Minimis, VAT/GST, voucher và điều kiện DDP (thu trước thuế ước tính) hoặc DAP (hiển thị nhưng không cộng vào tổng thanh toán ngay).
+- **Tỷ lệ bỏ giỏ hàng theo phiên** ([analyticsService.js](../backend/src/services/analyticsService.js)): sử dụng cửa sổ bất hoạt mặc định **30 phút** (`ABANDONMENT_WINDOW_MINUTES=30`, cấu hình được). Hệ thống liên kết tất cả sự kiện `add_to_cart`, `begin_checkout`, `cart_abandoned`, `purchase` (đã loại bot, không gộp phiên khuyết/ẩn danh) theo `sessionId` **trước** khi áp bộ lọc thị trường/danh mục/UTM theo quy tắc gán ý định cuối (*last-intent attribution*). Phiên có `purchase` được tính đã mua (kể cả từng rời trang rồi quay lại mua); phiên không mua quá 30 phút tính bỏ giỏ; phiên chưa quá 30 phút và chưa mua bị **loại khỏi cả tử lẫn mẫu**. Tỷ lệ cước/đơn được tính trên cùng tập phiên có báo giá hợp lệ và tách biệt rõ trạng thái không có dữ liệu (`null`) với `0%`.
+- **Thời gian thông quan và vận chuyển thực đo** ([analyticsService.js](../backend/src/services/analyticsService.js)): đo nghiêm ngặt từ mốc `customs_clearance → cleared` (thông quan thực đo) và `in_transit → delivered` (vận chuyển thực đo) theo thứ tự thời gian hợp lệ, **không lấy `paid` làm mốc thay thế** và không ghi đè giá trị ước tính lúc báo giá. Dashboard tách riêng số liệu thực đo (kèm cỡ mẫu `n`), ước tính báo giá và mục tiêu SLA.
+- **Quy ước đối soát & hoàn tiền mô phỏng** ([settlementService.js](../backend/src/services/settlementService.js)):
+  - Phí sàn chuẩn `8%` tính trên doanh thu hàng hóa (`lineTotalUSD`) của từng xưởng cho các đơn `delivered`; hoa hồng KOL/Affiliate phân bổ theo tỷ trọng doanh thu xưởng bằng thuật toán phần dư lớn nhất theo đơn vị **cent** (số nguyên).
+  - Do yêu cầu đổi trả hiện ở cấp đơn, hệ thống áp dụng quy ước đồ án: khoản thực hoàn (`refundedAmountUSD`, hỗ trợ hoàn một phần, tổng cộng dồn không vượt `order.totalUSD`) phân bổ theo cùng tỷ lệ `tổng thực hoàn / totalUSD` lên phần hàng, ship và thuế thực thu. Sàn chịu phần ship/thuế và tài trợ voucher; phí sàn và phần affiliate khấu trừ của xưởng được giảm theo tỷ lệ tương ứng. Tổng khấu trừ giữa các xưởng khớp tuyệt đối đến từng cent.
+  - Nếu hoàn tiền phát sinh sau khi xưởng đã rút số dư dẫn tới âm tạm thời, hệ thống hiển thị khoản cần bù trừ (`deficitUSD`) và tự động bù trừ vào doanh thu quyết toán tiếp theo; đồng thời kiểm tra lại số dư khả dụng trước khi Admin duyệt chi hoặc xác nhận chuyển khoản.
 
 ## 3. Phân tích và thiết kế hệ thống
 
@@ -35,157 +33,86 @@ Danh mục demo dùng mã HS mẫu gồm mây tre đan (`4602.12`), gốm Bát T
 
 ```mermaid
 flowchart LR
-    U["Khách hàng, xưởng, vận hành, quản trị"] --> C["React + Vite + Tailwind"]
-    C -->|REST và cookie xác thực| A["Express / Node.js"]
-    A -->|Mongoose| D["MongoDB"]
-    A -->|Tỷ giá USD| F["ExchangeRate-API"]
-    A -->|HTML có thẻ SEO và sitemap| C
-    A -->|Socket.IO| B["Dashboard quản trị"]
-    C -->|Vẽ biểu đồ và bản đồ| B
+    U["Buyer, Seller, Operator, Admin"] --> C["React 18 + Vite 6 + Tailwind + ECharts Core"]
+    C -->|REST + HttpOnly JWT/Refresh| A["Express / Node.js ESM (16 route modules)"]
+    A -->|Mongoose (21 models)| D["MongoDB / In-Memory MongoDB"]
+    A -->|Live FX + cache 6h + fallback| F["ExchangeRate-API"]
+    A -->|SSR SEO hreflang / JSON-LD / sitemap| C
+    A -->|Socket.IO Realtime| B["Chat 1-1 & Admin BI Monitor"]
 ```
 
 | Khu vực | Thành phần chính |
 | --- | --- |
-| Frontend | [App.jsx](../frontend/src/App.jsx) khai báo routes. [StorefrontContext.jsx](../frontend/src/features/storefront/StorefrontContext.jsx) quản lý ngôn ngữ, tiền tệ, giỏ, UTM và tracking. `features/` chứa storefront, auth, xác minh chứng từ và ba cổng nội bộ. `layouts/` chứa khung điều hướng nội bộ. `components/`, `i18n/` và `utils/` chứa mã dùng chung. |
-| Backend | [index.js](../backend/src/index.js) khởi tạo Express, API, Socket.IO, MongoDB và phục vụ bản build React. `routes/` chia theo auth, products, pricing, orders, documents, marketing, SEO và analytics. `services/` xử lý nghiệp vụ. `middleware/` phụ trách xác thực và kiểm tra request. |
-| Dữ liệu và kiểm thử | `backend/src/models/` chứa schema Mongoose. [seedData.js](../backend/src/seed/seedData.js) tạo dữ liệu minh họa. [verify_e2e.mjs](../scripts/verify_e2e.mjs) là kịch bản kiểm tra API hiện có và mặc định trỏ vào cổng 5000. |
+| Frontend (`frontend/src/`) | [App.jsx](../frontend/src/App.jsx) khai báo toàn bộ tuyến công khai và 3 cổng nội bộ lazy-load. [StorefrontContext.jsx](../frontend/src/features/storefront/StorefrontContext.jsx) quản lý ngôn ngữ, tiền tệ, giỏ chọn món + lưu mua sau, wishlist, so sánh, UTM, affiliate ref và event tracking. [echarts.js](../frontend/src/utils/echarts.js) đăng ký có chọn lọc `echarts/core` cho 8 biểu đồ BI và `RouteMap`. |
+| Backend (`backend/src/`) | [index.js](../backend/src/index.js) khởi tạo Express, 16 nhóm REST routes, Socket.IO, MongoDB, seed tự động khi trống, startup recovery cho đơn chưa xong chứng từ/email và `emailScheduler`. Các service nghiệp vụ gồm `landedCostService`, `documentService`, `checkoutRecoveryService`, `settlementService`, `analyticsService`, `emailService`, `exchangeRateService`, `paymentService`, `notificationService`, `auditService`, `realtimeService`. |
+| Dữ liệu & Kiểm thử | **21 Mongoose models** trong `backend/src/models/`, **16 route modules** trong `backend/src/routes/`, [seedData.js](../backend/src/seed/seedData.js), cùng 4 bộ kiểm thử tự động: [verify_e2e.mjs](../scripts/verify_e2e.mjs), [test_checkout_recovery.mjs](../scripts/test_checkout_recovery.mjs), [test_settlement_payouts.mjs](../scripts/test_settlement_payouts.mjs) và [test_analytics_kpis.mjs](../scripts/test_analytics_kpis.mjs). |
 
-### Vai trò và nghiệp vụ
+### Vai trò và nghiệp vụ (4 vai trò)
 
-Mỗi khu vực có cổng đăng nhập và điều hướng riêng. Server kiểm tra vai trò trước khi cấp JWT qua cookie HttpOnly và kiểm lại quyền trên API. Tài khoản nội bộ thử nghiệm dùng các cổng `/admin/login`, `/seller/login`, `/operator/login`. Khách mua đăng nhập hoặc đăng ký từ `/vi/auth` và `/en/auth`.
+| Vai trò | Cổng vào | Nghiệp vụ triển khai |
+| --- | --- | --- |
+| Khách vãng lai & `customer` | `/vi`, `/en`, `/vi/auth` | Tìm kiếm autocomplete, lọc đa chiều, so sánh, wishlist, theo dõi xưởng, chat 1-1 realtime, hỏi đáp Q&A, đánh giá kèm ảnh & lọc sao, yêu cầu báo giá sỉ RFQ → checkout theo giá chốt, giỏ chọn từng món + lưu mua sau, thanh toán sandbox/VietQR có phục hồi chứng từ, theo dõi đơn & xác minh QR công khai, xác nhận nhận hàng, gửi đổi trả/hoàn tiền kèm ảnh bằng chứng. |
+| `seller` | `/seller/login` | 8 mục quản trị: Tổng quan & branding xưởng (banner, logo, bio song ngữ, chính sách MOQ), Sản phẩm (upload ảnh, `tierPricing`, tồn kho, ẩn/hiện lại), Đơn hàng (tiến độ đóng gói từng xưởng trên đơn nhiều xưởng, in Packing Slip), Chat 1-1, Báo giá RFQ (báo giá/từ chối), Hỏi & Đáp Q&A, Phản hồi đánh giá, Tài chính & Đối soát (sổ chi tiết khấu trừ hoàn tiền, tạo yêu cầu rút tiền). |
+| `operator` | `/operator/login` | Quản lý hàng đợi đơn xuất khẩu & thông quan, theo dõi tiến độ đóng gói nhiều xưởng (bị chặn nhảy cóc sang `packed`+ khi còn thiếu xưởng, chặn mở lại đơn `delivered`/`cancelled`), xử lý yêu cầu đổi trả & xác nhận số tiền thực hoàn (`refundedAmountUSD`), xác minh chứng từ RSA. |
+| `admin` | `/admin/login` | Dashboard BI 8 biểu đồ lọc chéo + Drill-Down + xuất CSV + Giám sát an toàn thời gian thực; Đơn hàng toàn sàn, Đổi trả/Hoàn tiền & hàng đợi duyệt **Đối soát & Rút tiền** (che số tài khoản trong danh sách, xem chi tiết, kiểm soát trạng thái `pending → approved → paid/rejected`); Tiếp thị (Email múi giờ, Voucher, Affiliate + chống click ảo); Cấu hình (SEO Inspector, FX API, Thuế/De Minimis/VAT, quản trị RBAC & khóa/mở tài khoản). |
 
-| Vai trò | Thao tác điển hình |
-| --- | --- |
-| Khách vãng lai và `customer` | Xem/tra cứu sản phẩm, đổi thị trường, thêm vào giỏ, đăng nhập để checkout và xem đơn của mình. Có cổng xác minh chứng từ công khai. |
-| `seller` | Quản lý sản phẩm của xưởng, theo dõi đơn và doanh thu các dòng hàng của xưởng từ `/seller`. |
-| `operator` | Xem danh sách đơn, cập nhật các mốc đóng gói, thông quan và giao hàng tại `/operator`. |
-| `admin` | Phân tích dữ liệu, quản lý tài khoản, cấu hình thị trường/thuế, lên lịch email, kiểm tra SEO và theo dõi nhật ký tại `/admin`. |
+### Mô hình MongoDB (21 models)
 
-Luồng mua hàng có trang danh mục, chi tiết sản phẩm, giỏ riêng tại `/vi/cart` hoặc `/en/cart`, thanh toán và trang theo dõi đơn. Người mua có thể tìm kiếm, lọc theo ngành hàng, sắp xếp, điều chỉnh số lượng, chọn điểm đến và hãng vận chuyển, xem chi phí theo DDP/DAP, dùng mã ưu đãi và mở trực tiếp đơn vừa đặt để tải chứng từ.
+- **Người dùng & Xác thực (2):** `User`, `RefreshToken` (lưu hash SHA-256, hỗ trợ xoay vòng và thu hồi).
+- **Danh mục & Tương tác cửa hàng (5):** `Product`, `Review` (có ảnh, helpful vote, `sellerReply`), `ProductQuestion`, `WholesaleInquiry`, `Notification`.
+- **Chat 1-1 Realtime (2):** `Conversation`, `DirectMessage` (có đính kèm thẻ sản phẩm).
+- **Đơn hàng, Chứng từ & Hậu mãi (4):** `Order` (lưu `readySellerIds`, `postCheckout`, `idempotencyKey`, snapshot items, timeline, payment, UTM, affiliate), `CustomsDocument` (hash SHA-256 + chữ ký RSA-2048), `ReturnRequest` (tách `requestedRefundUSD` và `refundedAmountUSD`), `PayoutRequest`.
+- **Cấu hình giá & Tiếp thị (6):** `CountryConfig`, `ExchangeRate`, `Voucher`, `EmailCampaign`, `AffiliatePartner`, `AffiliateClick`.
+- **Phân tích & An toàn (2):** `EventLog`, `AuditLog`.
 
-### Mô hình MongoDB
+## 4. Các cơ chế toàn vẹn, bảo mật và ranh giới mô phỏng
 
-```mermaid
-erDiagram
-    USER ||--o{ PRODUCT : owns
-    USER ||--o{ ORDER : places
-    ORDER ||--|{ ORDER_ITEM : embeds
-    PRODUCT ||--o{ ORDER_ITEM : snapshot
-    ORDER ||--o{ CUSTOMS_DOCUMENT : references
-    USER o|--o{ EVENT_LOG : generates
-    PRODUCT o|--o{ EVENT_LOG : concerns
+### Cơ chế toàn vẹn & phục hồi đã triển khai
+1. **Đóng gói đơn nhiều xưởng nguyên tử** ([orders.js](../backend/src/routes/orders.js)): dùng `readySellerIds` và `findOneAndUpdate` có điều kiện kèm thử lại hữu hạn; chỉ chuyển `packed` khi đủ toàn bộ xưởng duy nhất trong đơn; chặn bấm lặp (`400 ALREADY_MARKED_READY` kể cả ngay sau khi hoàn tất đóng gói), chặn xưởng ngoài đơn (`403`), chặn Ops nhảy cóc hoặc mở lại trạng thái cuối (`400 WORKSHOPS_NOT_ALL_READY` / `INVALID_STATUS_TRANSITION`).
+2. **Checkout bền vững & phục hồi sau lỗi** ([checkoutRecoveryService.js](../backend/src/services/checkoutRecoveryService.js)): hoàn lại kho và lượt voucher nếu lỗi xảy ra trước khi lưu đơn; kiểm tra giới hạn `usedCount < maxUses` nguyên tử; nếu lỗi ký chứng từ/liên kết chứng từ/lên lịch email xảy ra sau khi đã lưu đơn thì vẫn trả HTTP `201` kèm `postCheckoutStatus.needsRetry=true` và giao diện hiện *"Đang tạo chứng từ"* kèm nút tải lại trạng thái; phục hồi idempotent khi replay cùng `idempotencyKey`, khi gọi `POST /api/orders/:id/retry-post-actions`, khi khởi động server và định kỳ mỗi 60 giây.
+3. **Chống hoàn kho/hoàn tiền/rút tiền trùng lặp**: hủy đơn bằng cập nhật có điều kiện `status: { $nin: ['cancelled', 'delivered'] }`; hoàn tiền và rút tiền dùng khóa tuần tự theo khóa nghiệp vụ kết hợp cập nhật có điều kiện theo trạng thái.
+4. **Bảo mật dữ liệu & phân quyền**: bcrypt, JWT + Refresh Token rotation (HttpOnly cookie), RBAC server-side, Helmet, rate-limit, CSRF origin check, NoSQL/XSS sanitize, không ghi secret hoặc số tài khoản ngân hàng đầy đủ vào audit log, `.gitignore` bảo vệ `backend/.env`, `backend/.keys/` và `backend/uploads/`.
+
+### Ranh giới mô phỏng (minh bạch cho báo cáo & bảo vệ)
+- **Thanh toán & chuyển khoản Payout:** Thanh toán thẻ (`stripe_sandbox`), VietQR và trạng thái chuyển khoản rút tiền (`paid`) được mô phỏng nội bộ nhằm chứng minh luồng toàn vẹn HMAC, đối soát và sổ cái; không kết nối cổng thu tiền hay chuyển khoản ngân hàng thật.
+- **Email theo múi giờ:** Hệ thống tính giờ địa phương → UTC thật bằng `luxon`, lưu lịch và chạy `emailScheduler` chuyển `scheduled → sent` trong MongoDB + phát sự kiện Socket.IO; chưa kết nối máy chủ SMTP gửi vào hộp thư thực tế.
+- **Lưu trữ ảnh tải lên:** Ảnh review, bằng chứng đổi trả, sản phẩm và branding xưởng được lưu trên đĩa local (`backend/uploads/`) qua `multer` (kiểm tra MIME và giới hạn 3 MB/ảnh, tối đa 4 ảnh/lần); khi triển khai production stateless cần thay bằng object storage (S3/R2).
+- **Dữ liệu & Tỷ giá:** Cơ sở dữ liệu mặc định dùng bộ dữ liệu seed minh họa (`64` sản phẩm, `450` đơn, `4.925` event, `120` email, `127` review...). Tỷ giá gọi `open.er-api.com` (Live API, cache 6 giờ) và tự chuyển sang bảng tỷ giá dự phòng nếu mạng không truy cập được API ngoài. Trong lần kiểm thử ngày `31/12/2026`, API tỷ giá live hoạt động bình thường (`open.er-api.com`, `1 USD ≈ 25.954 VND`).
+
+## 5. Kết quả kiểm thử, hiệu năng và nghiệm thu (`31/12/2026`)
+
+Chi tiết đầy đủ nằm tại [VERIFICATION-REPORT.md](ecc/VERIFICATION-REPORT.md). Tóm tắt các kết quả thực đo:
+
+- **Kiểm tra cú pháp (`node --check`):** `0` lỗi trên toàn bộ `backend/src/**/*.js` và `scripts/*.mjs`.
+- **Kiểm thử tự động trên DB in-memory độc lập (162/162 PASS, 0 bỏ qua):**
+  - `scripts/verify_e2e.mjs`: **110/110 PASS** (chạy thành công cả ở chế độ Express `CLIENT_URL=http://localhost:5095` và Vite mặc định `http://localhost:5173`).
+  - `scripts/test_checkout_recovery.mjs`: **17/17 PASS** (tiêm lỗi trước lưu đơn, ngay sau lưu đơn, ký/liên kết chứng từ, lập lịch email, gửi trùng đồng thời, hủy đồng thời Buyer + Ops).
+  - `scripts/test_settlement_payouts.mjs`: **24/24 PASS** (toán học chính xác đến cent trên ví dụ 2 xưởng `$60/$40`, hoàn 25%, hoàn toàn bộ, tiền lẻ + affiliate, cạnh tranh rút tiền/duyệt payout, hoàn tiền giữa lúc duyệt và chi).
+  - `scripts/test_analytics_kpis.mjs`: **11/11 PASS** (cửa sổ bỏ giỏ 30 phút, loại phiên đang hoạt động, đổi thị trường giữa phiên, không gộp session khuyết, đo mốc timeline `08:00→11:00` = 3h và `12:00→12:00` hôm sau = 24h, phân biệt không có mẫu `null` với `0%`).
+- **Tối ưu bundle ECharts (`npm.cmd run build`):**
+  - Chunk `EChartBox`: giảm từ **1.036,92 kB → 640,43 kB** minify (**-396,49 kB / -38,24%**) và từ **343,69 kB → 212,91 kB** gzip (**-130,78 kB / -38,05%**).
+  - Chunk khởi tạo `index`: `473,80 kB` minify (`142,16 kB` gzip). `worldMap` (`109,98 kB`) và `EChartBox` giữ nguyên lazy-load.
+- **Kiểm thử trình duyệt xuyên suốt trên bản build Express (`http://localhost:5080`):**
+  - Dùng cùng một mã đơn **`VB-2026-8147`** (chứng từ **`INV-2026-8147`**, 2 bộ ấm trà gốm Bát Tràng đi Nhật Bản bằng JPY, áp mã `JPTEA10`, nguồn UTM `pinterest`): Buyer đặt đơn (mở `RouteMap` trước khi vào Admin, xác minh QR `HỢP LỆ`) → Seller Bát Tràng xác nhận `Sẵn sàng giao` & tạo yêu cầu rút `$25` → Operator đi đủ 4 mốc `customs_clearance → cleared → in_transit → delivered` → Admin BI hiển thị đủ **8/8** biểu đồ ECharts (**0** lỗi console), lọc chéo `JP + pinterest` tìm đúng `VB-2026-8147` trong Drill-Down, duyệt và chuyển khoản `$25` tại tab **Đối soát & Rút tiền** (bền vững sau reload, responsive mobile `390×844` sạch).
+- **Giới hạn chưa đo được trong phiên này:** Chưa đo điểm Lighthouse Mobile do máy cục bộ chưa cài sẵn CLI `lighthouse`; cần bổ sung ảnh chụp Lighthouse và video demo HD khi đóng gói hồ sơ nộp cuối cùng.
+
+## 6. Cách chạy và kịch bản demo (Windows PowerShell)
+
+```powershell
+# 1. Build frontend & chạy bản production-like qua Express (khuyên dùng khi bảo vệ)
+npm.cmd run build
+$env:USE_MEMORY_DB = 'true'   # Bỏ dòng này nếu muốn dùng MongoDB cài sẵn theo backend/.env
+$env:PORT = '5000'
+$env:CLIENT_URL = 'http://localhost:5000'
+$env:PUBLIC_BASE_URL = 'http://localhost:5000'
+npm.cmd start
+
+# 2. Chạy chế độ phát triển (Vite 5173 + Express 5000)
+npm.cmd run dev
 ```
 
-`Order` lưu các dòng hàng, timeline, thanh toán và UTM ở dạng nhúng. `OrderItem` trong sơ đồ là tài liệu con, lưu snapshot SKU, tên, giá, số lượng và thông tin xưởng tại thời điểm mua. Quan hệ với chứng từ mô tả khả năng của schema. Nghiệp vụ dự kiến dùng một bộ chứng từ cho mỗi đơn.
-
-| Collection theo model | Dữ liệu chính |
-| --- | --- |
-| `User`, `Product` | Tài khoản, vai trò, xưởng, ngôn ngữ/cấu hình người mua. Sản phẩm có tên song ngữ, HS Code, cân nặng, kích thước, tồn kho và giá theo bậc. |
-| `Order`, `CustomsDocument` | Đơn hàng, quốc gia, tiền tệ và tỷ giá lúc đặt, trạng thái, dữ liệu invoice/packing list, hash và chữ ký RSA. |
-| `CountryConfig`, `ExchangeRate`, `Voucher` | Cấu hình thị trường và bảng cước, tỷ giá cache, mã giảm giá và điều kiện dùng. |
-| `EventLog`, `EmailCampaign`, `AuditLog` | Sự kiện web và UTM, lịch email/giờ UTC, nhật ký thao tác và tín hiệu an toàn vận hành. |
-
-**Nguồn dữ liệu.** Dữ liệu minh họa do seed tự tạo. Mã dự kiến tạo 64 sản phẩm thuộc 4 ngành hàng, 8 xưởng, 450 đơn trong khoảng 180 ngày và hàng nghìn event. Web còn có đường ghi event khi người dùng thao tác. Tỷ giá có đường gọi API ngoài, cache MongoDB và dữ liệu dự phòng. Khi hoàn thiện báo cáo, trích số đếm thực tế theo collection, ngày đầu/cuối, quốc gia, danh mục, tình trạng đơn và loại event. Ghi rõ đâu là số liệu seed và đâu là các phiên thao tác kiểm thử.
-
-## 4. Xây dựng hệ thống và tích hợp dịch vụ
-
-| Yêu cầu đề tài số 5 | Triển khai trong repository | Phần cần xác minh hoặc hoàn thiện |
-| --- | --- | --- |
-| Website VI/EN và đa tiền tệ động | Routes song ngữ, bảng dịch React, 11 đồng tiền, API tỷ giá có cache 6 giờ, tùy chọn refresh và fallback. [Nguồn mã](../backend/src/services/exchangeRateService.js) | Chụp cùng một sản phẩm ở VI/EN và USD/JPY. Kiểm tra nhãn chưa dịch ở checkout và cổng nội bộ, đối chiếu nguồn tỷ giá live/cache/fallback. |
-| Tự ước tính thuế và ship theo nước | 12 thị trường, bảng giá cho DHL/FedEx/UPS/EMS, cân quy đổi và bậc 0,5 kg, HS Code/ngưỡng thuế/VAT, voucher và DDP/DAP. [Nguồn mã](../backend/src/services/landedCostService.js) | Lập ca kiểm thử đổi quốc gia, hãng, mốc khối lượng, mã ưu đãi, DDP/DAP. Gắn nhãn các biểu phí/thuế là dữ liệu minh họa. |
-| Invoice và Packing List mẫu có chữ ký số | PDFKit dựng bộ chứng từ, có QR, barcode Code128 và dấu RSA. Server ký payload chứng từ được chuẩn hóa và đối chiếu hash/chữ ký tại cổng xác minh. [Nguồn mã](../backend/src/services/documentService.js) | Tải, mở và kiểm tra đủ hai trang với giỏ demo. Chứng minh QR mở đúng trang xác minh. Mô tả chữ ký ở mức payload nghiệp vụ, vì PDF được dựng từ dữ liệu và kiểm tra qua cổng của dự án. |
-| Thanh toán và tích hợp hỗ trợ | Thanh toán thẻ được mô phỏng nội bộ. VietQR tạo QR theo số tiền quy đổi sang VND. Hệ thống tính lại tổng tiền ở server, có HMAC, nhật ký, bản đồ và gợi ý thêm sản phẩm trong phần cân dư. [Nguồn mã](../backend/src/routes/orders.js) | Trình bày rõ ranh giới mô phỏng. Việc xác thực giao dịch qua cổng thanh toán và đối soát là phần mở rộng nếu đưa hệ thống vào sử dụng. |
-| International SEO và quảng bá quốc tế | Canonical, `hreflang`, metadata, sitemap, ba landing page theo thị trường có UTM và voucher. [SEO](../backend/src/routes/seo.js) · [Chiến dịch](../backend/src/routes/marketing.js) | Kiểm tra HTML từ Express sau build. Thu minh chứng traffic bằng phiên truy cập có UTM và đơn thử. Trình bày Google Ads, Meta, Pinterest là kênh mục tiêu của chiến dịch mẫu. |
-| Email theo múi giờ | Luxon tính giờ gửi địa phương và UTC. Có lưu lịch, preview HTML và mô phỏng trạng thái gửi/mở/bấm. [Nguồn mã](../backend/src/services/emailService.js) | Demo giờ địa phương khác nhau ở Mỹ, Đức và Nhật. Nếu cần chứng minh email tới hộp thư, tích hợp bộ gửi sandbox và job xử lý email đến hạn. |
-| Dashboard theo quốc gia và tiền tệ | ECharts có choropleth, xu hướng theo tháng, đối chiếu ship/bỏ giỏ, thông quan/vận chuyển, UTM/email và nhật ký. Có lọc chéo, drill-down và Socket.IO. [Frontend](../frontend/src/features/admin/AdminDashboardPage.jsx) · [API](../backend/src/routes/analytics.js) | Sửa cách đo bỏ giỏ và thời gian thực tế. Giải thích bản đồ tô màu theo USD, tooltip quy đổi theo tiền của thị trường bằng tỷ giá hiện tại. Khi cần doanh thu theo tiền giao dịch, gom theo `currency` và cộng `totalLocal` cùng loại tiền. |
-
-### Luồng báo giá và đặt đơn
-
-```mermaid
-flowchart LR
-    B["Người mua"] -->|"Giỏ, quốc gia, tiền tệ, UTM"| Q["Báo giá và checkout"]
-    P[("Product, CountryConfig, Voucher, ExchangeRate")] -->|"Giá, tồn kho, phí và tỷ giá"| Q
-    Q -->|"Báo giá và xác nhận đơn"| B
-    Q -->|"Đơn, thông tin thanh toán và timeline"| O[("Order")]
-    Q -->|"Payload, hash và chữ ký RSA"| I[("CustomsDocument")]
-    Q -->|"Lịch xác nhận"| M[("EmailCampaign")]
-    Q -->|"Sự kiện mua"| E[("EventLog")]
-    B -->|"Sự kiện duyệt và giỏ"| E
-    O --> S["API phân tích"]
-    E --> S
-    S --> A["Dashboard quản trị"]
-```
-
-1. Đọc sản phẩm, số lượng, trọng lượng và kích thước. Áp bậc giá theo lượng, tính trọng lượng thực và quy đổi theo thể tích, lấy trọng lượng tính cước theo nấc 0,5 kg.
-2. Tính báo giá cho các hãng theo nước đến. Áp cấu hình HS Code, ngưỡng, VAT/GST và voucher. Theo mô hình dự án, DDP thu trước thuế ước tính, DAP hiển thị phần thuế ước tính nhưng loại khỏi tổng thu ngay.
-3. Khi checkout, server làm lại báo giá, kiểm tra toàn vẹn dữ liệu số tiền, kiểm tồn kho, cập nhật tồn và lưu đơn. Sau đó sinh chứng từ, tạo lịch email và ghi sự kiện mua hàng dùng cho Dashboard.
-4. Nhân viên vận hành cập nhật timeline từ xử lý, đóng gói, thông quan đến giao hàng. Khách theo dõi lịch sử đơn và chứng từ đặt hàng.
-
-### An toàn và các việc cần rà trước khi công khai
-
-- Mã xác thực dùng bcrypt, JWT/cookie, phân quyền API, Helmet, giới hạn request, kiểm tra origin và ghi nhật ký. Phần checkout cần kiểm tra rằng bước chuẩn bị và xác thực thanh toán được bắt buộc đối với luồng được chọn, đồng thời xử lý gửi lặp hoặc lỗi giữa bước trừ kho và lưu đơn.
-- Tuyến tải và lấy dữ liệu chứng từ kiểm quyền theo chủ đơn hoặc vai trò Admin/Ops. Cổng xác minh công khai trả trạng thái chữ ký và thông tin định danh chứng từ. Seller xem các dòng hàng của xưởng trong cổng riêng.
-- Workspace hiện có `backend/.env` và khóa RSA riêng trong `backend/.keys/`. Khi tạo gói nộp hoặc repository chia sẻ, sử dụng `.env.example`, loại file cấu hình thật và khóa riêng, đồng thời tạo khóa và bí mật riêng cho môi trường chạy.
-
-## 5. Tiếp thị số và phát triển traffic
-
-| Hoạt động | Minh chứng cho báo cáo |
-| --- | --- |
-| Technical SEO | Chụp mã nguồn HTML của một cặp trang sản phẩm VI/EN và `sitemap.xml`. Chụp Lighthouse Mobile cho trang chủ và một trang sản phẩm từ bản Express đã build. |
-| Chiến dịch UTM | Mở landing page Mỹ cho mây tre đan, Đức cho cà phê hoặc Nhật cho gốm. Chụp URL gắn UTM, event trong hệ thống và đơn xuất hiện dưới nguồn tương ứng trên Dashboard. |
-| Voucher | Chọn voucher hợp lệ trong đúng thị trường. Ghi giá trước/sau, điều kiện áp dụng và bằng chứng đơn có mã voucher. |
-| Email theo múi giờ | Lập cùng một giờ địa phương cho hai thị trường. Chụp lịch UTC khác nhau và preview email. Ghi rõ chỉ số mở/bấm tạo từ kịch bản mô phỏng. |
-
-## 6. Dashboard tương tác
-
-| Thành phần | Câu hỏi kinh doanh khi bảo vệ |
-| --- | --- |
-| Bản đồ thế giới | Thị trường nào có tổng giá trị đơn cao? Tooltip có hiển thị USD và giá trị quy đổi theo tiền của thị trường? |
-| Phí ship và bỏ giỏ | Thị trường hoặc nhóm giỏ nào đồng thời có tỷ lệ cước cao và tỷ lệ bỏ giỏ cao? Đọc số lượt đủ điều kiện và ghi rõ mối liên hệ quan sát được trên dữ liệu mô phỏng. |
-| Thời gian thông quan/vận chuyển | Thị trường và hãng nào có thời gian trung bình cao? Thời lượng nào là dự kiến, thời lượng nào được đo từ đơn đã hoàn thành? |
-| Doanh thu và UTM | Doanh thu thay đổi thế nào theo tháng? Nguồn chiến dịch nào mang lại nhiều đơn trong cửa sổ đã chọn? |
-| Email và an toàn vận hành | Trạng thái chiến dịch mô phỏng ra sao? Những loại sự kiện đăng nhập, thanh toán, hủy đơn hoặc traffic bất thường nào được ghi nhận? |
-
-Dashboard đã có bộ lọc theo số ngày, quốc gia, danh mục và nguồn UTM, cùng thao tác click biểu đồ để lọc và mở danh sách đơn. Khi nghiệm thu, chọn một thị trường rồi đối chiếu KPI, tooltip và drill-down với các đơn có cùng bộ lọc. Số liệu mẫu cần được ghi chú trên màn hình hoặc ảnh báo cáo.
-
-## 7. Kiểm thử, đánh giá và demo
-
-### Kết quả rà soát hiện tại
-
-- `npm.cmd run build` thành công với Node.js 22.14.0. Vite cảnh báo bundle JS chính khoảng 1,54 MB sau minify. Dùng Lighthouse để đo tác động trước khi quyết định tách bundle.
-- Backend chạy trên MongoDB thử nghiệm riêng. Lần seed đầu tạo 64 sản phẩm, 450 đơn, 3.610 event, 120 bản ghi email và 42 audit log. API health, sản phẩm, quốc gia và chiến dịch trả HTTP 200. Bản build Express trả HTTP 200 và có `hreflang` trên `/en`, `/vi` và `/sitemap.xml`.
-- Luồng API với sản phẩm gốm giao sang Nhật bằng JPY đã trả báo giá, chuẩn bị thanh toán mô phỏng và tạo đơn thành công. Tải được PDF hai trang, cổng xác minh trả chữ ký RSA hợp lệ. Tài khoản vận hành đổi được trạng thái sang `packed`. Dashboard và drill-down tìm được đơn mới theo bộ lọc Nhật Bản và Pinterest. API đơn của người mua, của xưởng và danh sách email cũng trả HTTP 200.
-- Trong lần chạy này, API tỷ giá ngoài không phản hồi thành công và server chuyển sang bộ tỷ giá dự phòng. Tích hợp live cần được thử lại trên mạng dùng khi bảo vệ.
-- Kết quả đọc mã xác nhận có các luồng website, dịch vụ, marketing và BI nêu trên. Chất lượng bản dịch, giao diện mobile, các vai trò và toàn bộ demo từ đầu đến cuối cần kiểm bằng trình duyệt.
-- Chưa có điểm Lighthouse, số đo độ trễ hay video HD trong bộ tài liệu project ở thời điểm rà soát.
-
-### Chạy ứng dụng
-
-1. Bảo đảm có Node.js, npm và MongoDB. Nếu thiếu dependencies, từ thư mục gốc chạy `npm.cmd run install:all`. Dùng `backend/.env.example` làm mẫu cấu hình khi cài trên máy mới.
-2. Dùng `npm.cmd run dev` để phát triển. Mặc định Vite dùng `localhost:5173`, API dùng `localhost:5000`.
-3. Để quay demo và đo SEO, chạy `npm.cmd run build`, sau đó `npm.cmd start`. Mở `http://localhost:5000/en` hoặc `/vi`. Khi trình diễn qua Express, cấu hình `CLIENT_URL` và `PUBLIC_BASE_URL` theo đúng địa chỉ demo để QR và SEO trỏ đúng.
-4. Dùng các cổng đăng nhập theo vai trò trong [README](../README.md). Chuẩn bị cơ sở dữ liệu demo riêng vì backend tự seed khi chưa có sản phẩm và script kiểm tra hiện có tạo dữ liệu thử.
-
-### Kịch bản bảo vệ
-
-1. Vào landing page `/en/campaigns/jp-artisan-ceramics` qua link gắn UTM rồi tìm một sản phẩm gốm. Đổi VI/EN và USD/JPY để xem sự thay đổi.
-2. Thêm hàng, so sánh hai báo giá, chọn thị trường Nhật và áp voucher phù hợp. Thanh toán bằng luồng mô phỏng và ghi lại mã đơn.
-3. Mở đơn, tải và mở Invoice/Packing List, xác minh qua QR. Dùng tài khoản vận hành xem đơn và cập nhật mốc xuất khẩu.
-4. Vào Dashboard bằng tài khoản quản trị, tìm đơn vừa tạo, click Nhật trên bản đồ, đọc tương quan phí ship/bỏ giỏ và mở drill-down.
-5. Xem dữ liệu UTM, lập lịch email theo hai múi giờ, mở HTML sản phẩm để chỉ ra `hreflang`. Chốt bằng bảng kết quả kiểm thử, một nhận định kinh doanh và giới hạn dữ liệu.
-
-### Thứ tự làm tiếp
-
-| Ưu tiên | Việc | Xong khi |
-| --- | --- | --- |
-| P0 · Chạy demo ổn định | Chạy một lượt từ landing page → buyer checkout → chứng từ → operator → Dashboard. Kiểm thêm seller, quản trị, giao diện mobile, tải PDF và QR. | Có cả mã đơn và bằng chứng đơn đi hết luồng. Ghi trạng thái đạt/chưa đạt cho từng ca theo vai trò. |
-| P0 · Làm đúng KPI bỏ giỏ và vận chuyển | Suy ra bỏ giỏ theo giỏ/phiên có cửa sổ chờ, loại trùng và liên kết với event mua. Hiển thị số mẫu và tỷ lệ cước theo cùng tập giỏ. Dùng mốc timeline để tính thời lượng trên đơn đủ dữ liệu, giữ thời lượng báo giá để so sánh. | Một phiên mua và một phiên hết hạn cho ra đúng kết quả. Một đơn có đủ mốc cho ra đúng thời gian thông quan và giao hàng. |
-| P0 trước khi chia sẻ bản chạy | Thử quyền chứng từ theo tài khoản trên môi trường nộp. Rà khóa/cấu hình, xử lý đơn lặp và các bước ghi đơn, tồn kho, chứng từ. | Người mua xem đúng đơn của mình. Chứng từ công khai chỉ hiện trường xác minh. Thử gửi lại thao tác đặt hàng mà chỉ sinh một đơn và trừ kho một lần. |
-| P1 · Bổ sung minh chứng | Chụp Lighthouse Mobile, chụp web/BI, xuất thống kê MongoDB, kiểm thử thực tế tính phí, email, SEO, quyền truy cập và đo độ trễ của báo giá/checkout/Dashboard. | Có bảng gồm ca, dữ liệu đầu vào, kỳ vọng, thực tế, trạng thái và ảnh/log. Chỉ ghi số đo đã thu được. |
-| P1 · Đóng gói báo cáo và demo | Hoàn thiện báo cáo 8 chương, sơ đồ kiến trúc/luồng/collection, ảnh UI, cách tính, phân tích KPI, trích dẫn IEEE và video demo HD có thuyết minh hoặc phụ đề. | Báo cáo từ 40 trang theo PDF, chưa tính mục lục và phụ lục code. Demo trực tiếp chạy được và có video dự phòng. |
-
-## 8. Tài liệu tham khảo và hồ sơ nộp
-
-- Đề bài môn Thương mại điện tử ECOM430984, 4 trang. Yêu cầu chung nằm ở mục I. Nội dung chuyên biệt đề tài số 5 lấy từ ảnh chụp đính kèm.
-- [README của VietBridge Export](../README.md) cung cấp cách chạy và đường dẫn vào từng khu vực. Các đường dẫn mã nguồn ở trên là căn cứ xác nhận triển khai hiện tại.
-- Ở bản nộp, lập danh mục IEEE cho tài liệu công nghệ và nguồn dữ liệu thực sự sử dụng, thêm trích dẫn tương ứng trong các chương. Bổ sung bảng thống kê mô tả, ảnh Lighthouse, kết quả kiểm thử và video HD trước ngày bảo vệ.
+**Kịch bản bảo vệ 5 phút (dùng cửa sổ trình duyệt / profile riêng cho từng vai trò do cùng origin dùng chung cookie):**
+1. **Buyer:** Mở `/en/campaigns/jp-artisan-ceramics?utm_source=pinterest&utm_medium=social&utm_campaign=apac_specialty` → đổi VI/EN & JPY/USD → chọn sản phẩm gốm Bát Tràng (SL 2) → đăng nhập Buyer → vào `/vi/checkout` mở `RouteMap`, so sánh DHL/EMS và DDP/DAP, áp `JPTEA10`, thanh toán sandbox → ghi mã đơn & mở trang xác minh QR RSA `HỢP LỆ`.
+2. **Seller:** Đăng nhập xưởng Bát Tràng tại `/seller/login` → vào `/seller/orders` bấm **Sẵn sàng giao** → mở `/seller/finance` xem sổ khấu trừ hoàn tiền và tạo yêu cầu rút `$25`.
+3. **Operator:** Đăng nhập `/operator/login` → tìm mã đơn → cập nhật lần lượt `customs_clearance → cleared → in_transit → delivered` → mở `/operator/returns` minh họa nhập số tiền thực hoàn.
+4. **Admin:** Đăng nhập `/admin/login` → trình bày 8 biểu đồ BI, lọc chéo `JP` + `pinterest` và mở Drill-Down chỉ đúng mã đơn vừa đặt → sang `/admin/operations` mở tab **Đối soát & Rút tiền** để duyệt chi và đánh dấu đã chuyển khoản `$25` → mở `/admin/settings` trình bày SEO Inspector (`hreflang` + JSON-LD).
