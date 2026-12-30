@@ -205,8 +205,13 @@ export default function SellerPortalPage({ section }) {
   const handleMarkReadyToShip = async (order) => {
     setReadyBusyId(order._id);
     try {
-      await apiRequest(`/api/orders/${order._id}/seller-ready`, { method: 'PATCH', body: {} });
-      showToast(`Đơn ${order.orderNumber} đã chuyển sang "Đã đóng gói · Sẵn sàng giao vận"!`);
+      const res = await apiRequest(`/api/orders/${order._id}/seller-ready`, { method: 'PATCH', body: {} });
+      const prog = res?.workshopProgress;
+      if (prog && prog.totalWorkshops > 1 && !prog.allReady) {
+        showToast(`Đã xác nhận bàn giao cho đơn ${order.orderNumber} (${prog.readyCount}/${prog.totalWorkshops} xưởng đã đóng gói).`);
+      } else {
+        showToast(`Đơn ${order.orderNumber} đã chuyển sang "Đã đóng gói · Sẵn sàng giao vận"!`);
+      }
       await loadData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -789,17 +794,32 @@ export default function SellerPortalPage({ section }) {
                       ))}
                     </td>
                     <td className="p-3 font-bold text-brand-700 whitespace-nowrap">${Number(o.sellerRevenueUSD || 0).toFixed(2)}</td>
-                    <td className="p-3">{statusBadge(o.status)}</td>
+                    <td className="p-3">
+                      <div className="space-y-1">
+                        <div>{statusBadge(o.status)}</div>
+                        {o.totalWorkshopsCount > 1 && ['paid', 'processing', 'packed'].includes(o.status) && (
+                          <div className="text-[10px] font-semibold text-slate-500">
+                            {o.readyWorkshopsCount || 0}/{o.totalWorkshopsCount} xưởng đã đóng gói
+                          </div>
+                        )}
+                      </div>
+                    </td>
                     <td className="p-3 whitespace-nowrap space-x-1.5">
                       {['paid', 'processing'].includes(o.status) && (
-                        <button
-                          type="button"
-                          disabled={readyBusyId === o._id}
-                          onClick={() => handleMarkReadyToShip(o)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                        >
-                          <PackageCheck size={12} /> {readyBusyId === o._id ? 'Đang cập nhật…' : 'Sẵn sàng giao'}
-                        </button>
+                        o.sellerReady ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-bold text-emerald-800">
+                            <PackageCheck size={12} /> Xưởng đã bàn giao
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={readyBusyId === o._id}
+                            onClick={() => handleMarkReadyToShip(o)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            <PackageCheck size={12} /> {readyBusyId === o._id ? 'Đang cập nhật…' : 'Sẵn sàng giao'}
+                          </button>
+                        )
                       )}
                       <button
                         type="button"
