@@ -28,5 +28,13 @@ const returnRequestSchema = new mongoose.Schema(
 );
 
 returnRequestSchema.index({ createdAt: -1 });
+returnRequestSchema.index(
+  { orderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['pending', 'approved'] } },
+    name: 'uniq_active_return_per_order'
+  }
+);
 
 export default mongoose.model('ReturnRequest', returnRequestSchema);

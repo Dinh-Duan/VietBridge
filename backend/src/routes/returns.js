@@ -25,7 +25,7 @@ function sanitizeEvidenceImages(input) {
     .slice(0, 4);
 }
 
-// Buyer opens a return / refund request
+// Buyer opens a return / refund request (serialized via return-order:<orderId> lock + unique partial index)
 router.post('/', requireAuth, async (req, res) => {
   try {
     const { orderId, reason, description, requestedRefundUSD, evidenceImages } = req.body;
@@ -40,51 +40,100 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ message: 'Please describe the issue (at least 5 characters).' });
     }
 
-    const order = await Order.findById(orderId);
-    if (!order) return res.status(404).json({ message: 'Order not found.' });
-    if (String(order.userId) !== String(req.user._id)) {
-      return res.status(403).json({ message: 'Not authorized to request a return for this order.' });
-    }
-    if (!ELIGIBLE_ORDER_STATUSES.includes(order.status)) {
-      return res.status(400).json({
-        message: `Returns are only eligible for orders in status: ${ELIGIBLE_ORDER_STATUSES.join(', ')}.`
+    const outcome = await withKeyLock(`return-order:${orderId}`, async () => {
+      const order = await Order.findById(orderId).lean();
+      if (!order) return { status: 404, body: { message: 'Order not found.' } };
+      if (String(order.userId) !== String(req.user._id)) {
+        return { status: 403, body: { message: 'Not authorized to request a return for this order.' } };
+      }
+      if (!ELIGIBLE_ORDER_STATUSES.includes(order.status)) {
+        return {
+          status: 400,
+          body: { message: `Returns are only eligible for orders in status: ${ELIGIBLE_ORDER_STATUSES.join(', ')}.` }
+        };
+      }
+
+      const existingOpen = await ReturnRequest.findOne({
+        orderId: order._id,
+        status: { $in: ['pending', 'approved'] }
+      }).lean();
+      if (existingOpen) {
+        return {
+          status: 409,
+          body: {
+            error: 'ACTIVE_RETURN_EXISTS',
+            message: 'Đơn hàng này đang có một yêu cầu đổi trả đang xử lý.'
+          }
+        };
+      }
+
+      const priorRefunded = await ReturnRequest.find({
+        orderId: order._id,
+        status: 'refunded'
+      })
+        .select('requestedRefundUSD refundedAmountUSD')
+        .lean();
+      const priorRefundedCents = priorRefunded.reduce((sum, r) => {
+        const amt = r.refundedAmountUSD !== null && r.refundedAmountUSD !== undefined ? r.refundedAmountUSD : r.requestedRefundUSD;
+        return sum + toCents(amt);
+      }, 0);
+      const remainingCents = Math.max(0, toCents(order.totalUSD) - priorRefundedCents);
+      if (remainingCents <= 0) {
+        return {
+          status: 400,
+          body: {
+            error: 'ORDER_FULLY_REFUNDED',
+            message: 'Đơn hàng này đã được hoàn đủ 100% giá trị.'
+          }
+        };
+      }
+
+      const rawReq =
+        requestedRefundUSD !== undefined && requestedRefundUSD !== '' && requestedRefundUSD !== null
+          ? Number(requestedRefundUSD)
+          : fromCents(remainingCents);
+      const requestedCents = Number.isFinite(rawReq) && rawReq > 0
+        ? Math.min(remainingCents, Math.max(1, toCents(rawReq)))
+        : remainingCents;
+
+      let claim;
+      try {
+        claim = await ReturnRequest.create({
+          orderId: order._id,
+          orderNumber: order.orderNumber,
+          userId: req.user._id,
+          reason,
+          description: cleanDesc.slice(0, 1500),
+          evidenceImages: sanitizeEvidenceImages(evidenceImages),
+          requestedRefundUSD: fromCents(requestedCents)
+        });
+      } catch (createErr) {
+        if (createErr?.code === 11000) {
+          return {
+            status: 409,
+            body: {
+              error: 'ACTIVE_RETURN_EXISTS',
+              message: 'Đơn hàng này đang có một yêu cầu đổi trả đang xử lý.'
+            }
+          };
+        }
+        throw createErr;
+      }
+
+      await recordAudit({
+        action: 'RETURN_REQUEST_OPENED',
+        severity: 'warn',
+        actor: req.user,
+        ip: req.ip,
+        country: order.destinationCountry,
+        resource: order.orderNumber,
+        details: { reason, requestedRefundUSD: claim.requestedRefundUSD }
       });
-    }
 
-    const existingOpen = await ReturnRequest.findOne({
-      orderId: order._id,
-      status: { $in: ['pending', 'approved'] }
-    });
-    if (existingOpen) {
-      return res.status(409).json({ message: 'An active return request already exists for this order.' });
-    }
-
-    const refundAmount = Math.min(
-      order.totalUSD,
-      Math.max(0.01, Number(requestedRefundUSD || order.totalUSD))
-    );
-
-    const claim = await ReturnRequest.create({
-      orderId: order._id,
-      orderNumber: order.orderNumber,
-      userId: req.user._id,
-      reason,
-      description: cleanDesc.slice(0, 1500),
-      evidenceImages: sanitizeEvidenceImages(evidenceImages),
-      requestedRefundUSD: Number(refundAmount.toFixed(2))
+      return { status: 201, body: { returnRequest: claim } };
     });
 
-    await recordAudit({
-      action: 'RETURN_REQUEST_OPENED',
-      severity: 'warn',
-      actor: req.user,
-      ip: req.ip,
-      country: order.destinationCountry,
-      resource: order.orderNumber,
-      details: { reason, requestedRefundUSD: claim.requestedRefundUSD }
-    });
-
-    res.status(201).json({ returnRequest: claim });
+    return res.status(outcome.status).json(outcome.body);
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

@@ -82,13 +82,29 @@ export default function OrdersPage() {
   const selectedOrder = filteredOrders.find((order) => order.orderNumber === params.get('order'))
     || orders.find((order) => order.orderNumber === params.get('order'))
     || filteredOrders[0];
-  const existingReturn = selectedOrder ? returnsList.find((r) => String(r.orderId) === String(selectedOrder._id)) : null;
+  const orderReturns = selectedOrder
+    ? returnsList.filter((r) => String(r.orderId) === String(selectedOrder._id))
+    : [];
+  const hasActiveReturn = orderReturns.some((r) => ['pending', 'approved'].includes(r.status));
+  const totalRefundedUSD = Number(
+    orderReturns
+      .filter((r) => r.status === 'refunded')
+      .reduce((sum, r) => sum + Number(r.refundedAmountUSD ?? r.requestedRefundUSD ?? 0), 0)
+      .toFixed(2)
+  );
+  const remainingRefundableUSD = selectedOrder
+    ? Math.max(0, Number((Number(selectedOrder.totalUSD || 0) - totalRefundedUSD).toFixed(2)))
+    : 0;
   const statusLabel = (status) => statuses[status]?.[vi ? 0 : 1] || status;
   const date = (value) => new Date(value).toLocaleDateString(vi ? 'vi-VN' : 'en-US', { dateStyle: 'medium' });
   const total = (order) => formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang);
   const canCancel = selectedOrder && ['paid', 'processing', 'packed'].includes(selectedOrder.status);
   const canConfirmDelivery = selectedOrder && ['in_transit', 'cleared'].includes(selectedOrder.status);
-  const canReturn = selectedOrder && ['delivered', 'in_transit', 'cleared'].includes(selectedOrder.status) && !existingReturn;
+  const canReturn =
+    selectedOrder &&
+    ['delivered', 'in_transit', 'cleared'].includes(selectedOrder.status) &&
+    !hasActiveReturn &&
+    remainingRefundableUSD >= 0.01;
 
   const handleRetryDocument = async (order) => {
     if (!order?._id || retryingDocId) return;
@@ -169,7 +185,7 @@ export default function OrdersPage() {
 
   const handleOpenReturn = async (e) => {
     e.preventDefault();
-    if (!selectedOrder) return;
+    if (!selectedOrder || returnSaving) return;
     setReturnSaving(true);
     try {
       await apiRequest('/api/returns', {
@@ -179,7 +195,7 @@ export default function OrdersPage() {
           reason: returnForm.reason,
           description: returnForm.description,
           evidenceImages: returnForm.evidenceImages,
-          requestedRefundUSD: Number(returnForm.requestedRefundUSD || selectedOrder.subtotalUSD)
+          requestedRefundUSD: Number(returnForm.requestedRefundUSD || remainingRefundableUSD)
         }
       });
       showToast(vi ? 'Đã gửi yêu cầu đổi trả / hoàn tiền.' : 'Return request submitted.');
@@ -187,7 +203,18 @@ export default function OrdersPage() {
       setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [] });
       setAttempt((v) => v + 1);
     } catch (err) {
-      showToast(err.message, 'error');
+      if (err.status === 409 || err.code === 'ACTIVE_RETURN_EXISTS') {
+        showToast(
+          vi
+            ? 'Đơn hàng này đang có một yêu cầu đổi trả chờ xử lý. Đã tải lại trạng thái mới nhất.'
+            : 'An active return claim already exists for this order. Reloaded latest status.',
+          'info'
+        );
+        setReturnOpen(false);
+        setAttempt((v) => v + 1);
+      } else {
+        showToast(err.message, 'error');
+      }
     } finally {
       setReturnSaving(false);
     }
@@ -514,8 +541,19 @@ export default function OrdersPage() {
                   </button>
                 )}
                 {canReturn && (
-                  <button type="button" onClick={() => { setReturnForm((f) => ({ ...f, requestedRefundUSD: String(selectedOrder.subtotalUSD) })); setReturnOpen((v) => !v); }} className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50">
-                    <RotateCcw size={16} /> {vi ? 'Đổi trả / Hoàn tiền' : 'Return / Refund'}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const suggested = Math.min(remainingRefundableUSD, Number(selectedOrder.subtotalUSD || remainingRefundableUSD));
+                      setReturnForm((f) => ({ ...f, requestedRefundUSD: suggested.toFixed(2) }));
+                      setReturnOpen((v) => !v);
+                    }}
+                    className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50"
+                  >
+                    <RotateCcw size={16} />{' '}
+                    {totalRefundedUSD > 0
+                      ? (vi ? 'Yêu cầu hoàn phần còn lại' : 'Request remaining refund')
+                      : (vi ? 'Đổi trả / Hoàn tiền' : 'Return / Refund')}
                   </button>
                 )}
                 {canCancel && (
@@ -534,27 +572,77 @@ export default function OrdersPage() {
                   {vi ? 'Hãy bấm nút "Đánh giá" cạnh sản phẩm ở trên để chia sẻ trải nghiệm và ảnh thực tế.' : 'Click "Review" next to any item above to share feedback and real photos.'}
                 </div>
               )}
-              {existingReturn && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-2">
-                  <div className="font-bold">
-                    {vi ? 'Yêu cầu đổi trả' : 'Return claim'}: {(returnStatuses[existingReturn.status] || [existingReturn.status, existingReturn.status])[vi ? 0 : 1]} (${existingReturn.requestedRefundUSD})
-                  </div>
-                  <div>{existingReturn.description}</div>
-                  {existingReturn.evidenceImages?.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {existingReturn.evidenceImages.map((imgUrl, idx) => (
-                        <button
-                          key={imgUrl}
-                          type="button"
-                          onClick={() => setEvidenceLightbox({ images: existingReturn.evidenceImages, initialIndex: idx, alt: existingReturn.orderNumber })}
-                          className="h-14 w-14 overflow-hidden rounded-lg border border-amber-300 bg-white"
-                        >
-                          <img src={imgUrl} alt="" className="h-full w-full object-cover" />
-                        </button>
-                      ))}
+              {orderReturns.length > 0 && (
+                <div className="space-y-2.5">
+                  {totalRefundedUSD > 0 && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong>
+                          {remainingRefundableUSD < 0.01
+                            ? (vi ? 'Hoàn toàn phần' : 'Full refund')
+                            : (vi ? 'Hoàn một phần' : 'Partial refund')}
+                        </strong>{' '}
+                        · {vi ? 'Tổng đã thực hoàn' : 'Total refunded'}:{' '}
+                        <strong>${totalRefundedUSD.toFixed(2)}</strong> / ${Number(selectedOrder.totalUSD || 0).toFixed(2)}
+                      </span>
+                      {remainingRefundableUSD >= 0.01 && (
+                        <span className="text-emerald-800">
+                          {vi ? 'Còn có thể yêu cầu tối đa' : 'Remaining refundable'}: <strong>${remainingRefundableUSD.toFixed(2)}</strong>
+                        </span>
+                      )}
                     </div>
                   )}
-                  {existingReturn.resolutionNote && <div className="font-semibold">{vi ? 'Phản hồi vận hành' : 'Resolution'}: {existingReturn.resolutionNote}</div>}
+                  {orderReturns.map((ret) => {
+                    const isRefunded = ret.status === 'refunded';
+                    const requestedAmt = Number(ret.requestedRefundUSD || 0);
+                    const actualRefundedAmt =
+                      ret.refundedAmountUSD !== null && ret.refundedAmountUSD !== undefined
+                        ? Number(ret.refundedAmountUSD)
+                        : requestedAmt;
+                    const isPartialClaim =
+                      isRefunded &&
+                      (actualRefundedAmt + 0.005 < requestedAmt ||
+                        actualRefundedAmt + 0.005 < Number(selectedOrder.totalUSD || 0));
+                    const statusText = isRefunded
+                      ? (isPartialClaim
+                        ? (vi ? 'Hoàn một phần' : 'Partial refund')
+                        : (vi ? 'Hoàn toàn phần' : 'Full refund'))
+                      : (returnStatuses[ret.status] || [ret.status, ret.status])[vi ? 0 : 1];
+                    return (
+                      <div key={ret._id} className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                          <span>{vi ? 'Yêu cầu đổi trả' : 'Return claim'}: {statusText}</span>
+                          <span className="font-mono text-[11px] font-semibold">
+                            {vi ? 'Đề nghị' : 'Requested'}: ${requestedAmt.toFixed(2)}
+                            {isRefunded && (
+                              <>
+                                {' · '}
+                                <span className="text-emerald-800 font-extrabold">
+                                  {vi ? 'Thực hoàn' : 'Refunded'}: ${actualRefundedAmt.toFixed(2)}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                        <div>{ret.description}</div>
+                        {ret.evidenceImages?.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {ret.evidenceImages.map((imgUrl, idx) => (
+                              <button
+                                key={imgUrl}
+                                type="button"
+                                onClick={() => setEvidenceLightbox({ images: ret.evidenceImages, initialIndex: idx, alt: ret.orderNumber })}
+                                className="h-14 w-14 overflow-hidden rounded-lg border border-amber-300 bg-white"
+                              >
+                                <img src={imgUrl} alt="" className="h-full w-full object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {ret.resolutionNote && <div className="font-semibold">{vi ? 'Phản hồi vận hành' : 'Resolution'}: {ret.resolutionNote}</div>}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               {returnOpen && canReturn && (
@@ -568,7 +656,7 @@ export default function OrdersPage() {
                       <option value="missing_parts">{vi ? 'Thiếu món / phụ kiện' : 'Missing parts'}</option>
                       <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>
                     </select>
-                    <input type="number" step="0.5" min="1" max={selectedOrder.totalUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} placeholder="Số tiền hoàn (USD)" className="shop-field" />
+                    <input type="number" step="0.01" min="0.01" max={remainingRefundableUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} placeholder={vi ? `Số tiền đề nghị hoàn (tối đa $${remainingRefundableUSD.toFixed(2)})` : `Requested refund (max $${remainingRefundableUSD.toFixed(2)})`} className="shop-field" />
                   </div>
                   <textarea required rows={2} value={returnForm.description} onChange={(e) => setReturnForm({ ...returnForm, description: e.target.value })} placeholder={vi ? 'Mô tả tình trạng kiện hàng…' : 'Describe the issue…'} className="shop-field min-h-[4.5rem] py-2" />
                   <div className="space-y-2">

@@ -360,6 +360,117 @@ async function main() {
     'After rejecting stale payout, availableBalance and ledger reflect exact cent-accurate partial refund'
   );
 
+  // BUG-02 follow-up refund claim for remaining refundable balance & full-refund cap
+  const remainingAfterPartialUSD = fromCents(toCents(created.totalUSD) - toCents(partialRefundUSD));
+  const followClaim = await req('/api/returns', {
+    method: 'POST',
+    body: {
+      orderId: created._id,
+      reason: 'not_as_described',
+      description: 'Follow-up claim for remaining refundable balance',
+      requestedRefundUSD: created.totalUSD // intentionally exceeds remaining; server caps cleanly to remaining
+    }
+  }, buyerCookie);
+  assert(
+    followClaim.status === 201 &&
+      toCents(followClaim.data.returnRequest.requestedRefundUSD) === toCents(remainingAfterPartialUSD),
+    `BUG-02: follow-up claim allowed after partial refund and capped at remaining $${remainingAfterPartialUSD.toFixed(2)}`
+  );
+  const fullRestRefund = await req(`/api/returns/${followClaim.data.returnRequest._id}`, {
+    method: 'PATCH',
+    body: { status: 'refunded', refundedAmountUSD: remainingAfterPartialUSD, resolutionNote: 'Final remaining refund' }
+  }, adminCookie);
+  const blockedExtraClaim = await req('/api/returns', {
+    method: 'POST',
+    body: {
+      orderId: created._id,
+      reason: 'damaged_in_transit',
+      description: 'Should be blocked after 100% refunded',
+      requestedRefundUSD: 10
+    }
+  }, buyerCookie);
+  assert(
+    fullRestRefund.status === 200 &&
+      blockedExtraClaim.status === 400 &&
+      blockedExtraClaim.data.error === 'ORDER_FULLY_REFUNDED',
+    'BUG-02: after 100% cumulative refund, additional return requests are blocked (400 ORDER_FULLY_REFUNDED)'
+  );
+
+  // 5. Concurrent Return Claims & Active Claim Uniqueness (Section 2)
+  async function createDeliveredOrder(prefix) {
+    const p2 = (await req('/api/orders/prepare-payment', {
+      method: 'POST',
+      body: { items: [{ productId: sp._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
+    }, buyerCookie)).data;
+    const o2 = (await req('/api/orders/checkout', {
+      method: 'POST',
+      body: {
+        items: [{ productId: sp._id, qty: 1 }],
+        countryCode: 'US',
+        carrierCode: 'DHL',
+        currency: 'USD',
+        provider: 'stripe_sandbox',
+        orderRef: p2.orderRef,
+        timestamp: p2.timestamp,
+        hmacSignature: p2.hmacSignature,
+        clientClaimedTotalUSD: p2.serverTotalUSD,
+        idempotencyKey: `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      }
+    }, buyerCookie)).data.order;
+    await req(`/api/orders/${o2._id}/status`, { method: 'PATCH', body: { status: 'delivered', location: 'NYC' } }, opCookie);
+    return o2;
+  }
+
+  // 5a. Concurrent POST /api/returns for same order -> 1x201, 1x409 ACTIVE_RETURN_EXISTS, 1 open doc
+  const concOrdA = await createDeliveredOrder('ret-conc-a');
+  const [rc1, rc2] = await Promise.all([
+    req('/api/returns', { method: 'POST', body: { orderId: concOrdA._id, reason: 'damaged_in_transit', description: 'Parallel claim 1', requestedRefundUSD: 15 } }, buyerCookie),
+    req('/api/returns', { method: 'POST', body: { orderId: concOrdA._id, reason: 'damaged_in_transit', description: 'Parallel claim 2', requestedRefundUSD: 15 } }, buyerCookie)
+  ]);
+  const rcStatuses = [rc1.status, rc2.status].sort();
+  const rcErrs = [rc1.data?.error, rc2.data?.error].filter(Boolean);
+  const mineA = (await req('/api/returns/mine', {}, buyerCookie)).data.returns.filter((r) => r.orderId === concOrdA._id);
+  assert(
+    rcStatuses[0] === 201 && rcStatuses[1] === 409 && rcErrs.includes('ACTIVE_RETURN_EXISTS') && mineA.length === 1,
+    'Concurrent duplicate POST /api/returns yields 1x201 + 1x409 ACTIVE_RETURN_EXISTS and 1 open claim'
+  );
+
+  // 5b. Blocked while existing claim is `approved`
+  const openClaimA = mineA[0];
+  await req(`/api/returns/${openClaimA._id}`, { method: 'PATCH', body: { status: 'approved', resolutionNote: 'Approved claim' } }, adminCookie);
+  const whileApproved = await req('/api/returns', {
+    method: 'POST',
+    body: { orderId: concOrdA._id, reason: 'wrong_item', description: 'Should fail while approved', requestedRefundUSD: 10 }
+  }, buyerCookie);
+  assert(
+    whileApproved.status === 409 && whileApproved.data.error === 'ACTIVE_RETURN_EXISTS',
+    'New return request blocked with 409 ACTIVE_RETURN_EXISTS while existing claim is approved'
+  );
+
+  // 5c. Concurrent status resolution (rejected) racing with new POST /api/returns never leaves > 1 open claim
+  const [resRejA, newAfterRejA] = await Promise.all([
+    req(`/api/returns/${openClaimA._id}`, { method: 'PATCH', body: { status: 'rejected', resolutionNote: 'Rejected race' } }, adminCookie),
+    req('/api/returns', { method: 'POST', body: { orderId: concOrdA._id, reason: 'missing_parts', description: 'Race right after reject', requestedRefundUSD: 12 } }, buyerCookie)
+  ]);
+  const openAfterRaceA = (await req('/api/returns/mine', {}, buyerCookie)).data.returns.filter(
+    (r) => r.orderId === concOrdA._id && ['pending', 'approved'].includes(r.status)
+  );
+  assert(
+    resRejA.status === 200 &&
+      [201, 409].includes(newAfterRejA.status) &&
+      openAfterRaceA.length <= 1,
+    `Concurrent reject + new return preserves invariant (openCount=${openAfterRaceA.length}, newStatus=${newAfterRejA.status})`
+  );
+
+  // 5d. After rejection, Buyer can cleanly submit a fresh claim; two different orders can both open claims concurrently
+  const concOrdB = await createDeliveredOrder('ret-conc-b');
+  const concOrdC = await createDeliveredOrder('ret-conc-c');
+  const [diffB, diffC] = await Promise.all([
+    req('/api/returns', { method: 'POST', body: { orderId: concOrdB._id, reason: 'wrong_item', description: 'Order B claim', requestedRefundUSD: 10 } }, buyerCookie),
+    req('/api/returns', { method: 'POST', body: { orderId: concOrdC._id, reason: 'wrong_item', description: 'Order C claim', requestedRefundUSD: 10 } }, buyerCookie)
+  ]);
+  assert(diffB.status === 201 && diffC.status === 201, 'Two distinct orders can concurrently open return claims (201 + 201)');
+
   console.log(`\nALL ${passed}/${passed} SETTLEMENT & PAYOUT TESTS PASSED 100%!`);
 }
 
