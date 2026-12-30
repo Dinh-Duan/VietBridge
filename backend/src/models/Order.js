@@ -110,7 +110,19 @@ const orderSchema = new mongoose.Schema(
     affiliateCommissionUSD: { type: Number, default: 0 },
     cancelledAt: { type: Date, default: null },
     documentId: { type: mongoose.Schema.Types.ObjectId, ref: 'CustomsDocument', default: null },
-    documentNumber: { type: String, default: '' }
+    documentNumber: { type: String, default: '' },
+    postCheckout: {
+      documentStatus: { type: String, enum: ['pending', 'ready', 'failed'], default: 'ready' },
+      emailStatus: { type: String, enum: ['pending', 'ready', 'failed'], default: 'ready' },
+      affiliateRecorded: { type: Boolean, default: false },
+      purchaseEventRecorded: { type: Boolean, default: false },
+      notificationSent: { type: Boolean, default: false },
+      language: { type: String, default: 'en' },
+      sessionId: { type: String, default: 'live-session' },
+      lastError: { type: String, default: '' },
+      retryCount: { type: Number, default: 0 },
+      lastAttemptAt: { type: Date, default: null }
+    }
   },
   { timestamps: true }
 );

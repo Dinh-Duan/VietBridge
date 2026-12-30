@@ -1,5 +1,6 @@
 import EmailCampaign from '../models/EmailCampaign.js';
 import { emitRealtime } from './realtimeService.js';
+import { recoverPendingPostCheckoutOrders } from './checkoutRecoveryService.js';
 
 let timer = null;
 
@@ -35,9 +36,12 @@ export function startEmailScheduler(intervalMs = 60_000) {
     dispatchDueEmails().catch((err) => {
       console.error('[EmailScheduler] Dispatch error:', err.message);
     });
+    recoverPendingPostCheckoutOrders().catch((err) => {
+      console.error('[CheckoutRecovery] Periodic recovery error:', err.message);
+    });
   }, intervalMs);
   if (typeof timer.unref === 'function') timer.unref();
-  console.log(`[EmailScheduler] Active (checking due emails every ${Math.round(intervalMs / 1000)}s)`);
+  console.log(`[EmailScheduler] Active (checking due emails & pending checkout recovery every ${Math.round(intervalMs / 1000)}s)`);
 }
 
 export function stopEmailScheduler() {

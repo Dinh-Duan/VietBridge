@@ -32,6 +32,7 @@ import payoutRoutes from './routes/payouts.js';
 import analyticsRoutes from './routes/analytics.js';
 import seoRoutes, { serveSeoInjectedSpa } from './routes/seo.js';
 import { startEmailScheduler, stopEmailScheduler } from './services/emailScheduler.js';
+import { recoverPendingPostCheckoutOrders } from './services/checkoutRecoveryService.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -138,6 +139,9 @@ async function start() {
     getRsaKeys();
     await connectDB();
     await runSeed({ force: false });
+    await recoverPendingPostCheckoutOrders().catch((err) => {
+      console.error('[CheckoutRecovery] Startup sweep failed:', err.message);
+    });
     startEmailScheduler(60_000);
 
     server.listen(PORT, () => {

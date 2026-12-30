@@ -12,11 +12,13 @@ import {
   verifyPaymentSignature,
   buildVietQrData
 } from '../services/paymentService.js';
-import { createSignedCustomsDocument } from '../services/documentService.js';
-import { scheduleTimezoneEmail } from '../services/emailService.js';
+import {
+  completeOrderPostActions,
+  formatCustomsDocSummary,
+  getTestFailStage
+} from '../services/checkoutRecoveryService.js';
 import { recordAudit } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
-import { emitRealtime } from '../services/realtimeService.js';
 import { getExchangeRates } from '../services/exchangeRateService.js';
 
 const router = express.Router();
@@ -142,11 +144,59 @@ router.post('/prepare-payment', requireAuth, requireRoles('customer'), async (re
   }
 });
 
-// Step 2 of Checkout: Verify HMAC + Idempotency + Atomic Stock Deduction + Create Order + Sign RSA PDF
+function normalizeIdempotencyKey(req) {
+  const raw = req.body?.idempotencyKey || req.headers?.['idempotency-key'];
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.trim();
+  return clean ? clean.slice(0, 128) : undefined;
+}
+
+async function buildReplayResponse(existingOrder, { actor, ip, failStage = '' } = {}) {
+  const needsRecovery =
+    existingOrder.status !== 'cancelled' &&
+    (existingOrder.postCheckout?.documentStatus === 'pending' ||
+      existingOrder.postCheckout?.documentStatus === 'failed' ||
+      existingOrder.postCheckout?.emailStatus === 'pending' ||
+      existingOrder.postCheckout?.emailStatus === 'failed' ||
+      (!existingOrder.documentId && existingOrder.postCheckout?.documentStatus !== 'ready'));
+
+  if (needsRecovery) {
+    const recovered = await completeOrderPostActions(existingOrder._id, { actor, ip, failStage });
+    if (recovered) {
+      return {
+        ...recovered,
+        idempotentReplay: true
+      };
+    }
+  }
+
+  const doc = existingOrder.documentId
+    ? await CustomsDocument.findById(existingOrder.documentId).lean()
+    : await CustomsDocument.findOne({ orderId: existingOrder._id }).lean();
+  const docStatus = existingOrder.postCheckout?.documentStatus || (doc ? 'ready' : 'pending');
+  const emailStatus = existingOrder.postCheckout?.emailStatus || 'ready';
+
+  return {
+    order: existingOrder,
+    customsDocument: docStatus === 'ready' ? formatCustomsDocSummary(doc) : null,
+    postCheckoutStatus: {
+      complete: docStatus === 'ready' && emailStatus === 'ready',
+      documentStatus: docStatus,
+      emailStatus,
+      needsRetry: !(docStatus === 'ready' && emailStatus === 'ready'),
+      lastError: existingOrder.postCheckout?.lastError || ''
+    },
+    idempotentReplay: true
+  };
+}
+
+// Step 2 of Checkout: Verify HMAC + Idempotency + Atomic Stock Deduction + Create Order + Durable Post-Order Recovery
 router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res) => {
   const deductedItems = [];
   let voucherIncremented = '';
   let createdOrder = null;
+  const idempotencyKey = normalizeIdempotencyKey(req);
+  const failStage = getTestFailStage(req);
 
   try {
     const {
@@ -169,28 +219,16 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       language = 'en'
     } = req.body;
 
-    const rawIdem = req.body.idempotencyKey || req.headers['idempotency-key'];
-    const idempotencyKey = typeof rawIdem === 'string' && rawIdem.trim() ? rawIdem.trim().slice(0, 128) : undefined;
-
-    // 0. Idempotency replay guard
+    // 0. Idempotency replay guard (resumes pending/failed post-order steps automatically)
     if (idempotencyKey) {
       const existing = await Order.findOne({ userId: req.user._id, idempotencyKey }).lean();
       if (existing) {
-        const doc = existing.documentId
-          ? await CustomsDocument.findById(existing.documentId).lean()
-          : await CustomsDocument.findOne({ orderId: existing._id }).lean();
-        return res.status(200).json({
-          order: existing,
-          customsDocument: doc
-            ? {
-                docNumber: doc.docNumber,
-                sha256Hash: doc.sha256Hash,
-                publicKeyFingerprint: doc.publicKeyFingerprint,
-                verifyPath: doc.verifyPath
-              }
-            : null,
-          idempotentReplay: true
+        const replayPayload = await buildReplayResponse(existing, {
+          actor: req.user,
+          ip: req.ip,
+          failStage
         });
+        return res.status(200).json(replayPayload);
       }
     }
 
@@ -284,35 +322,44 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
           );
           deductedItems.length = 0;
         }
-        return res.status(400).json({ message: `Insufficient stock for ${item.nameEn}` });
+        return res.status(400).json({ error: 'INSUFFICIENT_STOCK', message: `Insufficient stock for ${item.nameEn}` });
       }
       deductedItems.push({ productId: item.productId, qty: item.qty });
     }
 
     if (quote.appliedVoucher?.code) {
       const vUpdate = await Voucher.updateOne(
-        { code: quote.appliedVoucher.code, isActive: true },
+        {
+          code: quote.appliedVoucher.code,
+          isActive: true,
+          expiresAt: { $gt: new Date() },
+          $expr: { $lt: ['$usedCount', '$maxUses'] }
+        },
         { $inc: { usedCount: 1 } }
       );
-      if (vUpdate.modifiedCount > 0) {
-        voucherIncremented = quote.appliedVoucher.code;
+      if (vUpdate.modifiedCount === 0) {
+        throw new Error(`Voucher ${quote.appliedVoucher.code} is no longer available or has reached its usage limit.`);
       }
+      voucherIncremented = quote.appliedVoucher.code;
     }
 
-    // Optional Affiliate Partner attribution
+    if (failStage === 'before_order_create') {
+      throw new Error('Simulated failure before saving order');
+    }
+
+    // Optional Affiliate Partner attribution (commission credited idempotently in post-order step)
     let resolvedAffiliateCode = '';
     let affiliateCommissionUSD = 0;
-    let affiliatePartner = null;
     const normalizedRef = typeof affiliateCode === 'string' ? affiliateCode.trim().toUpperCase() : '';
     if (normalizedRef) {
-      affiliatePartner = await AffiliatePartner.findOne({ code: normalizedRef, isActive: true });
+      const affiliatePartner = await AffiliatePartner.findOne({ code: normalizedRef, isActive: true }).lean();
       if (affiliatePartner) {
         resolvedAffiliateCode = affiliatePartner.code;
         affiliateCommissionUSD = Number((quote.pricing.subtotalUSD * affiliatePartner.commissionRate).toFixed(2));
       }
     }
 
-    // 4. Create Order
+    // 4. Create Order (persists durable postCheckout status before running side effects)
     const order = await Order.create({
       orderNumber: ref,
       userId: req.user._id,
@@ -372,111 +419,30 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
         campaign: utm.campaign || 'organic'
       },
       affiliateCode: resolvedAffiliateCode,
-      affiliateCommissionUSD
+      affiliateCommissionUSD,
+      postCheckout: {
+        documentStatus: 'pending',
+        emailStatus: 'pending',
+        affiliateRecorded: false,
+        purchaseEventRecorded: false,
+        notificationSent: false,
+        language,
+        sessionId,
+        lastError: '',
+        retryCount: 0,
+        lastAttemptAt: new Date()
+      }
     });
     createdOrder = order;
 
-    if (affiliatePartner) {
-      await AffiliatePartner.updateOne(
-        { _id: affiliatePartner._id },
-        {
-          $inc: {
-            conversions: 1,
-            revenueUSD: quote.pricing.subtotalUSD,
-            commissionUSD: affiliateCommissionUSD
-          }
-        }
-      );
-    }
-
-    // 5. Generate RSA-2048 Signed Commercial Invoice & Packing List
-    const customsDoc = await createSignedCustomsDocument(order);
-    order.documentId = customsDoc._id;
-    order.documentNumber = customsDoc.docNumber;
-    await order.save();
-
-    // 6. Schedule Timezone-Aware Order Confirmation Email
-    const scheduledEmail = await scheduleTimezoneEmail({
-      campaignName: `Order Confirmation (${quote.country.code})`,
-      triggerType: 'order_confirmation',
-      recipientEmail: order.buyerEmail,
-      recipientName: order.buyerName,
-      country: quote.country.code,
-      timezone: order.buyerTimezone || quote.country.timezone,
-      language,
-      targetLocalHour: 9,
-      targetLocalMinute: 30,
-      order,
-      utmCampaign: order.utm.campaign
-    });
-
-    // 7. Record Purchase Event Log + Security Audit + Real-time Socket.IO Push!
-    await EventLog.create({
-      sessionId,
-      userId: req.user._id,
-      eventType: 'purchase',
-      path: `/${language}/checkout`,
-      category: quote.items[0]?.category || 'handicrafts',
-      country: quote.country.code,
-      currency: quote.pricing.currency,
-      cartValueUSD: quote.pricing.subtotalUSD,
-      shippingFeeUSD: quote.pricing.shippingFeeUSD,
-      shippingRatio: quote.pricing.shippingToOrderRatio,
-      utmSource: order.utm.source,
-      utmMedium: order.utm.medium,
-      utmCampaign: order.utm.campaign,
-      deviceType: 'desktop',
-      ip: req.ip
-    });
-
-    await recordAudit({
-      action: 'DOCUMENT_SIGNED',
-      severity: 'info',
+    // 5. Idempotently execute post-order steps (affiliate, RSA customs doc, email, purchase event, notification)
+    const completed = await completeOrderPostActions(order._id, {
       actor: req.user,
       ip: req.ip,
-      country: quote.country.code,
-      resource: customsDoc.docNumber,
-      details: {
-        orderNumber: order.orderNumber,
-        totalUSD: order.totalUSD,
-        sha256Prefix: customsDoc.sha256Hash.slice(0, 16)
-      }
+      failStage
     });
 
-    await createNotification({
-      userId: req.user._id,
-      type: 'order',
-      title: `Đặt hàng thành công: ${order.orderNumber}`,
-      message: `Hóa đơn ${customsDoc.docNumber} đã được ký số RSA-2048. Dự kiến giao tới ${order.destinationCountry}.`,
-      link: `/vi/orders?order=${order.orderNumber}`
-    });
-
-    emitRealtime('order:created', {
-      orderNumber: order.orderNumber,
-      buyerName: order.buyerName,
-      destinationCountry: order.destinationCountry,
-      totalUSD: order.totalUSD,
-      totalLocal: order.totalLocal,
-      currency: order.currency,
-      carrier: order.carrier,
-      documentNumber: customsDoc.docNumber,
-      utmSource: order.utm.source
-    });
-
-    res.status(201).json({
-      order,
-      customsDocument: {
-        docNumber: customsDoc.docNumber,
-        sha256Hash: customsDoc.sha256Hash,
-        publicKeyFingerprint: customsDoc.publicKeyFingerprint,
-        verifyPath: customsDoc.verifyPath
-      },
-      scheduledEmail: {
-        id: scheduledEmail._id,
-        timezone: scheduledEmail.timezone,
-        scheduledLocalDisplay: scheduledEmail.scheduledLocalDisplay
-      }
-    });
+    return res.status(201).json(completed);
   } catch (err) {
     if (deductedItems.length > 0 && !createdOrder) {
       await Promise.all(
@@ -489,14 +455,36 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
         { $inc: { usedCount: -1 } }
       ).catch(() => {});
     }
-    if (err?.code === 11000 && err?.keyPattern?.idempotencyKey) {
-      const idem = req.body.idempotencyKey || req.headers['idempotency-key'];
-      const existing = await Order.findOne({ userId: req.user._id, idempotencyKey: idem }).lean();
+    if (err?.code === 11000 && idempotencyKey) {
+      const existing = await Order.findOne({ userId: req.user._id, idempotencyKey }).lean();
       if (existing) {
-        const doc = await CustomsDocument.findOne({ orderId: existing._id }).lean();
-        return res.status(200).json({ order: existing, customsDocument: doc, idempotentReplay: true });
+        const replayPayload = await buildReplayResponse(existing, {
+          actor: req.user,
+          ip: req.ip,
+          failStage
+        });
+        return res.status(200).json(replayPayload);
       }
     }
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Retry / poll durable post-order actions (RSA document signing + confirmation email)
+router.post('/:id/retry-post-actions', requireAuth, requireRoles('customer', 'operator', 'admin'), async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).lean();
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (req.user.role === 'customer' && String(order.userId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'Not authorized to access this order.' });
+    }
+    const result = await completeOrderPostActions(order._id, {
+      actor: req.user,
+      ip: req.ip,
+      failStage: getTestFailStage(req)
+    });
+    return res.json(result);
+  } catch (err) {
     res.status(400).json({ message: err.message });
   }
 });
@@ -936,36 +924,48 @@ router.post('/:id/confirm-delivery', requireAuth, requireRoles('customer'), asyn
   }
 });
 
-// Cancel order (restores stock/voucher, blocks delivered/cancelled, logs abnormal cancellations)
+// Cancel order (atomic guard prevents double stock/voucher restore on concurrent Buyer/Ops cancel)
 router.post('/:id/cancel', requireAuth, requireRoles('customer', 'operator'), async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id);
-    if (!order) return res.status(404).json({ message: 'Order not found' });
+    const existing = await Order.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ message: 'Order not found' });
 
-    const isOwner = String(order.userId) === String(req.user._id);
+    const isOwner = String(existing.userId) === String(req.user._id);
     if (!isOwner && req.user.role !== 'operator') {
       return res.status(403).json({ message: 'Not authorized to cancel this order.' });
     }
 
-    if (order.status === 'cancelled' || order.status === 'delivered') {
+    if (existing.status === 'cancelled' || existing.status === 'delivered') {
       return res.status(400).json({
         error: 'INVALID_CANCELLATION_STATE',
-        message: `Cannot cancel order with status "${order.status}".`
+        message: `Cannot cancel order with status "${existing.status}".`
+      });
+    }
+
+    const order = await Order.findOneAndUpdate(
+      { _id: existing._id, status: { $nin: ['cancelled', 'delivered'] } },
+      {
+        $set: { status: 'cancelled', cancelledAt: new Date() },
+        $push: {
+          timeline: {
+            status: 'cancelled',
+            location: req.user.role === 'operator' ? 'VietBridge Operations' : 'Customer Portal',
+            note: req.body.reason?.trim() || 'Cancelled by user request',
+            timestamp: new Date()
+          }
+        }
+      },
+      { new: true }
+    );
+
+    if (!order) {
+      return res.status(400).json({
+        error: 'INVALID_CANCELLATION_STATE',
+        message: 'Order is already cancelled or delivered.'
       });
     }
 
     await restoreOrderInventoryAndVoucher(order);
-
-    order.status = 'cancelled';
-    order.cancelledAt = new Date();
-    order.timeline.push({
-      status: 'cancelled',
-      location: req.user.role === 'operator' ? 'VietBridge Operations' : 'Customer Portal',
-      note: req.body.reason?.trim() || 'Cancelled by user request',
-      timestamp: new Date()
-    });
-    await order.save();
-
     await auditIfAbnormalCancellation(order, req.user, req.ip);
 
     await recordAudit({
