@@ -176,21 +176,34 @@ export default function AdminDashboardPage({ activeTab }) {
 
   const exportBiCsv = () => {
     if (!data) return;
+    const fmtNullable = (v, suffix = '') => (v === null || v === undefined ? 'Chưa có mẫu' : `${v}${suffix}`);
     const rows = [
-      ['VietBridge Export BI Report'],
-      ['Filter Days', data.filters.days, 'Country', data.filters.country, 'Category', data.filters.category, 'UTM', data.filters.utmSource],
+      ['Báo cáo BI VietBridge Export'],
+      ['Khoảng ngày', data.filters.days, 'Quốc gia', data.filters.country, 'Danh mục', data.filters.category, 'Nguồn UTM', data.filters.utmSource, 'Cửa sổ bỏ giỏ (phút)', data.filters.abandonWindowMinutes ?? 30],
       [],
-      ['KPI', 'Value'],
-      ['Export Revenue (USD)', data.kpis.totalRevenueUSD],
-      ['Export Orders', data.kpis.totalOrders],
-      ['AOV (USD)', data.kpis.avgOrderValueUSD],
-      ['Avg Customs Hours', data.kpis.avgCustomsHours],
-      ['Avg Delivery Days', data.kpis.avgDeliveryDays],
-      ['Cart Abandonment (%)', data.kpis.abandonmentRatePct],
-      ['Avg Ship Ratio (%)', data.kpis.avgShippingRatioPct],
+      ['Chỉ số KPI', 'Giá trị', 'Cỡ mẫu / Ghi chú'],
+      ['Doanh thu xuất khẩu (USD)', data.kpis.totalRevenueUSD, `${data.kpis.totalOrders} đơn hợp lệ`],
+      ['Số đơn xuất khẩu', data.kpis.totalOrders, 'Không tính đơn hủy'],
+      ['Giá trị đơn TB (USD)', data.kpis.avgOrderValueUSD, 'AOV'],
+      ['Thông quan thực đo (giờ)', fmtNullable(data.kpis.actualCustomsHours, 'h'), `n = ${data.kpis.measuredCustomsOrders ?? 0} đơn đủ mốc customs_clearance → cleared`],
+      ['Thông quan ước tính báo giá (giờ)', `${data.kpis.estimatedCustomsHours ?? data.kpis.avgCustomsHours}h`, 'Ước tính lúc đặt'],
+      ['Vận chuyển thực đo (ngày)', fmtNullable(data.kpis.actualTransitDays, ' ngày'), `n = ${data.kpis.measuredTransitOrders ?? 0} đơn đủ mốc in_transit → delivered`],
+      ['Vận chuyển ước tính báo giá (ngày)', `${data.kpis.estimatedTransitDays ?? data.kpis.avgDeliveryDays} ngày`, 'Ước tính hãng vận chuyển'],
+      ['Tỷ lệ bỏ giỏ theo phiên (%)', fmtNullable(data.kpis.abandonmentRatePct, '%'), `n = ${data.kpis.abandonmentSampleSize ?? 0} phiên chốt (loại ${data.kpis.activeCartSessionsExcluded ?? 0} phiên đang hoạt động)`],
+      ['Tỷ lệ cước/đơn TB trên cùng tập phiên (%)', fmtNullable(data.kpis.avgShippingRatioPct, '%'), `n = ${data.kpis.shippingQuoteSampleSize ?? 0} phiên có báo giá`],
       [],
-      ['Country Code', 'Country', 'Revenue (USD)', 'Orders', 'Avg Customs Hours', 'Abandonment (%)'],
-      ...(data.worldMap || []).map((c) => [c.code, c.name, c.revenueUSD, c.orders, c.avgCustomsHours, c.abandonmentRatePct])
+      ['Mã QG', 'Quốc gia', 'Doanh thu (USD)', 'Số đơn', 'Thông quan thực đo (h)', 'Thông quan ước tính (h)', 'Số đơn đủ mốc TQ', 'Tỷ lệ bỏ giỏ (%)', 'Cỡ mẫu phiên bỏ giỏ'],
+      ...(data.worldMap || []).map((c) => [
+        c.code,
+        c.nameVi || c.name,
+        c.revenueUSD,
+        c.orders,
+        fmtNullable(c.actualCustomsHours),
+        c.estimatedCustomsHours ?? c.avgCustomsHours,
+        c.measuredCustomsOrders ?? 0,
+        fmtNullable(c.abandonmentRatePct),
+        c.abandonmentSampleSize ?? 0
+      ])
     ];
     const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -217,13 +230,19 @@ export default function AdminDashboardPage({ activeTab }) {
         textStyle: { color: '#f8fafc', fontSize: 12 },
         formatter: (params) => {
           const row = params.data;
-          if (!row) return `${params.name}: No exports yet`;
+          if (!row) return `${params.name}: Chưa có đơn xuất khẩu`;
+          const customsText = row.actualCustomsHours !== null && row.actualCustomsHours !== undefined
+            ? `<b>${row.actualCustomsHours}h</b> (thực đo, n=${row.measuredCustomsOrders})`
+            : `<b>${row.estimatedCustomsHours ?? row.avgCustomsHours ?? 0}h</b> (ước tính)`;
+          const abandonText = row.abandonmentRatePct === null || row.abandonmentRatePct === undefined
+            ? 'Chưa có mẫu'
+            : `<b style="color:#fbbf24">${row.abandonmentRatePct}%</b> (n=${row.abandonmentSampleSize || 0})`;
           return `
-            <div style="font-weight:bold;margin-bottom:4px">${row.name} (${row.code})</div>
+            <div style="font-weight:bold;margin-bottom:4px">${row.nameVi || row.name} (${row.code})</div>
             <div>Doanh thu (USD): <b style="color:#34d399">$${Number(row.revenueUSD || 0).toLocaleString()}</b></div>
             <div>Nội tệ: <b>${row.currencySymbol || ''}${Number(row.revenueLocal || 0).toLocaleString()} (${row.currency || ''})</b></div>
-            <div>Số đơn: <b>${row.orders || 0}</b> | Thông quan TB: <b>${row.avgCustomsHours || 0}h</b></div>
-            <div>Tỷ lệ bỏ giỏ: <b style="color:#fbbf24">${row.abandonmentRatePct || 0}%</b></div>
+            <div>Số đơn: <b>${row.orders || 0}</b> | Thông quan: ${customsText}</div>
+            <div>Tỷ lệ bỏ giỏ: ${abandonText}</div>
             <div style="margin-top:4px;font-size:11px;color:#94a3b8">Nhấp vào quốc gia để lọc chéo toàn bộ biểu đồ</div>
           `;
         }
@@ -233,13 +252,13 @@ export default function AdminDashboardPage({ activeTab }) {
         max: maxRev,
         left: 16,
         bottom: 16,
-        text: ['High Revenue', 'Low'],
+        text: ['Doanh thu cao', 'Thấp'],
         calculable: true,
         inRange: { color: ['#d5f1e3', '#45b28b', '#167758', '#0f3f31'] }
       },
       series: [
         {
-          name: 'Export Revenue (USD)',
+          name: 'Doanh thu xuất khẩu (USD)',
           type: 'map',
           map: 'world',
           roam: true,
@@ -269,7 +288,13 @@ export default function AdminDashboardPage({ activeTab }) {
           const idx = params?.[0]?.dataIndex ?? 0;
           const r = rows[idx];
           if (!r) return '';
-          return `<b>${r.name} (${r.code})</b><br/>Tỷ lệ ship/đơn TB: <b>${r.avgShippingRatioPct}%</b><br/>Tỷ lệ bỏ giỏ (theo phiên): <b>${r.abandonmentRatePct}%</b><br/>Cỡ mẫu: <b>n = ${r.sampleSize ?? r.addToCart}</b> phiên`;
+          const shipTxt = r.avgShippingRatioPct === null || r.avgShippingRatioPct === undefined
+            ? 'Chưa có báo giá'
+            : `<b>${r.avgShippingRatioPct}%</b> (n=${r.shippingQuoteSessions ?? 0} phiên có báo giá)`;
+          const abTxt = r.abandonmentRatePct === null || r.abandonmentRatePct === undefined
+            ? 'Chưa có mẫu'
+            : `<b>${r.abandonmentRatePct}%</b> (${r.abandoned}/${r.sampleSize} phiên chốt)`;
+          return `<b>${r.nameVi || r.name} (${r.code})</b><br/>Tỷ lệ cước/đơn TB: ${shipTxt}<br/>Tỷ lệ bỏ giỏ (cửa sổ ${data?.kpis?.abandonmentWindowMinutes ?? 30}p): ${abTxt}`;
         }
       },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
@@ -286,10 +311,10 @@ export default function AdminDashboardPage({ activeTab }) {
       ],
       series: [
         {
-          name: 'Avg Shipping / Order Ratio (%)',
+          name: 'Tỷ lệ cước / đơn TB (%)',
           type: 'bar',
           data: rows.map((r) => ({
-            value: r.avgShippingRatioPct,
+            value: r.avgShippingRatioPct ?? 0,
             countryCode: r.code,
             itemStyle: {
               color: filters.country === r.code ? '#f59e0b' : '#38bdf8',
@@ -298,7 +323,7 @@ export default function AdminDashboardPage({ activeTab }) {
           }))
         },
         {
-          name: 'Cart Abandonment Rate (%)',
+          name: 'Tỷ lệ bỏ giỏ theo phiên (%)',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -316,7 +341,29 @@ export default function AdminDashboardPage({ activeTab }) {
     if (!data) return null;
     const rows = customsMode === 'country' ? data.customsByCountry : data.customsByCarrier;
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const r = rows[idx];
+          if (!r) return '';
+          const title = customsMode === 'country' ? `${r.nameVi || r.name} (${r.code})` : `${r.carrierName} (${r.carrier})`;
+          const actC = r.actualCustomsHours !== null && r.actualCustomsHours !== undefined
+            ? `<b>${r.actualCustomsHours}h</b> (n=${r.measuredCustomsOrders} đơn đủ mốc)`
+            : 'Chưa có đơn đủ mốc customs_clearance → cleared';
+          const actT = r.actualTransitDays !== null && r.actualTransitDays !== undefined
+            ? `<b>${r.actualTransitDays} ngày</b> (n=${r.measuredTransitOrders} đơn đủ mốc)`
+            : 'Chưa có đơn đủ mốc in_transit → delivered';
+          return [
+            `<b>${title}</b>`,
+            `Thông quan thực đo: ${actC}`,
+            `Thông quan ước tính báo giá: <b>${r.estimatedCustomsHours}h</b>${customsMode === 'country' ? ` · SLA: <b>${r.slaCustomsHours}h</b>` : ''}`,
+            `Vận chuyển thực đo: ${actT}`,
+            `Vận chuyển ước tính: <b>${r.estimatedTransitDays} ngày</b> (${r.orders} đơn)`
+          ].join('<br/>');
+        }
+      },
       legend: { bottom: 0, textStyle: { fontSize: 10.5 } },
       grid: { left: 55, right: 52, top: 38, bottom: 72 },
       xAxis: {
@@ -330,10 +377,16 @@ export default function AdminDashboardPage({ activeTab }) {
       ],
       series: [
         {
-          name: 'Thông quan thực tế / dự kiến (giờ)',
+          name: 'Thông quan thực đo (giờ)',
           type: 'bar',
-          data: rows.map((r) => r.avgCustomsHours),
+          data: rows.map((r) => r.actualCustomsHours),
           itemStyle: { color: '#167758', borderRadius: [5, 5, 0, 0] }
+        },
+        {
+          name: 'Thông quan ước tính (giờ)',
+          type: 'bar',
+          data: rows.map((r) => r.estimatedCustomsHours),
+          itemStyle: { color: '#94a3b8', borderRadius: [5, 5, 0, 0] }
         },
         ...(customsMode === 'country'
           ? [
@@ -341,13 +394,13 @@ export default function AdminDashboardPage({ activeTab }) {
                 name: 'Mục tiêu SLA (giờ)',
                 type: 'line',
                 data: rows.map((r) => r.slaCustomsHours ?? 24),
-                lineStyle: { width: 2, type: 'dashed', color: '#64748b' },
-                itemStyle: { color: '#64748b' }
+                lineStyle: { width: 2, type: 'dashed', color: '#475569' },
+                itemStyle: { color: '#475569' }
               }
             ]
           : []),
         {
-          name: 'Thời gian vận chuyển TB (ngày)',
+          name: 'Vận chuyển thực đo / ước tính (ngày)',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -625,31 +678,58 @@ export default function AdminDashboardPage({ activeTab }) {
               {/* 6 KPI Cards */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
                 <div className="card-glass p-4">
-                  <div className="text-[11px] font-semibold text-slate-500">Export Revenue</div>
-                  <div className="text-xl font-extrabold text-brand-700 mt-1">
-                    ${data.kpis.totalRevenueUSD.toLocaleString()}
+                  <div className="text-[11px] font-semibold text-slate-500">Doanh thu xuất khẩu</div>
+                  <div className="text-xl font-extrabold text-brand-700 mt-1 tabular-nums">
+                    ${Number(data.kpis.totalRevenueUSD || 0).toLocaleString()}
                   </div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-[11px] font-semibold text-slate-500">Export Orders</div>
-                  <div className="text-xl font-extrabold text-slate-900 mt-1">{data.kpis.totalOrders}</div>
+                  <div className="text-[11px] font-semibold text-slate-500">Đơn xuất khẩu</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1 tabular-nums">{data.kpis.totalOrders}</div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-[11px] font-semibold text-slate-500">Avg Order Value</div>
-                  <div className="text-xl font-extrabold text-slate-900 mt-1">${data.kpis.avgOrderValueUSD}</div>
+                  <div className="text-[11px] font-semibold text-slate-500">Giá trị đơn TB (AOV)</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1 tabular-nums">${data.kpis.avgOrderValueUSD}</div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-[11px] font-semibold text-slate-500">Avg Customs Time</div>
-                  <div className="text-xl font-extrabold text-sky-700 mt-1">{data.kpis.avgCustomsHours}h</div>
+                  <div className="text-[11px] font-semibold text-slate-500">Thông quan TB</div>
+                  <div className="text-xl font-extrabold text-sky-700 mt-1 tabular-nums">
+                    {data.kpis.actualCustomsHours !== null && data.kpis.actualCustomsHours !== undefined
+                      ? `${data.kpis.actualCustomsHours}h`
+                      : `${data.kpis.estimatedCustomsHours ?? data.kpis.avgCustomsHours}h`}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {data.kpis.measuredCustomsOrders > 0
+                      ? `Thực đo (n=${data.kpis.measuredCustomsOrders}) · Ước tính ${data.kpis.estimatedCustomsHours}h`
+                      : `Ước tính báo giá (chưa có đơn đủ mốc)`}
+                  </div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-[11px] font-semibold text-slate-500">Avg Delivery Lead</div>
-                  <div className="text-xl font-extrabold text-slate-900 mt-1">{data.kpis.avgDeliveryDays} days</div>
+                  <div className="text-[11px] font-semibold text-slate-500">Vận chuyển TB</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                    {data.kpis.actualTransitDays !== null && data.kpis.actualTransitDays !== undefined
+                      ? `${data.kpis.actualTransitDays} ngày`
+                      : `${data.kpis.estimatedTransitDays ?? data.kpis.avgDeliveryDays} ngày`}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {data.kpis.measuredTransitOrders > 0
+                      ? `Thực đo (n=${data.kpis.measuredTransitOrders}) · Ước tính ${data.kpis.estimatedTransitDays} ngày`
+                      : `Ước tính hãng (chưa có đơn đủ mốc)`}
+                  </div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-[11px] font-semibold text-slate-500">Cart Abandonment</div>
-                  <div className="text-xl font-extrabold text-rose-600 mt-1">{data.kpis.abandonmentRatePct}%</div>
-                  <div className="text-[10px] text-slate-400">Ship Ratio: {data.kpis.avgShippingRatioPct}%</div>
+                  <div className="text-[11px] font-semibold text-slate-500">Tỷ lệ bỏ giỏ ({data.kpis.abandonmentWindowMinutes ?? 30}p)</div>
+                  <div className="text-xl font-extrabold text-rose-600 mt-1 tabular-nums">
+                    {data.kpis.abandonmentRatePct === null || data.kpis.abandonmentRatePct === undefined
+                      ? 'Chưa có mẫu'
+                      : `${data.kpis.abandonmentRatePct}%`}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    n={data.kpis.abandonmentSampleSize ?? 0} phiên · Cước/đơn:{' '}
+                    {data.kpis.avgShippingRatioPct === null || data.kpis.avgShippingRatioPct === undefined
+                      ? '—'
+                      : `${data.kpis.avgShippingRatioPct}% (n=${data.kpis.shippingQuoteSampleSize ?? 0})`}
+                  </div>
                 </div>
               </div>
 
