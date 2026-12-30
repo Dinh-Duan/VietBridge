@@ -13,6 +13,7 @@ const returnRequestSchema = new mongoose.Schema(
     description: { type: String, required: true, trim: true, maxlength: 1500 },
     evidenceImages: { type: [String], default: [] },
     requestedRefundUSD: { type: Number, required: true, min: 0 },
+    refundedAmountUSD: { type: Number, default: null, min: 0 },
     status: {
       type: String,
       enum: ['pending', 'approved', 'rejected', 'refunded'],

@@ -836,6 +836,29 @@ async function main() {
   }, sellerCookie);
   assert(validPayout.status === 201 && validPayout.data.payout?.status === 'pending' && validPayout.data.payout?.amountUSD === 25, 'Seller submitted $25 payout request (pending)');
 
+  const adminPayouts = await req('/api/payouts?limit=20', {}, adminCookie);
+  assert(
+    adminPayouts.status === 200 &&
+      adminPayouts.data.payouts.some((p) => p._id === validPayout.data.payout._id) &&
+      adminPayouts.data.summary?.pendingCount >= 1,
+    'Admin GET /api/payouts lists pending seller payout with full-dataset KPI summary'
+  );
+  const approvePayout = await req(`/api/payouts/${validPayout.data.payout._id}`, {
+    method: 'PATCH',
+    body: { status: 'approved', resolutionNote: 'E2E verified bank details' }
+  }, adminCookie);
+  assert(approvePayout.status === 200 && approvePayout.data.payout?.status === 'approved', 'Admin approved $25 payout request');
+  const payPayout = await req(`/api/payouts/${validPayout.data.payout._id}`, {
+    method: 'PATCH',
+    body: { status: 'paid', resolutionNote: 'E2E simulated transfer complete' }
+  }, adminCookie);
+  assert(payPayout.status === 200 && payPayout.data.payout?.status === 'paid', 'Admin marked $25 payout request as paid');
+  const repeatPayPayout = await req(`/api/payouts/${validPayout.data.payout._id}`, {
+    method: 'PATCH',
+    body: { status: 'rejected' }
+  }, adminCookie);
+  assert(repeatPayPayout.status === 400 && repeatPayPayout.data.error === 'INVALID_PAYOUT_STATE', 'Admin cannot mutate terminal paid payout (400 INVALID_PAYOUT_STATE)');
+
   console.log(`\nALL ${passed}/${passed} E2E CHECKS PASSED 100%!`);
 }
 

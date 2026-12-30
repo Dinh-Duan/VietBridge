@@ -2,9 +2,16 @@ import express from 'express';
 import mongoose from 'mongoose';
 import ReturnRequest from '../models/ReturnRequest.js';
 import Order from '../models/Order.js';
+import User from '../models/User.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { recordAudit } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
+import {
+  toCents,
+  fromCents,
+  isValidTwoDecimalPositive,
+  withKeyLock
+} from '../services/settlementService.js';
 
 const router = express.Router();
 const ALLOWED_REASONS = ['damaged_in_transit', 'wrong_item', 'not_as_described', 'missing_parts', 'customs_issue'];
@@ -112,41 +119,169 @@ router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res)
   }
 });
 
-// Operator / Admin resolves a return claim
+// Operator / Admin resolves a return claim (supports partial refund, cent-exact cap, concurrency lock)
 router.patch('/:id', requireAuth, requireRoles('operator', 'admin'), async (req, res) => {
   try {
-    const { status, resolutionNote = '' } = req.body;
+    const { status, resolutionNote = '', refundedAmountUSD } = req.body;
     if (!['approved', 'rejected', 'refunded'].includes(status)) {
       return res.status(400).json({ message: 'Status must be approved, rejected, or refunded.' });
     }
-    const claim = await ReturnRequest.findById(req.params.id);
-    if (!claim) return res.status(404).json({ message: 'Return request not found.' });
 
-    claim.status = status;
-    claim.resolutionNote = String(resolutionNote || '').trim().slice(0, 1200);
-    claim.resolvedByName = req.user.name;
-    claim.resolvedAt = new Date();
-    await claim.save();
+    const existing = await ReturnRequest.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ message: 'Return request not found.' });
 
-    await recordAudit({
-      action: 'RETURN_REQUEST_RESOLVED',
-      severity: 'info',
-      actor: req.user,
-      ip: req.ip,
-      country: 'VN',
-      resource: claim.orderNumber,
-      details: { status, requestedRefundUSD: claim.requestedRefundUSD }
+    const outcome = await withKeyLock(`return-order:${existing.orderId}`, async () => {
+      const current = await ReturnRequest.findById(req.params.id).lean();
+      if (!current) return { status: 404, body: { message: 'Return request not found.' } };
+
+      if (['refunded', 'rejected'].includes(current.status)) {
+        return {
+          status: 400,
+          body: {
+            error: 'INVALID_RETURN_STATE',
+            message: `Yêu cầu đổi trả đã ở trạng thái cuối "${current.status}" và không thể cập nhật lại.`
+          }
+        };
+      }
+
+      if (status === 'approved' && current.status !== 'pending') {
+        return {
+          status: 400,
+          body: {
+            error: 'INVALID_RETURN_STATE',
+            message: `Không thể chuyển yêu cầu từ "${current.status}" sang "approved".`
+          }
+        };
+      }
+
+      const allowedFrom = status === 'approved' ? ['pending'] : ['pending', 'approved'];
+      let confirmedRefundUSD = null;
+
+      if (status === 'refunded') {
+        const order = await Order.findById(current.orderId).lean();
+        if (!order) {
+          return { status: 404, body: { message: 'Associated order not found.' } };
+        }
+
+        const rawAmount =
+          refundedAmountUSD !== undefined && refundedAmountUSD !== '' && refundedAmountUSD !== null
+            ? refundedAmountUSD
+            : current.requestedRefundUSD;
+
+        if (!isValidTwoDecimalPositive(rawAmount)) {
+          return {
+            status: 400,
+            body: {
+              error: 'INVALID_REFUND_AMOUNT',
+              message: 'Số tiền thực hoàn phải là số dương hợp lệ (tối đa 2 chữ số thập phân).'
+            }
+          };
+        }
+
+        const requestedCents = toCents(current.requestedRefundUSD);
+        const refundCents = toCents(rawAmount);
+        if (refundCents > requestedCents) {
+          return {
+            status: 400,
+            body: {
+              error: 'REFUND_EXCEEDS_REQUESTED',
+              message: `Số tiền thực hoàn ($${fromCents(refundCents).toFixed(2)}) không được vượt quá số tiền khách đề nghị ($${fromCents(requestedCents).toFixed(2)}).`
+            }
+          };
+        }
+
+        const priorRefunded = await ReturnRequest.find({
+          orderId: current.orderId,
+          status: 'refunded',
+          _id: { $ne: current._id }
+        })
+          .select('requestedRefundUSD refundedAmountUSD')
+          .lean();
+
+        const priorCents = priorRefunded.reduce((sum, r) => {
+          const v = r.refundedAmountUSD !== null && r.refundedAmountUSD !== undefined ? r.refundedAmountUSD : r.requestedRefundUSD;
+          return sum + toCents(v);
+        }, 0);
+
+        const orderTotalCents = toCents(order.totalUSD);
+        const remainingCents = Math.max(0, orderTotalCents - priorCents);
+        if (refundCents > remainingCents) {
+          return {
+            status: 400,
+            body: {
+              error: 'REFUND_EXCEEDS_ORDER_TOTAL',
+              message: `Tổng tiền hoàn vượt quá số tiền đã thu của đơn hàng. Còn có thể hoàn tối đa $${fromCents(remainingCents).toFixed(2)}.`
+            }
+          };
+        }
+
+        confirmedRefundUSD = fromCents(refundCents);
+      }
+
+      const cleanNote = String(resolutionNote || '').trim().slice(0, 1200);
+      const updateSet = {
+        status,
+        resolutionNote: cleanNote,
+        resolvedByName: req.user.name,
+        resolvedAt: new Date(),
+        ...(status === 'refunded' ? { refundedAmountUSD: confirmedRefundUSD } : {})
+      };
+
+      const updated = await ReturnRequest.findOneAndUpdate(
+        { _id: current._id, status: { $in: allowedFrom } },
+        { $set: updateSet },
+        { new: true }
+      );
+
+      if (!updated) {
+        return {
+          status: 400,
+          body: {
+            error: 'INVALID_RETURN_STATE',
+            message: 'Yêu cầu đổi trả vừa được xử lý bởi người dùng khác.'
+          }
+        };
+      }
+
+      await recordAudit({
+        action: 'RETURN_REQUEST_RESOLVED',
+        severity: 'info',
+        actor: req.user,
+        ip: req.ip,
+        country: 'VN',
+        resource: updated.orderNumber,
+        details: {
+          previousStatus: current.status,
+          status: updated.status,
+          requestedRefundUSD: updated.requestedRefundUSD,
+          ...(updated.status === 'refunded' ? { refundedAmountUSD: updated.refundedAmountUSD } : {})
+        }
+      });
+
+      const buyer = await User.findById(updated.userId).select('preferredLang').lean();
+      const buyerLang = buyer?.preferredLang === 'en' ? 'en' : 'vi';
+      const statusViMap = {
+        approved: 'Đã duyệt',
+        rejected: 'Từ chối',
+        refunded: 'Đã hoàn tiền'
+      };
+      const amountDisplay =
+        updated.status === 'refunded'
+          ? `$${Number(updated.refundedAmountUSD ?? updated.requestedRefundUSD).toFixed(2)}`
+          : `$${Number(updated.requestedRefundUSD).toFixed(2)}`;
+
+      await createNotification({
+        userId: updated.userId,
+        type: 'return',
+        title: `Yêu cầu đổi trả ${updated.orderNumber}: ${statusViMap[updated.status] || updated.status}`,
+        message: updated.resolutionNote || `Yêu cầu hoàn tiền (${amountDisplay}) đã được cập nhật.`,
+        link: `/${buyerLang}/orders?order=${updated.orderNumber}`
+      });
+
+      return { status: 200, body: { returnRequest: updated } };
     });
 
-    await createNotification({
-      userId: claim.userId,
-      type: 'return',
-      title: `Yêu cầu đổi trả ${claim.orderNumber}: ${status.toUpperCase()}`,
-      message: claim.resolutionNote || `Yêu cầu hoàn tiền $${claim.requestedRefundUSD} đã được cập nhật.`,
-      link: `/en/orders?order=${claim.orderNumber}`
-    });
-
-    res.json({ returnRequest: claim });
+    return res.status(outcome.status).json(outcome.body);
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
