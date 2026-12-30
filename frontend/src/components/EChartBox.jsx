@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import * as echarts from 'echarts';
+import echarts from '../utils/echarts.js';
 
 export default function EChartBox({ option, height = 340, onChartClick, className = '' }) {
   const containerRef = useRef(null);

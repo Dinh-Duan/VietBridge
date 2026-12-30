@@ -1,4 +1,4 @@
-import * as echarts from 'echarts';
+import echarts from './echarts.js';
 import * as topojson from 'topojson-client';
 import worldAtlas from 'world-atlas/countries-110m.json';
 
