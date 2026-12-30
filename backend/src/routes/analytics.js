@@ -21,10 +21,10 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
     const countryFilter = req.query.country && req.query.country !== 'all' ? String(req.query.country).toUpperCase() : null;
     const categoryFilter = req.query.category && req.query.category !== 'all' ? String(req.query.category) : null;
     const utmFilter = req.query.utmSource && req.query.utmSource !== 'all' ? String(req.query.utmSource) : null;
-    const windowMinutes = Math.max(
-      1,
-      Number(req.query.abandonWindowMinutes) || DEFAULT_ABANDONMENT_WINDOW_MINUTES
-    );
+    const rawWin = Number(req.query.abandonWindowMinutes);
+    const windowMinutes = Number.isFinite(rawWin) && rawWin >= 0.001
+      ? rawWin
+      : DEFAULT_ABANDONMENT_WINDOW_MINUTES;
 
     const now = new Date();
     const since = new Date(now.getTime() - days * 24 * 3600 * 1000);
@@ -145,9 +145,9 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       EventLog.find({
         createdAt: { $gte: since },
         isSuspiciousBot: { $ne: true },
-        eventType: { $in: ['add_to_cart', 'begin_checkout', 'cart_abandoned', 'purchase'] }
+        eventType: { $in: ['add_to_cart', 'shipping_estimated', 'begin_checkout', 'cart_abandoned', 'purchase'] }
       })
-        .select('sessionId userId eventType country category utmSource shippingRatio createdAt isSuspiciousBot')
+        .select('sessionId userId eventType country category utmSource cartValueUSD shippingFeeUSD shippingRatio hasShippingQuote createdAt isSuspiciousBot')
         .lean(),
       Order.aggregate([
         { $match: orderMatchValid },

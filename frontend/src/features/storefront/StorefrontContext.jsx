@@ -510,7 +510,8 @@ export function StorefrontProvider({ children }) {
       trackEvent('add_to_cart', {
         productId: product._id,
         category: product.category,
-        cartValueUSD: unitPrice(product, inCart + added) * added
+        cartValueUSD: unitPrice(product, inCart + added) * added,
+        hasShippingQuote: false
       });
       showToast(
         lang === 'vi'

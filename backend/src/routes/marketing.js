@@ -7,6 +7,7 @@ import Order from '../models/Order.js';
 import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
 import { scheduleTimezoneEmail, computeTimezoneSchedule } from '../services/emailService.js';
 import { withOrderLifecycleLock } from '../services/checkoutRecoveryService.js';
+import { hasValidShippingQuote, parseShippingRatio } from '../services/analyticsService.js';
 import { recordAudit } from '../services/auditService.js';
 import { emitRealtime } from '../services/realtimeService.js';
 
@@ -25,7 +26,8 @@ router.post('/events', optionalAuth, async (req, res) => {
       currency = 'USD',
       cartValueUSD = 0,
       shippingFeeUSD = 0,
-      shippingRatio = 0,
+      shippingRatio,
+      hasShippingQuote,
       utmSource = 'direct',
       utmMedium = 'none',
       utmCampaign = 'organic',
@@ -39,6 +41,13 @@ router.post('/events', optionalAuth, async (req, res) => {
     });
     const isSuspiciousBot = recentCount > 25;
 
+    const numericCart = Number(cartValueUSD) || 0;
+    const numericShipFee = Number(shippingFeeUSD) || 0;
+    const parsedRatio = parseShippingRatio(shippingRatio);
+    const resolvedHasShippingQuote = hasValidShippingQuote({
+      eventType, cartValueUSD: numericCart, shippingRatio: parsedRatio, hasShippingQuote
+    });
+
     const ev = await EventLog.create({
       sessionId,
       userId: req.user?._id || null,
@@ -48,9 +57,10 @@ router.post('/events', optionalAuth, async (req, res) => {
       category,
       country: String(country).toUpperCase(),
       currency: String(currency).toUpperCase(),
-      cartValueUSD: Number(cartValueUSD) || 0,
-      shippingFeeUSD: Number(shippingFeeUSD) || 0,
-      shippingRatio: Number(shippingRatio) || 0,
+      cartValueUSD: numericCart,
+      shippingFeeUSD: numericShipFee,
+      shippingRatio: parsedRatio ?? 0,
+      hasShippingQuote: resolvedHasShippingQuote,
       utmSource: utmSource || 'direct',
       utmMedium: utmMedium || 'none',
       utmCampaign: utmCampaign || 'organic',

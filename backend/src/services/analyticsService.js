@@ -20,10 +20,43 @@ export const SLA_CUSTOMS_HOURS = {
 
 const GENERIC_SESSION_IDS = new Set(['', 'anon', 'anonymous', 'live-session', 'unknown', 'null', 'undefined']);
 
+const QUOTE_EVENT_TYPES = new Set(['shipping_estimated', 'begin_checkout', 'cart_abandoned', 'purchase']);
+
+// Accept numbers and decimal strings from older clients. Never coerce a boolean,
+// blank string or array to zero, which would count as a free-shipping quote.
+export function parseShippingRatio(raw) {
+  if (typeof raw === 'string') {
+    const value = raw.trim();
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
+    raw = Number(value);
+  }
+  return Number.isFinite(raw) && raw >= 0 ? raw : null;
+}
+
 /**
- * Generates a collision-safe session key so events with missing/generic sessionIds
- * are never merged into a single synthetic shopper.
+ * Distinguishes a genuine shipping quote (including 0% free shipping!) from an event
+ * without a shipping quote:
+ * 1. Explicit `hasShippingQuote === false` ALWAYS excludes the event (even begin_checkout/purchase).
+ * 2. Explicit `hasShippingQuote === true` requires a finite non-negative `shippingRatio` (missing/NaN/negative rejected).
+ * 3. Omitted `hasShippingQuote` (legacy/seed documents) infers from positive ratio OR checkout/purchase quote with cartValueUSD > 0.
  */
+export function hasValidShippingQuote(ev) {
+  if (!ev) return false;
+  if (ev.hasShippingQuote === false) return false;
+
+  const ratio = parseShippingRatio(ev.shippingRatio);
+  if (ratio === null) return false;
+
+  if (ev.hasShippingQuote === true) return true;
+
+  if (ratio > 0) return true;
+  if (QUOTE_EVENT_TYPES.has(ev.eventType) && Number(ev.cartValueUSD) > 0) {
+    return true;
+  }
+  return false;
+}
+
+// Keep missing or generic session IDs from merging unrelated shoppers.
 export function resolveSessionKey(ev, fallbackIndex = 0) {
   const raw = typeof ev?.sessionId === 'string' ? ev.sessionId.trim() : '';
   if (raw && !GENERIC_SESSION_IDS.has(raw.toLowerCase())) {
@@ -63,8 +96,10 @@ export function computeSessionAbandonment(
   } = {}
 ) {
   const nowMs = new Date(now).getTime();
-  const windowMs = Math.max(1, Number(windowMinutes) || DEFAULT_ABANDONMENT_WINDOW_MINUTES) * 60 * 1000;
-  const relevantTypes = new Set(['add_to_cart', 'begin_checkout', 'cart_abandoned', 'purchase']);
+  const parsedWindow = Number(windowMinutes);
+  const effectiveWindowMinutes = Number.isFinite(parsedWindow) && parsedWindow > 0 ? parsedWindow : DEFAULT_ABANDONMENT_WINDOW_MINUTES;
+  const windowMs = effectiveWindowMinutes * 60 * 1000;
+  const relevantTypes = new Set(['add_to_cart', 'shipping_estimated', 'begin_checkout', 'cart_abandoned', 'purchase']);
 
   // Step 1: Group non-bot relevant events by safe session key BEFORE dimension filters
   const sessions = new Map();
@@ -115,9 +150,9 @@ export function computeSessionAbandonment(
     const resolvedUtm = String(anchor.utmSource || '') ||
       String([...list].reverse().find((e) => e.utmSource)?.utmSource || 'direct');
 
-    // Latest positive shipping ratio on the session
-    const quoteEv = [...list].reverse().find((e) => Number(e.shippingRatio) > 0);
-    const shippingRatio = quoteEv ? Number(quoteEv.shippingRatio) : null;
+    // Latest valid shipping quote on the session (including 0% free shipping!)
+    const quoteEv = [...list].reverse().find((e) => hasValidShippingQuote(e));
+    const shippingRatio = quoteEv ? parseShippingRatio(quoteEv.shippingRatio) : null;
 
     // Apply category & UTM filters after purchase linking and attribution
     if (categoryFilter && resolvedCategory !== categoryFilter) continue;
@@ -157,7 +192,7 @@ export function computeSessionAbandonment(
     }
     if (s.status === 'purchased') row.purchased += 1;
     else row.abandoned += 1;
-    if (s.shippingRatio !== null && Number.isFinite(s.shippingRatio) && s.shippingRatio > 0) {
+    if (s.shippingRatio !== null && Number.isFinite(s.shippingRatio) && s.shippingRatio >= 0) {
       row.shippingRatioSum += s.shippingRatio;
       row.shippingQuoteSessions += 1;
     }
@@ -193,7 +228,7 @@ export function computeSessionAbandonment(
   const scopedSessions = countryFilter
     ? finalizedSessions.filter((s) => s.country === countryFilter)
     : finalizedSessions;
-  const quotedSessions = scopedSessions.filter((s) => s.shippingRatio !== null && s.shippingRatio > 0);
+  const quotedSessions = scopedSessions.filter((s) => s.shippingRatio !== null && Number.isFinite(s.shippingRatio) && s.shippingRatio >= 0);
   const avgShippingRatioPct =
     quotedSessions.length > 0
       ? Number(
@@ -202,7 +237,7 @@ export function computeSessionAbandonment(
       : null;
 
   return {
-    windowMinutes: Math.max(1, Number(windowMinutes) || DEFAULT_ABANDONMENT_WINDOW_MINUTES),
+    windowMinutes: effectiveWindowMinutes,
     overall: {
       sampleSize: totalSampleSize,
       purchased: totalPurchased,

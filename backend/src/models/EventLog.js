@@ -26,6 +26,7 @@ const eventLogSchema = new mongoose.Schema(
     cartValueUSD: { type: Number, default: 0 },
     shippingFeeUSD: { type: Number, default: 0 },
     shippingRatio: { type: Number, default: 0 },
+    hasShippingQuote: { type: Boolean, default: undefined },
     utmSource: { type: String, default: 'direct', index: true },
     utmMedium: { type: String, default: 'none' },
     utmCampaign: { type: String, default: 'organic' },

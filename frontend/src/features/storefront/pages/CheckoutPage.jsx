@@ -138,7 +138,8 @@ export default function CheckoutPage() {
       category: quote.items[0]?.category,
       cartValueUSD: quote.pricing.subtotalUSD,
       shippingFeeUSD: quote.pricing.shippingFeeUSD,
-      shippingRatio: quote.pricing.shippingToOrderRatio
+      shippingRatio: quote.pricing.shippingToOrderRatio,
+      hasShippingQuote: true
     });
   }, [quote, trackEvent]);
 
@@ -163,6 +164,7 @@ export default function CheckoutPage() {
             cartValueUSD: q.pricing.subtotalUSD,
             shippingFeeUSD: q.pricing.shippingFeeUSD,
             shippingRatio: q.pricing.shippingToOrderRatio,
+            hasShippingQuote: true,
             utmSource: utm.source,
             utmMedium: utm.medium,
             utmCampaign: utm.campaign

@@ -9,6 +9,7 @@ import {
 } from '../backend/src/services/analyticsService.js';
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:5096';
+const malformedRatios = ['   ', false, [], true, [0], {}, null, undefined];
 
 let passed = 0;
 function assert(cond, msg) {
@@ -131,6 +132,114 @@ function runPureAnalyticsTests() {
   ];
   const dRepeat = computeOrderActualDurations(repeatedTimeline);
   assert(dRepeat.actualCustomsHours === 4, 'Repeated customs milestones deterministically measure latest valid cycle (4h)');
+
+  // 8. BUG-05 regression: valid 0% free-shipping quotes must be included (NOT skipped or replaced by stale 25%)
+  const freeshipUpgradeEvents = [
+    { sessionId: 's-fs1', eventType: 'add_to_cart', country: 'JP', category: 'ceramics', utmSource: 'direct', cartValueUSD: 80, shippingRatio: 0.25, hasShippingQuote: true, createdAt: minsAgo(60) },
+    { sessionId: 's-fs1', eventType: 'purchase', country: 'JP', category: 'ceramics', utmSource: 'direct', cartValueUSD: 160, shippingRatio: 0, hasShippingQuote: true, createdAt: minsAgo(55) }
+  ];
+  const rFsUpgrade = computeSessionAbandonment(freeshipUpgradeEvents, { now, windowMinutes: 30 });
+  assert(
+    rFsUpgrade.overall.shippingQuoteSampleSize === 1 && rFsUpgrade.overall.avgShippingRatioPct === 0,
+    'BUG-05a: session upgrading from 25% shipping to 0% freeship records 0% (not stale 25%)'
+  );
+
+  const freeshipFromStartEvents = [
+    { sessionId: 's-fs2', eventType: 'add_to_cart', country: 'JP', category: 'ceramics', utmSource: 'direct', cartValueUSD: 200, shippingRatio: 0, createdAt: minsAgo(60) },
+    { sessionId: 's-fs2', eventType: 'purchase', country: 'JP', category: 'ceramics', utmSource: 'direct', cartValueUSD: 200, shippingRatio: 0, createdAt: minsAgo(58) }
+  ];
+  const rFsStart = computeSessionAbandonment(freeshipFromStartEvents, { now, windowMinutes: 30 });
+  assert(
+    rFsStart.overall.shippingQuoteSampleSize === 1 && rFsStart.overall.avgShippingRatioPct === 0,
+    'BUG-05b: order with 0% free shipping from start records 0% on n=1 (not null/no-data)'
+  );
+
+  const noQuoteCartEvents = [
+    { sessionId: 's-noq', eventType: 'add_to_cart', country: 'JP', category: 'ceramics', utmSource: 'direct', cartValueUSD: 50, shippingRatio: 0, hasShippingQuote: false, createdAt: minsAgo(60) }
+  ];
+  const rNoQuote = computeSessionAbandonment(noQuoteCartEvents, { now, windowMinutes: 30 });
+  assert(
+    rNoQuote.overall.sampleSize === 1 &&
+      rNoQuote.overall.shippingQuoteSampleSize === 0 &&
+      rNoQuote.overall.avgShippingRatioPct === null,
+    'BUG-05c: plain add_to_cart without shipping quote stays null (does not pollute avg with fake 0%)'
+  );
+
+  // 9. Explicit hasShippingQuote truth table (Section 4)
+  // Row 1: begin_checkout, cart=70, hasShippingQuote=false, default shippingRatio=0 -> 0 quoted, null avg (still counts in abandonment!)
+  const rExplicitFalse = computeSessionAbandonment([
+    { sessionId: 's-ef', eventType: 'begin_checkout', country: 'US', category: 'ceramics', utmSource: 'direct', cartValueUSD: 70, shippingRatio: 0, hasShippingQuote: false, createdAt: minsAgo(45) }
+  ], { now, windowMinutes: 30 });
+  assert(
+    rExplicitFalse.overall.sampleSize === 1 &&
+      rExplicitFalse.overall.abandonmentRatePct === 100 &&
+      rExplicitFalse.overall.shippingQuoteSampleSize === 0 &&
+      rExplicitFalse.overall.avgShippingRatioPct === null,
+    'Table Row 1: begin_checkout (cart $70, hasShippingQuote=false, ratio=0) -> 0 quoted, avg=null, still counts in abandonment'
+  );
+
+  // Row 4: 25% quote followed by explicit hasShippingQuote=false event -> keeps 25%
+  const rKeepPrev = computeSessionAbandonment([
+    { sessionId: 's-kp', eventType: 'begin_checkout', country: 'US', category: 'ceramics', utmSource: 'direct', cartValueUSD: 100, shippingRatio: 0.25, hasShippingQuote: true, createdAt: minsAgo(60) },
+    { sessionId: 's-kp', eventType: 'cart_abandoned', country: 'US', category: 'ceramics', utmSource: 'direct', cartValueUSD: 100, shippingRatio: 0, hasShippingQuote: false, createdAt: minsAgo(55) }
+  ], { now, windowMinutes: 30 });
+  assert(
+    rKeepPrev.overall.shippingQuoteSampleSize === 1 && rKeepPrev.overall.avgShippingRatioPct === 25,
+    'Table Row 4: 25% quote then hasShippingQuote=false event preserves 25%'
+  );
+
+  // Row 5: Two quoted sessions (20% and 0%) + one unquoted session -> 2 quoted, avg 10%
+  const rMix = computeSessionAbandonment([
+    { sessionId: 's-m1', eventType: 'purchase', country: 'DE', category: 'coffee_tea', utmSource: 'direct', cartValueUSD: 100, shippingRatio: 0.2, hasShippingQuote: true, createdAt: minsAgo(60) },
+    { sessionId: 's-m1', eventType: 'add_to_cart', country: 'DE', category: 'coffee_tea', utmSource: 'direct', cartValueUSD: 100, hasShippingQuote: false, createdAt: minsAgo(65) },
+    { sessionId: 's-m2', eventType: 'add_to_cart', country: 'DE', category: 'coffee_tea', utmSource: 'direct', cartValueUSD: 200, hasShippingQuote: false, createdAt: minsAgo(65) },
+    { sessionId: 's-m2', eventType: 'purchase', country: 'DE', category: 'coffee_tea', utmSource: 'direct', cartValueUSD: 200, shippingRatio: 0, hasShippingQuote: true, createdAt: minsAgo(60) },
+    { sessionId: 's-m3', eventType: 'begin_checkout', country: 'DE', category: 'coffee_tea', utmSource: 'direct', cartValueUSD: 70, shippingRatio: 0, hasShippingQuote: false, createdAt: minsAgo(50) }
+  ], { now, windowMinutes: 30 });
+  assert(
+    rMix.overall.sampleSize === 3 &&
+      rMix.overall.shippingQuoteSampleSize === 2 &&
+      rMix.overall.avgShippingRatioPct === 10,
+    'Table Row 5: 20% + 0% + unquoted => 2 quoted sessions, avg 10%'
+  );
+
+  // Row 6: Legacy event missing hasShippingQuote with positive quote evidence -> 1 quoted, 28%
+  const rLegacy = computeSessionAbandonment([
+    { sessionId: 's-leg', eventType: 'add_to_cart', country: 'SG', category: 'silk_textiles', utmSource: 'direct', cartValueUSD: 100, shippingRatio: 0.28, createdAt: minsAgo(50) }
+  ], { now, windowMinutes: 30 });
+  assert(
+    rLegacy.overall.shippingQuoteSampleSize === 1 && rLegacy.overall.avgShippingRatioPct === 28,
+    'Table Row 6: legacy event without flag but valid positive shippingRatio=0.28 => 1 quoted, 28%'
+  );
+
+  // Invalid/negative/missing shippingRatio with hasShippingQuote=true must NOT coerce to 0% freeship
+  const rInvalidRatio = computeSessionAbandonment([
+    { sessionId: 's-bad1', eventType: 'begin_checkout', country: 'US', category: 'ceramics', utmSource: 'direct', cartValueUSD: 90, shippingRatio: -0.2, hasShippingQuote: true, createdAt: minsAgo(50) },
+    { sessionId: 's-bad2', eventType: 'begin_checkout', country: 'US', category: 'ceramics', utmSource: 'direct', cartValueUSD: 90, shippingRatio: '', hasShippingQuote: true, createdAt: minsAgo(50) }
+  ], { now, windowMinutes: 30 });
+  assert(
+    rInvalidRatio.overall.shippingQuoteSampleSize === 0 && rInvalidRatio.overall.avgShippingRatioPct === null,
+    'Invalid/negative/empty shippingRatio with hasShippingQuote=true rejected (never coerced to 0%)'
+  );
+
+  const invalidEvents = [...malformedRatios, NaN, Infinity, '0x10'].map((shippingRatio, i) => ({
+    sessionId: `invalid-${i}`, eventType: 'begin_checkout', country: 'US', cartValueUSD: 70,
+    hasShippingQuote: true, shippingRatio, createdAt: minsAgo(50)
+  }));
+  const invalid = computeSessionAbandonment(invalidEvents, { now }).overall;
+  assert(
+    invalid.sampleSize === invalidEvents.length && invalid.shippingQuoteSampleSize === 0 && invalid.avgShippingRatioPct === null,
+    'BUG-11: malformed ratios never become numeric quotes and sessions still count toward abandonment'
+  );
+  const preserved = computeSessionAbandonment([
+    { ...invalidEvents[0], shippingRatio: ' 0.25 ', createdAt: minsAgo(55) },
+    ...invalidEvents.map((ev) => ({ ...ev, hasShippingQuote: undefined })),
+    { ...invalidEvents[1], shippingRatio: '0', createdAt: minsAgo(55) }
+  ], { now }).overall;
+  assert(
+    preserved.shippingQuoteSampleSize === 2 && preserved.avgShippingRatioPct === 12.5,
+    'BUG-11: invalid legacy events cannot replace earlier decimal and free-shipping quotes'
+  );
 }
 
 async function runLiveApiChecks() {
@@ -181,6 +290,77 @@ async function runLiveApiChecks() {
       emptyBi.kpis.actualCustomsHours === null &&
       emptyBi.kpis.actualTransitDays === null,
     'Empty market filter (ZZ) returns null (no data) instead of misleading 0%'
+  );
+
+  // Live POST /api/marketing/events -> MongoDB -> GET /api/analytics/dashboard truth table verification (Section 4)
+  async function postEvent(payload) {
+    const r = await fetch(`${BASE}/api/marketing/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (r.status !== 201) throw new Error(`POST /api/marketing/events failed (${r.status})`);
+  }
+
+  const tag1 = `utm_noq_${Date.now()}`;
+  await postEvent({ sessionId: `live-noq-${Date.now()}`, eventType: 'begin_checkout', country: 'US', category: 'ceramics', cartValueUSD: 70, hasShippingQuote: false, utmSource: tag1 });
+
+  const tag2 = `utm_fs_${Date.now()}`;
+  const fsSess = `live-fs-${Date.now()}`;
+  await postEvent({ sessionId: fsSess, eventType: 'add_to_cart', country: 'JP', category: 'ceramics', cartValueUSD: 150, hasShippingQuote: false, utmSource: tag2 });
+  await postEvent({ sessionId: fsSess, eventType: 'purchase', country: 'JP', category: 'ceramics', cartValueUSD: 150, shippingFeeUSD: 0, shippingRatio: 0, hasShippingQuote: true, utmSource: tag2 });
+
+  const tag3 = `utm_mix_${Date.now()}`;
+  const m1 = `live-m1-${Date.now()}`;
+  const m2 = `live-m2-${Date.now()}`;
+  const m3 = `live-m3-${Date.now()}`;
+  await postEvent({ sessionId: m1, eventType: 'add_to_cart', country: 'DE', category: 'coffee_tea', cartValueUSD: 100, hasShippingQuote: false, utmSource: tag3 });
+  await postEvent({ sessionId: m1, eventType: 'purchase', country: 'DE', category: 'coffee_tea', cartValueUSD: 100, shippingRatio: 0.2, hasShippingQuote: true, utmSource: tag3 });
+  await postEvent({ sessionId: m2, eventType: 'add_to_cart', country: 'DE', category: 'coffee_tea', cartValueUSD: 200, hasShippingQuote: false, utmSource: tag3 });
+  await postEvent({ sessionId: m2, eventType: 'purchase', country: 'DE', category: 'coffee_tea', cartValueUSD: 200, shippingRatio: 0, hasShippingQuote: true, utmSource: tag3 });
+  await postEvent({ sessionId: m3, eventType: 'begin_checkout', country: 'DE', category: 'coffee_tea', cartValueUSD: 70, hasShippingQuote: false, utmSource: tag3 });
+
+  const badTag = `utm_invalid_${Date.now()}`;
+  for (const [i, shippingRatio] of malformedRatios.entries()) {
+    await postEvent({
+      sessionId: `${badTag}-${i}`, eventType: 'begin_checkout', country: 'US',
+      cartValueUSD: 70, hasShippingQuote: true, shippingRatio, utmSource: badTag
+    });
+  }
+
+  // Wait 250ms so abandonWindowMinutes=0.002 (120ms) expires the begin_checkout sessions cleanly
+  await new Promise((r) => setTimeout(r, 250));
+
+  const biNoq = await (await fetch(`${BASE}/api/analytics/dashboard?days=30&utmSource=${tag1}&abandonWindowMinutes=0.002`, { headers: { Cookie: cookie } })).json();
+  assert(
+    biNoq.kpis.abandonmentSampleSize === 1 &&
+      biNoq.kpis.abandonmentRatePct === 100 &&
+      biNoq.kpis.shippingQuoteSampleSize === 0 &&
+      biNoq.kpis.avgShippingRatioPct === null,
+    'Live API pipeline: begin_checkout (cart $70, hasShippingQuote=false) => 0 quoted, avg=null, abandonment=100% (n=1)'
+  );
+
+  const biFs = await (await fetch(`${BASE}/api/analytics/dashboard?days=30&utmSource=${tag2}&abandonWindowMinutes=0.002`, { headers: { Cookie: cookie } })).json();
+  assert(
+    biFs.kpis.abandonmentSampleSize === 1 &&
+      biFs.kpis.shippingQuoteSampleSize === 1 &&
+      biFs.kpis.avgShippingRatioPct === 0,
+    'Live API pipeline: free-shipping purchase (hasShippingQuote=true, ratio=0) => 1 quoted, avg=0%'
+  );
+
+  const biMix = await (await fetch(`${BASE}/api/analytics/dashboard?days=30&utmSource=${tag3}&abandonWindowMinutes=0.002`, { headers: { Cookie: cookie } })).json();
+  assert(
+    biMix.kpis.abandonmentSampleSize === 3 &&
+      biMix.kpis.shippingQuoteSampleSize === 2 &&
+      biMix.kpis.avgShippingRatioPct === 10,
+    'Live API pipeline: 20% + 0% + unquoted => 2 quoted sessions, avg=10%'
+  );
+
+  const badBi = await (await fetch(`${BASE}/api/analytics/dashboard?days=30&utmSource=${badTag}&abandonWindowMinutes=0.002`, { headers: { Cookie: cookie } })).json();
+  assert(
+    badBi.kpis.abandonmentSampleSize === malformedRatios.length &&
+      badBi.kpis.shippingQuoteSampleSize === 0 && badBi.kpis.avgShippingRatioPct === null,
+    'BUG-11: eight malformed ratios through API and MongoDB yield eight sessions, zero quotes and null average'
   );
 }
 
