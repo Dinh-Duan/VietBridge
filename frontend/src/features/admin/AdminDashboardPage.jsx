@@ -95,7 +95,7 @@ export default function AdminDashboardPage({ activeTab }) {
 
     socket.on('order:created', (payload) => {
       setLiveFeed((prev) => [{ type: 'order', ...payload }, ...prev.slice(0, 5)]);
-      showToast(`LIVE ORDER: ${payload.orderNumber} → ${payload.destinationCountry} ($${payload.totalUSD})`);
+      showToast(`ĐƠN MỚI: ${payload.orderNumber} → ${payload.destinationCountry} ($${payload.totalUSD})`);
       loadDashboard();
     });
 
@@ -435,7 +435,7 @@ export default function AdminDashboardPage({ activeTab }) {
       ],
       series: [
         {
-          name: 'Export Revenue (USD)',
+          name: 'Doanh thu xuất khẩu (USD)',
           type: 'line',
           smooth: true,
           areaStyle: { color: 'rgba(22, 119, 88, 0.16)' },
@@ -444,7 +444,7 @@ export default function AdminDashboardPage({ activeTab }) {
           data: rows.map((r) => r.revenueUSD)
         },
         {
-          name: 'Orders',
+          name: 'Số đơn hàng',
           type: 'bar',
           yAxisIndex: 1,
           barMaxWidth: 26,
@@ -477,7 +477,7 @@ export default function AdminDashboardPage({ activeTab }) {
       yAxis: { type: 'category', data: rows.map((r) => r.source).reverse() },
       series: [
         {
-          name: 'UTM Revenue (USD)',
+          name: 'Doanh thu theo UTM (USD)',
           type: 'bar',
           data: rows
             .map((r) => ({
@@ -521,7 +521,7 @@ export default function AdminDashboardPage({ activeTab }) {
         method: 'POST',
         body: emailForm
       });
-      showToast(`Scheduled ${res.createdCount} timezone-aware emails!`);
+      showToast(`Đã lên lịch ${res.createdCount} email theo múi giờ địa phương!`);
       loadEmails();
     } catch (err) {
       showToast(err.message, 'error');
@@ -539,7 +539,7 @@ export default function AdminDashboardPage({ activeTab }) {
       method: 'PUT',
       body: { [field]: Number(val) }
     });
-    showToast(`Updated ${c.code} ${field}`);
+    showToast(`Đã cập nhật cấu hình ${c.code} (${field})`);
     loadSeoAndOps();
   };
 
@@ -581,12 +581,12 @@ export default function AdminDashboardPage({ activeTab }) {
       {/* Live Incoming WebSocket Feed Banner */}
       {activeTab === 'bi' && liveFeed.length > 0 && (
         <div className="p-3 rounded-xl bg-slate-900 text-slate-100 text-xs flex flex-wrap items-center gap-3">
-          <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-extrabold">LIVE FEED</span>
+          <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-extrabold">TRỰC TIẾP</span>
           {liveFeed.slice(0, 2).map((ev, i) => (
             <span key={i} className="font-mono text-slate-300">
               {ev.type === 'order'
-                ? `New Order ${ev.orderNumber} (${ev.destinationCountry}) $${ev.totalUSD}`
-                : `SECURITY [${ev.severity}]: ${ev.action} (${ev.actorEmail})`}
+                ? `Đơn mới ${ev.orderNumber} (${ev.destinationCountry}) $${ev.totalUSD}`
+                : `AN TOÀN [${ev.severity}]: ${ev.action} (${ev.actorEmail})`}
             </span>
           ))}
         </div>
@@ -598,47 +598,51 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Dynamic Global Filter Bar */}
           <div className="card-glass p-4 flex flex-wrap items-center gap-3 text-xs">
             <span className="font-bold text-slate-700 inline-flex items-center gap-1">
-              <Filter className="w-4 h-4 text-brand-600" /> Filters:
+              <Filter className="w-4 h-4 text-brand-600" /> Bộ lọc:
             </span>
             <select
+              aria-label="Khoảng thời gian"
               value={filters.days}
               onChange={(e) => setFilters({ ...filters, days: Number(e.target.value) })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value={30}>Last 30 Days</option>
-              <option value={90}>Last 90 Days</option>
-              <option value={180}>Last 6 Months</option>
+              <option value={30}>30 ngày gần nhất</option>
+              <option value={90}>90 ngày gần nhất</option>
+              <option value={180}>6 tháng gần nhất</option>
             </select>
 
             <select
+              aria-label="Lọc theo quốc gia"
               value={filters.country}
               onChange={(e) => setFilters({ ...filters, country: e.target.value })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value="all">All 12 Countries</option>
+              <option value="all">Tất cả 12 thị trường</option>
               {data?.worldMap?.map((c) => (
-                <option key={c.code} value={c.code}>{c.code} — {c.name}</option>
+                <option key={c.code} value={c.code}>{c.code} — {c.nameVi || c.name}</option>
               ))}
             </select>
 
             <select
+              aria-label="Lọc theo danh mục"
               value={filters.category}
               onChange={(e) => setFilters({ ...filters, category: e.target.value })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value="all">All Categories</option>
-              <option value="handicrafts">Handicrafts & Rattan</option>
-              <option value="ceramics">Artisan Ceramics</option>
-              <option value="coffee_tea">Coffee & Tea</option>
-              <option value="silk_textiles">Silk & Brocade</option>
+              <option value="all">Tất cả danh mục</option>
+              <option value="handicrafts">Mây tre & Thủ công</option>
+              <option value="ceramics">Gốm sứ mỹ nghệ</option>
+              <option value="coffee_tea">Cà phê & Trà đặc sản</option>
+              <option value="silk_textiles">Lụa & Thổ cẩm</option>
             </select>
 
             <select
+              aria-label="Lọc theo kênh UTM"
               value={filters.utmSource}
               onChange={(e) => setFilters({ ...filters, utmSource: e.target.value })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value="all">All UTM Channels</option>
+              <option value="all">Tất cả kênh UTM</option>
               <option value="google_ads">google_ads</option>
               <option value="organic_seo">organic_seo</option>
               <option value="email_timezone">email_timezone</option>
@@ -652,7 +656,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 onClick={() => setFilters({ days: filters.days, country: 'all', category: 'all', utmSource: 'all' })}
                 className="px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-900 font-bold inline-flex items-center gap-1"
               >
-                <X className="w-3.5 h-3.5" /> Reset Cross-Filter
+                <X className="w-3.5 h-3.5" /> Xóa lọc chéo
               </button>
             )}
 
@@ -739,15 +743,15 @@ export default function AdminDashboardPage({ activeTab }) {
                   <div>
                     <h2 className="font-extrabold text-slate-900 flex items-center gap-2">
                       <Globe className="w-5 h-5 text-brand-600" />
-                      1. Global Export Revenue Map by Country & Native Currency (Click Country to Cross-Filter)
+                      1. Bản đồ doanh thu xuất khẩu theo quốc gia & nội tệ (Nhấp quốc gia để lọc chéo)
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Hover for USD + local currency totals; click any highlighted market to synchronize all charts below.
+                      Di chuột để xem doanh thu USD + nội tệ; nhấp bất kỳ thị trường nào để đồng bộ toàn bộ biểu đồ bên dưới.
                     </p>
                   </div>
                   {filters.country !== 'all' && (
                     <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
-                      Active Cross-Filter: {filters.country}
+                      Đang lọc thị trường: {filters.country}
                     </span>
                   )}
                 </div>
@@ -758,10 +762,10 @@ export default function AdminDashboardPage({ activeTab }) {
               <div className="grid lg:grid-cols-2 gap-6">
                 <div className="card-glass p-5">
                   <h2 className="font-extrabold text-slate-900 text-sm mb-1">
-                    2. Impact of International Shipping Fees on Cart Abandonment by Country
+                    2. Tác động của phí vận chuyển quốc tế tới tỷ lệ bỏ giỏ theo quốc gia
                   </h2>
                   <p className="text-xs text-slate-500 mb-3">
-                    Higher Shipping-to-Order ratios (US/CA/DE) strongly correlate with elevated abandonment — click a bar to filter.
+                    Đo theo phiên chốt (cửa sổ {data.kpis.abandonmentWindowMinutes ?? 30} phút, loại phiên đang hoạt động) — nhấp vào cột để lọc.
                   </p>
                   <EChartBox option={abandonmentOption} height={300} onChartClick={handleAbandonClick} />
                 </div>
@@ -769,25 +773,25 @@ export default function AdminDashboardPage({ activeTab }) {
                 <div className="card-glass p-5">
                   <div className="flex items-center justify-between mb-1">
                     <h2 className="font-extrabold text-slate-900 text-sm">
-                      3. Average Customs Clearance (hrs) & Delivery Transit (days)
+                      3. Thời gian thông quan (giờ) & vận chuyển (ngày): Thực đo vs Ước tính / SLA
                     </h2>
                     <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
                       <button
                         onClick={() => setCustomsMode('country')}
                         className={`px-2.5 py-1 rounded-md ${customsMode === 'country' ? 'bg-white shadow-xs text-brand-700' : 'text-slate-500'}`}
                       >
-                        By Country
+                        Theo quốc gia
                       </button>
                       <button
                         onClick={() => setCustomsMode('carrier')}
                         className={`px-2.5 py-1 rounded-md ${customsMode === 'carrier' ? 'bg-white shadow-xs text-brand-700' : 'text-slate-500'}`}
                       >
-                        By Carrier
+                        Theo hãng vận chuyển
                       </button>
                     </div>
                   </div>
                   <p className="text-xs text-slate-500 mb-3">
-                    Compare customs clearance speed across destination hubs or carriers (DHL Express vs VNPost EMS).
+                    Tách rõ thời gian thực đo từ mốc timeline (customs_clearance → cleared, in_transit → delivered), ước tính báo giá và mục tiêu SLA.
                   </p>
                   <EChartBox option={customsOption} height={300} />
                 </div>
@@ -797,18 +801,18 @@ export default function AdminDashboardPage({ activeTab }) {
               <div className="grid lg:grid-cols-2 gap-6">
                 <div className="card-glass p-5">
                   <h2 className="font-extrabold text-slate-900 text-sm mb-1">
-                    4. Cross-Border Revenue & Order Volume Time-Series
+                    4. Xu hướng doanh thu & sản lượng đơn xuất khẩu theo thời gian
                   </h2>
-                  <p className="text-xs text-slate-500 mb-3">Monthly / daily export trajectory over the selected window.</p>
+                  <p className="text-xs text-slate-500 mb-3">Biến động doanh thu (USD) và số đơn hợp lệ theo kỳ đã chọn.</p>
                   <EChartBox option={trendOption} height={290} />
                 </div>
 
                 <div className="card-glass p-5 space-y-4">
                   <div>
                     <h2 className="font-extrabold text-slate-900 text-sm mb-1">
-                      5. Digital Marketing UTM Attribution & Timezone Email Lift
+                      5. Phân bổ kênh tiếp thị UTM & hiệu quả Email theo múi giờ
                     </h2>
-                    <p className="text-xs text-slate-500">Click any UTM bar to cross-filter dashboard by traffic channel.</p>
+                    <p className="text-xs text-slate-500">Nhấp vào thanh nguồn UTM để lọc chéo toàn bộ bảng điều khiển theo kênh truy cập.</p>
                   </div>
                   <EChartBox option={utmOption} height={210} onChartClick={handleUtmClick} />
                   <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
@@ -823,8 +827,8 @@ export default function AdminDashboardPage({ activeTab }) {
                       >
                         <div className="font-bold leading-snug">{ep.isTimezoneOptimized ? 'Tối ưu múi giờ (09:30)' : 'Gửi đồng loạt (VN)'}</div>
                         <div className="mt-1 flex justify-between">
-                          <span>Open: <strong>{ep.openRatePct}%</strong></span>
-                          <span>Click: <strong>{ep.clickRatePct}%</strong></span>
+                          <span>Tỷ lệ mở: <strong>{ep.openRatePct}%</strong></span>
+                          <span>Tỷ lệ bấm: <strong>{ep.clickRatePct}%</strong></span>
                         </div>
                       </div>
                     ))}
@@ -840,10 +844,10 @@ export default function AdminDashboardPage({ activeTab }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-extrabold text-slate-900 flex items-center gap-2">
                     <ShieldAlert className="w-5 h-5 text-rose-600" />
-                    Operational Security & Fraud Monitor (Real-Time Audit Logs)
+                    Giám sát an toàn vận hành & chống gian lận (Nhật ký thời gian thực)
                   </h2>
                   <span className="text-xs text-slate-500">
-                    Tracks HMAC payment tampering, brute-force locks, abnormal cancellations & bot click bursts
+                    Theo dõi giả mạo thanh toán HMAC, khóa brute-force, hủy đơn bất thường & click bot
                   </span>
                 </div>
 
@@ -884,12 +888,12 @@ export default function AdminDashboardPage({ activeTab }) {
                   <table className="w-full text-left text-[11px]">
                     <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase">
                       <tr>
-                        <th className="p-2">Severity</th>
-                        <th className="p-2">Action</th>
-                        <th className="p-2">Actor</th>
-                        <th className="p-2">IP / Country</th>
-                        <th className="p-2">Resource & Details</th>
-                        <th className="p-2 whitespace-nowrap">Time</th>
+                        <th className="p-2">Mức độ</th>
+                        <th className="p-2">Hành động</th>
+                        <th className="p-2">Tác nhân</th>
+                        <th className="p-2">IP / Quốc gia</th>
+                        <th className="p-2">Tài nguyên & Chi tiết</th>
+                        <th className="p-2 whitespace-nowrap">Thời gian</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -934,12 +938,12 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Live World Timezone Clocks */}
           <div className="card-glass p-5 space-y-3">
             <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
-              <Clock className="w-4 h-4 text-brand-600" /> Target Markets Live Local Clocks & Optimal 09:30 Local Send Windows
+              <Clock className="w-4 h-4 text-brand-600" /> Đồng hồ địa phương các thị trường mục tiêu & khung giờ gửi 09:30 tối ưu
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {emailData.timezoneClocks?.map((c) => (
                 <div key={c.code} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                  <div className="font-bold text-slate-900">{c.code} — {c.name.en}</div>
+                  <div className="font-bold text-slate-900">{c.code} — {c.name.vi || c.name.en}</div>
                   <div className="text-[11px] text-slate-500">{c.timezone}</div>
                   <div className="font-mono font-bold text-brand-700 mt-1">{c.currentLocalTime}</div>
                 </div>
@@ -950,22 +954,23 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Schedule New Timezone Campaign */}
           <form onSubmit={handleScheduleEmails} className="card-glass p-5 space-y-4">
             <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
-              <Send className="w-4 h-4 text-brand-600" /> Schedule Timezone-Aware Email Campaign
+              <Send className="w-4 h-4 text-brand-600" /> Lên lịch chiến dịch Email theo múi giờ khách hàng (mô phỏng DB)
             </h2>
             <div className="grid sm:grid-cols-4 gap-3 text-xs">
               <input
                 value={emailForm.campaignName}
                 onChange={(e) => setEmailForm({ ...emailForm, campaignName: e.target.value })}
-                placeholder="Campaign Name"
+                placeholder="Tên chiến dịch"
                 className="border border-slate-300 rounded-xl px-3 py-2 sm:col-span-2"
               />
               <select
+                aria-label="Loại chiến dịch email"
                 value={emailForm.triggerType}
                 onChange={(e) => setEmailForm({ ...emailForm, triggerType: e.target.value })}
                 className="border border-slate-300 rounded-xl px-3 py-2 font-semibold"
               >
-                <option value="cart_recovery">Cart Abandonment Recovery</option>
-                <option value="seasonal_promo">Seasonal Export Showcase</option>
+                <option value="cart_recovery">Nhắc giỏ hàng bị bỏ quên</option>
+                <option value="seasonal_promo">Giới thiệu sản phẩm theo mùa</option>
               </select>
               <div className="flex gap-2">
                 <input
@@ -975,7 +980,7 @@ export default function AdminDashboardPage({ activeTab }) {
                   value={emailForm.targetLocalHour}
                   onChange={(e) => setEmailForm({ ...emailForm, targetLocalHour: Number(e.target.value) })}
                   className="w-1/2 border border-slate-300 rounded-xl px-2 py-2 text-center font-mono"
-                  title="Local Hour"
+                  title="Giờ địa phương"
                 />
                 <input
                   type="number"
@@ -984,12 +989,12 @@ export default function AdminDashboardPage({ activeTab }) {
                   value={emailForm.targetLocalMinute}
                   onChange={(e) => setEmailForm({ ...emailForm, targetLocalMinute: Number(e.target.value) })}
                   className="w-1/2 border border-slate-300 rounded-xl px-2 py-2 text-center font-mono"
-                  title="Local Minute"
+                  title="Phút địa phương"
                 />
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-semibold text-slate-600">Target Markets:</span>
+              <span className="font-semibold text-slate-600">Thị trường mục tiêu:</span>
               {['US', 'GB', 'DE', 'FR', 'JP', 'AU', 'CA', 'SG'].map((code) => {
                 const active = emailForm.countries.includes(code);
                 return (
@@ -1011,7 +1016,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 );
               })}
               <button type="submit" className="ml-auto px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">
-                Calculate Local→UTC & Schedule
+                Quy đổi giờ địa phương → UTC & Lên lịch
               </button>
             </div>
           </form>
@@ -1021,11 +1026,11 @@ export default function AdminDashboardPage({ activeTab }) {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
                 <tr>
-                  <th className="p-3">Recipient / Market</th>
-                  <th className="p-3">Customer Timezone</th>
-                  <th className="p-3">Target Local Time → UTC</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Actions</th>
+                  <th className="p-3">Người nhận / Chiến dịch</th>
+                  <th className="p-3">Múi giờ khách hàng</th>
+                  <th className="p-3">Giờ địa phương → UTC</th>
+                  <th className="p-3">Trạng thái</th>
+                  <th className="p-3">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1073,7 +1078,7 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* International SEO (hreflang + JSON-LD) Inspector */}
           <div className="card-glass p-5 space-y-3">
             <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
-              <SearchCode className="w-4 h-4 text-brand-600" /> International SEO Inspector (hreflang, Open Graph, Schema JSON-LD)
+              <SearchCode className="w-4 h-4 text-brand-600" /> Kiểm tra SEO quốc tế (hreflang, Open Graph, Schema JSON-LD)
             </h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input
@@ -1081,9 +1086,9 @@ export default function AdminDashboardPage({ activeTab }) {
                 onChange={(e) => setSeoPath(e.target.value)}
                 className="flex-1 border border-slate-300 rounded-xl px-3 py-2 font-mono"
               />
-              <button onClick={loadSeoAndOps} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">Inspect Route</button>
-              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Open sitemap.xml</a>
-              <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Open robots.txt</a>
+              <button onClick={loadSeoAndOps} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">Kiểm tra tuyến</button>
+              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Mở sitemap.xml</a>
+              <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Mở robots.txt</a>
             </div>
             {seoInspect && (
               <pre className="bg-slate-900 text-emerald-300 p-4 rounded-xl text-[11px] overflow-x-auto leading-relaxed">
@@ -1096,15 +1101,15 @@ export default function AdminDashboardPage({ activeTab }) {
           <div className="grid lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 card-glass p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-slate-900 text-sm">Live FX API Exchange Rates</h2>
+                <h2 className="font-extrabold text-slate-900 text-sm">Tỷ giá hối đoái (FX API)</h2>
                 <button
                   onClick={refreshFx}
                   className="px-3 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold"
                 >
-                  Force API Refresh
+                  Làm mới tỷ giá
                 </button>
               </div>
-              <div className="text-xs text-slate-500">Source: {fx?.source} • Updated: {fx?.fetchedAt ? new Date(fx.fetchedAt).toLocaleString() : '-'}</div>
+              <div className="text-xs text-slate-500">Nguồn: {fx?.source} • Cập nhật: {fx?.fetchedAt ? new Date(fx.fetchedAt).toLocaleString('vi-VN') : '-'}</div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {fx?.rates &&
                   Object.entries(fx.rates).map(([code, rate]) => (
@@ -1117,20 +1122,20 @@ export default function AdminDashboardPage({ activeTab }) {
             </div>
 
             <div className="lg:col-span-7 card-glass p-5 space-y-3 overflow-x-auto">
-              <h2 className="font-extrabold text-slate-900 text-sm">Country Tax & De Minimis Configuration (12 Markets)</h2>
+              <h2 className="font-extrabold text-slate-900 text-sm">Cấu hình thuế & ngưỡng De Minimis (12 thị trường)</h2>
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b text-slate-500">
                   <tr>
-                    <th className="p-2">Country</th>
+                    <th className="p-2">Quốc gia</th>
                     <th className="p-2">De Minimis ($)</th>
-                    <th className="p-2">VAT/GST</th>
-                    <th className="p-2">Free-Ship ($)</th>
+                    <th className="p-2">VAT/GST (%)</th>
+                    <th className="p-2">Miễn phí ship ($)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {countriesConfig.map((c) => (
                     <tr key={c.code}>
-                      <td className="p-2 font-bold">{c.code} — {c.name.en}</td>
+                      <td className="p-2 font-bold">{c.code} — {c.name.vi || c.name.en}</td>
                       <td className="p-2">
                         <input
                           type="number"
@@ -1271,15 +1276,15 @@ export default function AdminDashboardPage({ activeTab }) {
           <div className="bg-white w-full max-w-2xl h-full overflow-y-auto p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <div className="text-xs font-bold text-brand-700 uppercase">BI Interactive Drill-Down</div>
+                <div className="text-xs font-bold text-brand-700 uppercase">Chi tiết đơn hàng (Drill-Down)</div>
                 <h3 className="text-lg font-extrabold text-slate-900">{drilldown.label}</h3>
               </div>
-              <button onClick={() => setDrilldown({ ...drilldown, open: false })} className="p-2 rounded-lg hover:bg-slate-100">
+              <button onClick={() => setDrilldown({ ...drilldown, open: false })} aria-label="Đóng" className="p-2 rounded-lg hover:bg-slate-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
             {drilldown.loading ? (
-              <div className="text-slate-500 text-sm">Loading matching export orders...</div>
+              <div className="text-slate-500 text-sm">Đang tải danh sách đơn xuất khẩu phù hợp…</div>
             ) : (
               <div className="space-y-2.5">
                 {drilldown.orders.map((o) => {
@@ -1291,7 +1296,7 @@ export default function AdminDashboardPage({ activeTab }) {
                           {o.orderNumber} • {o.destinationCountry} ({o.carrier})
                         </div>
                         <div className="text-slate-500">
-                          {o.buyerName} • UTM: {o.utm?.source} • Customs: {o.customsHours}h
+                          {o.buyerName} • UTM: {o.utm?.source} • Thông quan ước tính: {o.customsHours}h
                         </div>
                       </div>
                       <div className="text-right">
