@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState, useMemo } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, Camera, CheckCircle2, ExternalLink, Eye, Globe, PackageCheck, Pencil, Plus, Printer, RotateCcw, Search, Users, X } from 'lucide-react';
+import { Archive, Camera, ExternalLink, Eye, Globe, PackageCheck, Pencil, Plus, Printer, RotateCcw, Search, Users, X } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { apiRequest, uploadImages } from '../../utils/api.js';
-import EChartBox from '../../components/EChartBox.jsx';
+
+const BarChartBox = lazy(() => import('../../components/BarChartBox.jsx'));
 
 const sectionTitles = {
   overview: 'Tổng quan xưởng',
@@ -414,7 +415,9 @@ export default function SellerPortalPage({ section }) {
               <div className="text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1.5">
                 <Globe className="w-4 h-4 text-brand-600" /> Doanh thu xưởng theo thị trường xuất khẩu (USD)
               </div>
-              <EChartBox option={countryChartOption} height={190} />
+              <Suspense fallback={<div role="status" style={{ height: 190 }}>Đang tải biểu đồ…</div>}>
+                <BarChartBox option={countryChartOption} height={190} />
+              </Suspense>
             </div>
           </div>
 

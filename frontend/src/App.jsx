@@ -12,24 +12,25 @@ import { portals, roleHome } from './layouts/portals.js';
 import { translations } from './i18n/translations.js';
 
 import HomePage from './features/storefront/pages/HomePage.jsx';
-import CatalogPage from './features/storefront/pages/CatalogPage.jsx';
-import ProductDetailPage from './features/storefront/pages/ProductDetailPage.jsx';
-import CheckoutPage from './features/storefront/pages/CheckoutPage.jsx';
-import CartPage from './features/storefront/pages/CartPage.jsx';
-import OrdersPage from './features/storefront/pages/OrdersPage.jsx';
-import ProfilePage from './features/storefront/pages/ProfilePage.jsx';
-import WishlistPage from './features/storefront/pages/WishlistPage.jsx';
-import ComparePage from './features/storefront/pages/ComparePage.jsx';
-import WorkshopsPage from './features/storefront/pages/WorkshopsPage.jsx';
-import WorkshopDetailPage from './features/storefront/pages/WorkshopDetailPage.jsx';
-import TrackOrderPage from './features/storefront/pages/TrackOrderPage.jsx';
-import VouchersPage from './features/storefront/pages/VouchersPage.jsx';
-import ProtectionPage from './features/storefront/pages/ProtectionPage.jsx';
-import MessagesPage from './features/storefront/pages/MessagesPage.jsx';
-import { DocumentVerification } from './features/documents/VerifyDocumentPage.jsx';
-import CampaignLandingPage from './features/storefront/pages/CampaignLandingPage.jsx';
-import AuthPage from './features/auth/AuthPage.jsx';
 import './features/storefront/storefront.css';
+
+const CatalogPage = lazy(() => import('./features/storefront/pages/CatalogPage.jsx'));
+const ProductDetailPage = lazy(() => import('./features/storefront/pages/ProductDetailPage.jsx'));
+const CheckoutPage = lazy(() => import('./features/storefront/pages/CheckoutPage.jsx'));
+const CartPage = lazy(() => import('./features/storefront/pages/CartPage.jsx'));
+const OrdersPage = lazy(() => import('./features/storefront/pages/OrdersPage.jsx'));
+const ProfilePage = lazy(() => import('./features/storefront/pages/ProfilePage.jsx'));
+const WishlistPage = lazy(() => import('./features/storefront/pages/WishlistPage.jsx'));
+const ComparePage = lazy(() => import('./features/storefront/pages/ComparePage.jsx'));
+const WorkshopsPage = lazy(() => import('./features/storefront/pages/WorkshopsPage.jsx'));
+const WorkshopDetailPage = lazy(() => import('./features/storefront/pages/WorkshopDetailPage.jsx'));
+const TrackOrderPage = lazy(() => import('./features/storefront/pages/TrackOrderPage.jsx'));
+const VouchersPage = lazy(() => import('./features/storefront/pages/VouchersPage.jsx'));
+const ProtectionPage = lazy(() => import('./features/storefront/pages/ProtectionPage.jsx'));
+const MessagesPage = lazy(() => import('./features/storefront/pages/MessagesPage.jsx'));
+const CampaignLandingPage = lazy(() => import('./features/storefront/pages/CampaignLandingPage.jsx'));
+const DocumentVerification = lazy(() => import('./features/documents/VerifyDocumentPage.jsx'));
+const AuthPage = lazy(() => import('./features/auth/AuthPage.jsx'));
 
 const SellerPortalPage = lazy(() => import('./features/seller/SellerPortalPage.jsx'));
 const SellerInquiriesPanel = lazy(() => import('./features/seller/SellerInquiriesPanel.jsx'));
@@ -52,7 +53,11 @@ function StorefrontLayout({ locale }) {
     <div className="vb-shop flex min-h-screen flex-col">
       <a href="#shop-content" className="sr-only focus:not-sr-only">{locale === 'vi' ? 'Đến nội dung chính' : 'Skip to content'}</a>
       <Navbar />
-      <main id="shop-content" className="flex-1"><Outlet /></main>
+      <main id="shop-content" className="flex-1">
+        <Suspense fallback={<p role="status" className="p-8 text-center">{translations[locale].common.loading}</p>}>
+          <Outlet />
+        </Suspense>
+      </main>
       <Footer />
     </div>
   );

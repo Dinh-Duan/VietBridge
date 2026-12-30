@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import EChartBox from '../../components/EChartBox.jsx';
+import EChartBox from './AdminChart.jsx';
 
 export default function BiExtraCharts({ data }) {
   const currencyMix = data?.currencyMix || [];

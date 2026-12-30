@@ -1,10 +1,9 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, CheckCircle2, FileDown, ShieldCheck, Package, MapPin, MessageCircle, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, uploadImages } from '../../../utils/api.js';
 import { formatLocalAmount } from '../cartPricing.js';
-import { useNavigate } from 'react-router-dom';
 import ImageLightbox from '../components/ImageLightbox.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));

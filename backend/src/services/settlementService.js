@@ -96,7 +96,6 @@ export function computeOrderWorkshopSettlement(order, cumulativeRefundedCents = 
   }
 
   const sellerIds = [...bySellerGrossCents.keys()].sort((a, b) => a.localeCompare(b));
-  const totalMerchGrossCents = sellerIds.reduce((sum, sid) => sum + bySellerGrossCents.get(sid), 0);
   const totalAffiliateCents = toCents(order.affiliateCommissionUSD || 0);
 
   // Allocate affiliate commission across workshops proportionally to merchandise gross

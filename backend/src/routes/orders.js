@@ -2,7 +2,6 @@ import express from 'express';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Voucher from '../models/Voucher.js';
-import EventLog from '../models/EventLog.js';
 import CustomsDocument from '../models/CustomsDocument.js';
 import AffiliatePartner from '../models/AffiliatePartner.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
@@ -97,14 +96,6 @@ async function auditIfAbnormalCancellation(order, actor, ip) {
       details: { recentCancels24h: recentCancels, totalUSD: order.totalUSD }
     });
   }
-}
-
-function computeElapsedHours(timeline, fromStatuses, fallback) {
-  const entry = [...(timeline || [])].reverse().find((step) => fromStatuses.includes(step.status));
-  if (!entry?.timestamp) return fallback;
-  const elapsed = (Date.now() - new Date(entry.timestamp).getTime()) / (1000 * 3600);
-  if (!Number.isFinite(elapsed) || elapsed < 0) return fallback;
-  return Number(Math.max(0.5, elapsed).toFixed(1));
 }
 
 // Step 1 of Checkout: Generate Server-signed HMAC payment payload + Dynamic VietQR

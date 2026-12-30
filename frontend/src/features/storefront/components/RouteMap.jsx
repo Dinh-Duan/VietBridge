@@ -1,12 +1,14 @@
 import React, { useMemo } from 'react';
 import EChartBox from '../../../components/EChartBox.jsx';
-import { ensureWorldMapRegistered } from '../../../utils/worldMap.js';
+import { use } from 'echarts/core';
+import { EffectScatterChart, LinesChart } from 'echarts/charts';
+import '../../../utils/worldMap.js';
+
+use([LinesChart, EffectScatterChart]);
 
 const VN_HUB_COORDS = [106.66, 10.82]; // Tan Son Nhat / HCMC Export Hub
 
 export default function RouteMap({ destinationName = 'United States', destinationCoords = [-98.5, 39.8], hubName = 'Destination Customs', carrier = 'DHL Express', height = 260 }) {
-  ensureWorldMapRegistered();
-
   const option = useMemo(() => {
     return {
       backgroundColor: '#0f172a',

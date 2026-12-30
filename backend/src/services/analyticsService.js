@@ -128,37 +128,29 @@ export function computeSessionAbandonment(
   for (const list of sessions.values()) {
     list.sort((a, b) => a._ts - b._ts);
 
-    const cartActivityEvents = list.filter(
+    const lastCart = list.findLast(
       (e) => e.eventType === 'add_to_cart' || e.eventType === 'begin_checkout'
     );
-    if (cartActivityEvents.length === 0) continue; // lone cart_abandoned signal without cart activity
+    if (!lastCart) continue;
 
-    const purchaseEvents = list.filter((e) => e.eventType === 'purchase');
-    const hasPurchase = purchaseEvents.length > 0;
-    const lastCartAt = cartActivityEvents[cartActivityEvents.length - 1]._ts;
-    const isExpired = nowMs - lastCartAt >= windowMs;
+    const purchase = list.findLast((e) => e.eventType === 'purchase');
+    const isExpired = nowMs - lastCart._ts >= windowMs;
 
     // Last-intent attribution: prefer latest purchase event, else latest cart/checkout event
-    const anchor = hasPurchase
-      ? purchaseEvents[purchaseEvents.length - 1]
-      : cartActivityEvents[cartActivityEvents.length - 1];
+    const anchor = purchase || lastCart;
 
     const resolvedCountry = String(anchor.country || '').toUpperCase() ||
-      String([...list].reverse().find((e) => e.country)?.country || '').toUpperCase();
+      String(list.findLast((e) => e.country)?.country || '').toUpperCase();
     const resolvedCategory = String(anchor.category || '') ||
-      String([...list].reverse().find((e) => e.category)?.category || '');
+      String(list.findLast((e) => e.category)?.category || '');
     const resolvedUtm = String(anchor.utmSource || '') ||
-      String([...list].reverse().find((e) => e.utmSource)?.utmSource || 'direct');
-
-    // Latest valid shipping quote on the session (including 0% free shipping!)
-    const quoteEv = [...list].reverse().find((e) => hasValidShippingQuote(e));
-    const shippingRatio = quoteEv ? parseShippingRatio(quoteEv.shippingRatio) : null;
+      String(list.findLast((e) => e.utmSource)?.utmSource || 'direct');
 
     // Apply category & UTM filters after purchase linking and attribution
     if (categoryFilter && resolvedCategory !== categoryFilter) continue;
     if (utmFilter && resolvedUtm !== utmFilter) continue;
 
-    if (!hasPurchase && !isExpired) {
+    if (!purchase && !isExpired) {
       activeExcludedCount += 1;
       if (resolvedCountry) {
         activeExcludedByCountry.set(resolvedCountry, (activeExcludedByCountry.get(resolvedCountry) || 0) + 1);
@@ -166,12 +158,11 @@ export function computeSessionAbandonment(
       continue;
     }
 
+    const quoteEv = list.findLast(hasValidShippingQuote);
     finalizedSessions.push({
       country: resolvedCountry,
-      category: resolvedCategory,
-      utmSource: resolvedUtm,
-      status: hasPurchase ? 'purchased' : 'abandoned',
-      shippingRatio
+      status: purchase ? 'purchased' : 'abandoned',
+      shippingRatio: quoteEv ? parseShippingRatio(quoteEv.shippingRatio) : null
     });
   }
 

@@ -1,8 +1,9 @@
-import echarts from './echarts.js';
-import * as topojson from 'topojson-client';
+import { registerMap, use } from 'echarts/core';
+import { GeoComponent } from 'echarts/components';
+import { feature } from 'topojson-client';
 import worldAtlas from 'world-atlas/countries-110m.json';
 
-let registered = false;
+use([GeoComponent]);
 
 function hasAntimeridianJump(ring) {
   for (let i = 1; i < ring.length; i++) {
@@ -28,9 +29,8 @@ function sanitizeGeometry(geometry) {
   return geometry;
 }
 
-export function ensureWorldMapRegistered() {
-  if (registered) return;
-  const geoJson = topojson.feature(worldAtlas, worldAtlas.objects.countries);
+function registerWorldMap() {
+  const geoJson = feature(worldAtlas, worldAtlas.objects.countries);
   const cleanFeatures = geoJson.features
     .map((f) => {
       const properties = { ...(f.properties || {}) };
@@ -41,6 +41,7 @@ export function ensureWorldMapRegistered() {
     })
     .filter(Boolean);
 
-  echarts.registerMap('world', { ...geoJson, features: cleanFeatures });
-  registered = true;
+  registerMap('world', { ...geoJson, features: cleanFeatures });
 }
+
+registerWorldMap();

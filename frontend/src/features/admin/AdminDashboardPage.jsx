@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { lazy, Suspense, useEffect, useState, useMemo, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import {
   Globe,
@@ -15,11 +15,11 @@ import {
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { apiRequest } from '../../utils/api.js';
-import EChartBox from '../../components/EChartBox.jsx';
-import { ensureWorldMapRegistered } from '../../utils/worldMap.js';
-import BiExtraCharts from './BiExtraCharts.jsx';
 import VoucherManagerPanel from './VoucherManagerPanel.jsx';
 import AffiliateManagerPanel from './AffiliateManagerPanel.jsx';
+
+const EChartBox = lazy(() => import('./AdminChart.jsx'));
+const BiExtraCharts = lazy(() => import('./BiExtraCharts.jsx'));
 
 const pageTitles = {
   bi: 'Tổng quan kinh doanh',
@@ -31,7 +31,6 @@ export default function AdminDashboardPage({ activeTab }) {
   const { user, refreshSession } = useAuth();
   const showToast = useNotice();
   const [fx, setFx] = useState(null);
-  ensureWorldMapRegistered();
 
   const [filters, setFilters] = useState({ days: 180, country: 'all', category: 'all', utmSource: 'all' });
   const [data, setData] = useState(null);
@@ -58,7 +57,7 @@ export default function AdminDashboardPage({ activeTab }) {
   });
 
   // SEO Inspector + Configs + Users
-  const [seoPath, setSeoPath] = useState('/en/products/phu-vinh-handwoven-rattan-pendant-lamp');
+  const [seoQuery, setSeoQuery] = useState({ path: '/en/products/phu-vinh-handwoven-rattan-pendant-lamp' });
   const [seoInspect, setSeoInspect] = useState(null);
   const [usersList, setUsersList] = useState([]);
   const [countriesConfig, setCountriesConfig] = useState([]);
@@ -128,23 +127,38 @@ export default function AdminDashboardPage({ activeTab }) {
     setEmailData(res);
   }, []);
 
-  const loadSeoAndOps = useCallback(async () => {
-    const [seoRes, uRes, cRes, rates] = await Promise.all([
-      apiRequest(`/api/seo/inspect?path=${encodeURIComponent(seoPath)}`),
-      apiRequest('/api/auth/users'),
-      apiRequest('/api/pricing/countries'),
-      apiRequest('/api/pricing/exchange-rates')
-    ]);
-    setFx(rates);
-    setSeoInspect(seoRes);
-    setUsersList(uRes.users || []);
-    setCountriesConfig(cRes.countries || []);
-  }, [seoPath]);
+  const loadUsers = useCallback(async () => {
+    const { users } = await apiRequest('/api/auth/users');
+    setUsersList(users || []);
+  }, []);
 
   useEffect(() => {
-    if (activeTab === 'emails') loadEmails().catch((err) => showToast(err.message, 'error'));
-    if (activeTab === 'seo_ops') loadSeoAndOps().catch((err) => showToast(err.message, 'error'));
-  }, [activeTab, loadEmails, loadSeoAndOps, showToast]);
+    const reportError = (err) => showToast(err.message, 'error');
+    if (activeTab === 'emails') loadEmails().catch(reportError);
+    if (activeTab !== 'seo_ops') return;
+    loadUsers().catch(reportError);
+    apiRequest('/api/pricing/countries').then(({ countries }) => setCountriesConfig(countries || [])).catch(reportError);
+    apiRequest('/api/pricing/exchange-rates').then(setFx).catch(reportError);
+  }, [activeTab, loadEmails, loadUsers, showToast]);
+
+  useEffect(() => {
+    if (activeTab !== 'seo_ops') return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const result = await apiRequest(`/api/seo/inspect?path=${encodeURIComponent(seoQuery.path)}`, {
+          signal: controller.signal
+        });
+        if (!controller.signal.aborted) setSeoInspect(result);
+      } catch (err) {
+        if (!controller.signal.aborted) showToast(err.message, 'error');
+      }
+    }, seoQuery.delay ?? 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, seoQuery, showToast]);
 
   const openDrilldown = async (overrideFilters = filters, label = 'Đơn hàng theo bộ lọc') => {
     setDrilldown({ open: true, loading: true, orders: [], label });
@@ -531,16 +545,15 @@ export default function AdminDashboardPage({ activeTab }) {
   const handleSimulateEmailStep = async (id) => {
     await apiRequest(`/api/marketing/emails/${id}/simulate-send`, { method: 'POST' });
     loadEmails();
-    loadDashboard();
   };
 
   const handleUpdateCountryTax = async (c, field, val) => {
-    await apiRequest(`/api/pricing/countries/${c.code}`, {
+    const { country } = await apiRequest(`/api/pricing/countries/${c.code}`, {
       method: 'PUT',
       body: { [field]: Number(val) }
     });
     showToast(`Đã cập nhật cấu hình ${c.code} (${field})`);
-    loadSeoAndOps();
+    setCountriesConfig((rows) => rows.map((row) => row.code === country.code ? country : row));
   };
 
   const refreshFx = async () => {
@@ -559,7 +572,7 @@ export default function AdminDashboardPage({ activeTab }) {
       if (u._id === user._id && (payload.role || payload.isActive !== undefined)) {
         await refreshSession();
       } else {
-        await loadSeoAndOps();
+        await loadUsers();
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -678,7 +691,7 @@ export default function AdminDashboardPage({ activeTab }) {
           </div>
 
           {data && (
-            <>
+            <Suspense fallback={<p role="status">Đang tải biểu đồ…</p>}>
               {/* 6 KPI Cards */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
                 <div className="card-glass p-4">
@@ -927,7 +940,7 @@ export default function AdminDashboardPage({ activeTab }) {
                   </table>
                 </div>
               </div>
-            </>
+            </Suspense>
           )}
         </div>
       )}
@@ -1092,11 +1105,12 @@ export default function AdminDashboardPage({ activeTab }) {
             </h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input
-                value={seoPath}
-                onChange={(e) => setSeoPath(e.target.value)}
+                aria-label="Đường dẫn kiểm tra SEO"
+                value={seoQuery.path}
+                onChange={(e) => setSeoQuery({ path: e.target.value, delay: 350 })}
                 className="flex-1 border border-slate-300 rounded-xl px-3 py-2 font-mono"
               />
-              <button onClick={loadSeoAndOps} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">Kiểm tra tuyến</button>
+              <button onClick={() => setSeoQuery({ path: seoQuery.path })} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">Kiểm tra tuyến</button>
               <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Mở sitemap.xml</a>
               <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Mở robots.txt</a>
             </div>

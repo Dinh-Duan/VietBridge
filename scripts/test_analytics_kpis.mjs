@@ -278,6 +278,18 @@ async function runLiveApiChecks() {
     `Drill-down synchronized with valid non-cancelled JP orders (${dd.count} returned)`
   );
 
+  const jp = bi.worldMap.find((market) => market.code === 'JP');
+  const carrierCount = (field) => bi.customsByCarrier.reduce((sum, carrier) => sum + carrier[field], 0);
+  assert(
+    jp?.orders > 0 && bi.worldMap.some((market) => market.code !== 'JP' && market.orders > 0) &&
+      bi.customsByCountry.length === 1 && bi.customsByCountry[0].code === 'JP' &&
+      jp.measuredCustomsOrders === bi.kpis.measuredCustomsOrders &&
+      carrierCount('measuredCustomsOrders') === bi.kpis.measuredCustomsOrders &&
+      carrierCount('measuredTransitOrders') === bi.kpis.measuredTransitOrders &&
+      bi.conversionFunnel.every((step) => Number.isInteger(step.sessions) && step.sessions <= step.events),
+    'Country filtering keeps the world map global, scopes carrier timings and returns numeric funnel counts'
+  );
+
   // Non-existent country filter distinguishes no-data (null) from 0%
   const emptyRes = await fetch(`${BASE}/api/analytics/dashboard?days=180&country=ZZ`, {
     headers: { Cookie: cookie }

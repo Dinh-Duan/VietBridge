@@ -1,5 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import echarts from '../utils/echarts.js';
+import { init, use } from 'echarts/core';
+import { TooltipComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+
+use([TooltipComponent, CanvasRenderer]);
 
 export default function EChartBox({ option, height = 340, onChartClick, className = '' }) {
   const containerRef = useRef(null);
@@ -7,11 +11,12 @@ export default function EChartBox({ option, height = 340, onChartClick, classNam
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const chart = echarts.init(containerRef.current);
+    const chart = init(containerRef.current);
     instanceRef.current = chart;
 
-    const resizeObserver = new ResizeObserver(() => {
-      chart.resize();
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      const { clientWidth, clientHeight } = entry.target;
+      if (clientWidth !== chart.getWidth() || clientHeight !== chart.getHeight()) chart.resize();
     });
     resizeObserver.observe(containerRef.current);
 
@@ -30,11 +35,11 @@ export default function EChartBox({ option, height = 340, onChartClick, classNam
 
   useEffect(() => {
     const chart = instanceRef.current;
-    if (!chart) return;
-    chart.off('click');
-    if (onChartClick) {
-      chart.on('click', (params) => onChartClick(params));
-    }
+    if (!chart || !onChartClick) return;
+    chart.on('click', onChartClick);
+    return () => {
+      if (!chart.isDisposed()) chart.off('click', onChartClick);
+    };
   }, [onChartClick]);
 
   return <div ref={containerRef} style={{ height }} className={`w-full ${className}`} />;

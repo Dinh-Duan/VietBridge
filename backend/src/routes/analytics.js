@@ -15,6 +15,38 @@ import {
 
 const router = express.Router();
 
+function addDurations(groups, key, customs, transit) {
+  const row = groups.get(key) || { cSum: 0, cCount: 0, tSum: 0, tCount: 0 };
+  if (customs !== null) {
+    row.cSum += customs;
+    row.cCount++;
+  }
+  if (transit !== null) {
+    row.tSum += transit;
+    row.tCount++;
+  }
+  groups.set(key, row);
+}
+
+function durationMetrics(estimate, actual) {
+  const estimatedCustomsHours = Number(estimate.avgCustomsHours.toFixed(1));
+  const estimatedTransitDays = Number((estimate.avgTransitHours / 24).toFixed(1));
+  const actualCustomsHours = actual?.cCount ? Number((actual.cSum / actual.cCount).toFixed(1)) : null;
+  const actualTransitDays = actual?.tCount ? Number((actual.tSum / actual.tCount / 24).toFixed(1)) : null;
+  return {
+    avgCustomsHours: actualCustomsHours ?? estimatedCustomsHours,
+    actualCustomsHours,
+    estimatedCustomsHours,
+    measuredOrders: actual?.cCount || 0,
+    measuredCustomsOrders: actual?.cCount || 0,
+    avgTransitDays: actualTransitDays ?? estimatedTransitDays,
+    actualTransitDays,
+    estimatedTransitDays,
+    measuredTransitOrders: actual?.tCount || 0,
+    orders: estimate.orders
+  };
+}
+
 router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
     const days = Math.min(365, Math.max(7, Number(req.query.days) || 180));
@@ -64,8 +96,6 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       currencyMixAgg,
       funnelAgg,
       timelineOrders,
-      worldTimelineOrders,
-      totalAllOrdersCount,
       cancelledOrdersCount,
       failedPaymentsCount,
       suspiciousBotsCount,
@@ -97,8 +127,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
             revenueUSD: { $sum: '$totalUSD' },
             revenueLocal: { $sum: '$totalLocal' },
             orders: { $sum: 1 },
-            avgCustomsHours: { $avg: '$customsHours' },
-            avgShippingRatio: { $avg: '$shippingToOrderRatio' }
+            avgCustomsHours: { $avg: '$customsHours' }
           }
         }
       ]),
@@ -147,7 +176,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
         isSuspiciousBot: { $ne: true },
         eventType: { $in: ['add_to_cart', 'shipping_estimated', 'begin_checkout', 'cart_abandoned', 'purchase'] }
       })
-        .select('sessionId userId eventType country category utmSource cartValueUSD shippingFeeUSD shippingRatio hasShippingQuote createdAt isSuspiciousBot')
+        .select('sessionId eventType country category utmSource cartValueUSD shippingRatio hasShippingQuote createdAt')
         .lean(),
       Order.aggregate([
         { $match: orderMatchValid },
@@ -165,8 +194,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
           $group: {
             _id: '$utmSource',
             events: { $sum: 1 },
-            carts: { $sum: { $cond: [{ $eq: ['$eventType', 'add_to_cart'] }, 1, 0] } },
-            purchases: { $sum: { $cond: [{ $eq: ['$eventType', 'purchase'] }, 1, 0] } }
+            carts: { $sum: { $cond: [{ $eq: ['$eventType', 'add_to_cart'] }, 1, 0] } }
           }
         }
       ]),
@@ -222,11 +250,10 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
             sessions: { $addToSet: '$sessionId' },
             events: { $sum: 1 }
           }
-        }
+        },
+        { $project: { sessions: { $size: '$sessions' }, events: 1 } }
       ]),
-      Order.find(orderMatchValid).select('destinationCountry carrier customsHours transitHours timeline').lean(),
-      Order.find(worldMapMatch).select('destinationCountry customsHours transitHours timeline').lean(),
-      Order.countDocuments(orderMatchAll),
+      Order.find(worldMapMatch).select('-_id destinationCountry carrier timeline.status timeline.timestamp').lean(),
       Order.countDocuments({ ...orderMatchAll, status: 'cancelled' }),
       AuditLog.countDocuments({ action: 'PAYMENT_TAMPER_DETECTED' }),
       EventLog.countDocuments({ isSuspiciousBot: true }),
@@ -255,54 +282,28 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
     let globalTransitSum = 0;
     let globalTransitCount = 0;
 
+    // The map needs every market. Filter only the carrier and overall totals.
     for (const o of timelineOrders) {
       const { actualCustomsHours, actualTransitHours } = computeOrderActualDurations(o.timeline);
+      if (actualCustomsHours === null && actualTransitHours === null) continue;
+      addDurations(actualByCountry, o.destinationCountry, actualCustomsHours, actualTransitHours);
+      if (countryFilter && o.destinationCountry !== countryFilter) continue;
+
+      addDurations(actualByCarrier, o.carrier, actualCustomsHours, actualTransitHours);
       if (actualCustomsHours !== null) {
         globalCustomsSum += actualCustomsHours;
-        globalCustomsCount += 1;
-
-        const cEntry = actualByCountry.get(o.destinationCountry) || { cSum: 0, cCount: 0, tSum: 0, tCount: 0 };
-        cEntry.cSum += actualCustomsHours;
-        cEntry.cCount += 1;
-        actualByCountry.set(o.destinationCountry, cEntry);
-
-        const carEntry = actualByCarrier.get(o.carrier) || { cSum: 0, cCount: 0, tSum: 0, tCount: 0 };
-        carEntry.cSum += actualCustomsHours;
-        carEntry.cCount += 1;
-        actualByCarrier.set(o.carrier, carEntry);
+        globalCustomsCount++;
       }
       if (actualTransitHours !== null) {
         globalTransitSum += actualTransitHours;
-        globalTransitCount += 1;
-
-        const cEntry = actualByCountry.get(o.destinationCountry) || { cSum: 0, cCount: 0, tSum: 0, tCount: 0 };
-        cEntry.tSum += actualTransitHours;
-        cEntry.tCount += 1;
-        actualByCountry.set(o.destinationCountry, cEntry);
-
-        const carEntry = actualByCarrier.get(o.carrier) || { cSum: 0, cCount: 0, tSum: 0, tCount: 0 };
-        carEntry.tSum += actualTransitHours;
-        carEntry.tCount += 1;
-        actualByCarrier.set(o.carrier, carEntry);
-      }
-    }
-
-    // World map actual customs across all countries (respecting days/category/utm)
-    const worldActualByCountry = new Map();
-    for (const o of worldTimelineOrders) {
-      const { actualCustomsHours } = computeOrderActualDurations(o.timeline);
-      if (actualCustomsHours !== null) {
-        const entry = worldActualByCountry.get(o.destinationCountry) || { cSum: 0, cCount: 0 };
-        entry.cSum += actualCustomsHours;
-        entry.cCount += 1;
-        worldActualByCountry.set(o.destinationCountry, entry);
+        globalTransitCount++;
       }
     }
 
     const worldMap = countries.map((c) => {
       const row = worldAgg.find((w) => w._id === c.code);
       const ab = abandonMap.get(c.code);
-      const wAct = worldActualByCountry.get(c.code);
+      const wAct = actualByCountry.get(c.code);
       const estCustoms = Number((row?.avgCustomsHours || c.avgCustomsHours).toFixed(1));
       const actualCustoms = wAct?.cCount ? Number((wAct.cSum / wAct.cCount).toFixed(1)) : null;
       const revUSD = Number((row?.revenueUSD || 0).toFixed(2));
@@ -365,7 +366,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       begin_checkout: 'Bắt đầu thanh toán',
       purchase: 'Đặt hàng thành công'
     };
-    const funnelMap = new Map(funnelAgg.map((f) => [f._id, { sessions: f.sessions.length, events: f.events }]));
+    const funnelMap = new Map(funnelAgg.map((f) => [f._id, f]));
     const conversionFunnel = funnelSteps.map((step) => ({
       step,
       label: funnelLabels[step],
@@ -414,6 +415,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       avgShippingRatio: 0
     };
 
+    const totalAllOrdersCount = kpi.totalOrders + cancelledOrdersCount;
     const estimatedCustomsHours = Number((kpi.avgCustomsHours || 0).toFixed(1));
     const actualCustomsHours = globalCustomsCount > 0 ? Number((globalCustomsSum / globalCustomsCount).toFixed(1)) : null;
     const estimatedTransitDays = Number(((kpi.avgTransitHours || 0) / 24).toFixed(1));
@@ -462,50 +464,18 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       currencyMix,
       conversionFunnel,
       emailHeatmap,
-      customsByCountry: customsByCountryAgg.map((x) => {
-        const act = actualByCountry.get(x._id);
-        const estHrs = Number(x.avgCustomsHours.toFixed(1));
-        const estTransitDays = Number((x.avgTransitHours / 24).toFixed(1));
-        const actCustoms = act?.cCount ? Number((act.cSum / act.cCount).toFixed(1)) : null;
-        const actTransit = act?.tCount ? Number(((act.tSum / act.tCount) / 24).toFixed(1)) : null;
-        return {
-          code: x._id,
-          name: countryMap.get(x._id)?.name?.en || x._id,
-          nameVi: countryMap.get(x._id)?.name?.vi || x._id,
-          avgCustomsHours: actCustoms ?? estHrs,
-          actualCustomsHours: actCustoms,
-          estimatedCustomsHours: estHrs,
-          slaCustomsHours: SLA_CUSTOMS_HOURS[x._id] || 24,
-          measuredOrders: act?.cCount || 0,
-          measuredCustomsOrders: act?.cCount || 0,
-          avgTransitDays: actTransit ?? estTransitDays,
-          actualTransitDays: actTransit,
-          estimatedTransitDays: estTransitDays,
-          measuredTransitOrders: act?.tCount || 0,
-          orders: x.orders
-        };
-      }),
-      customsByCarrier: customsByCarrierAgg.map((x) => {
-        const act = actualByCarrier.get(x._id);
-        const estHrs = Number(x.avgCustomsHours.toFixed(1));
-        const estTransitDays = Number((x.avgTransitHours / 24).toFixed(1));
-        const actCustoms = act?.cCount ? Number((act.cSum / act.cCount).toFixed(1)) : null;
-        const actTransit = act?.tCount ? Number(((act.tSum / act.tCount) / 24).toFixed(1)) : null;
-        return {
-          carrier: x._id,
-          carrierName: x.carrierName,
-          avgCustomsHours: actCustoms ?? estHrs,
-          actualCustomsHours: actCustoms,
-          estimatedCustomsHours: estHrs,
-          measuredOrders: act?.cCount || 0,
-          measuredCustomsOrders: act?.cCount || 0,
-          avgTransitDays: actTransit ?? estTransitDays,
-          actualTransitDays: actTransit,
-          estimatedTransitDays: estTransitDays,
-          measuredTransitOrders: act?.tCount || 0,
-          orders: x.orders
-        };
-      }),
+      customsByCountry: customsByCountryAgg.map((x) => ({
+        code: x._id,
+        name: countryMap.get(x._id)?.name?.en || x._id,
+        nameVi: countryMap.get(x._id)?.name?.vi || x._id,
+        slaCustomsHours: SLA_CUSTOMS_HOURS[x._id] || 24,
+        ...durationMetrics(x, actualByCountry.get(x._id))
+      })),
+      customsByCarrier: customsByCarrierAgg.map((x) => ({
+        carrier: x._id,
+        carrierName: x.carrierName,
+        ...durationMetrics(x, actualByCarrier.get(x._id))
+      })),
       revenueTrend: trendAgg.map((t) => ({
         period: t._id,
         revenueUSD: Number(t.revenueUSD.toFixed(2)),

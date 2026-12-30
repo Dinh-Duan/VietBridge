@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ShieldCheck, ShieldAlert, FileDown, Search, Lock } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 
-export function DocumentVerification({ lang, t, basePath }) {
+export default function DocumentVerification({ lang, t, basePath }) {
   const { docNumber: paramDoc } = useParams();
   const navigate = useNavigate();
 

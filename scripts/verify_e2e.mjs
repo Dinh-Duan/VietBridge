@@ -88,7 +88,6 @@ async function main() {
     body: { email: 'buyer@vietbridge.com', password: 'Buyer@123' }
   });
   assert(buyerLogin.status === 200 && buyerLogin.cookie.includes('vb_token=') && buyerLogin.cookie.includes('vb_refresh='), 'Buyer login issues vb_token + HttpOnly vb_refresh cookies');
-  const buyerCookie = buyerLogin.cookie;
   const oldRefreshOnly = buyerLogin.setCookies.find((c) => c.startsWith('vb_refresh=')).split(';')[0];
 
   const rotated = await req('/api/auth/refresh', { method: 'POST' }, oldRefreshOnly);
