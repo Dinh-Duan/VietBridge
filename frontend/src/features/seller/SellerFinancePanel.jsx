@@ -93,14 +93,21 @@ export default function SellerFinancePanel() {
               <div className="text-[11px] text-slate-500">Đã rút: {fmtUSD(s.paidOutUSD)} · Chờ chi: {fmtUSD(s.pendingPayoutUSD)}</div>
             </div>
             <div className="card-glass p-4 space-y-1">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Landmark size={14} className="text-amber-700" /> Doanh thu thực nhận (Đã giao)</div>
+              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Landmark size={14} className="text-amber-700" /> Doanh thu ròng sau hoàn</div>
               <div className="text-2xl font-extrabold text-slate-900 tabular-nums">{fmtUSD(s.netDeliveredUSD)}</div>
-              <div className="text-[11px] text-slate-500">{s.deliveredOrdersCount || 0} đơn · Gross {fmtUSD(s.grossDeliveredUSD)}</div>
+              <div className="text-[11px] text-slate-500">
+                {s.deliveredOrdersCount || 0} đơn · Gross {fmtUSD(s.grossDeliveredUSD)}
+                {(s.refundedDeductionUSD || 0) > 0 && ` · Trừ hoàn -${fmtUSD(s.refundedDeductionUSD)}`}
+              </div>
             </div>
             <div className="card-glass p-4 space-y-1">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Percent size={14} className="text-rose-700" /> Phí sàn (8%) & Affiliate</div>
-              <div className="text-2xl font-extrabold text-rose-700 tabular-nums">-{fmtUSD((s.platformFeeDeliveredUSD || 0) + (s.affiliateShareDeliveredUSD || 0))}</div>
-              <div className="text-[11px] text-slate-500">Phí sàn {fmtUSD(s.platformFeeDeliveredUSD)} · KOL {fmtUSD(s.affiliateShareDeliveredUSD)}</div>
+              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Percent size={14} className="text-rose-700" /> Phí sàn (8%), KOL & Hoàn tiền</div>
+              <div className="text-2xl font-extrabold text-rose-700 tabular-nums">
+                -{fmtUSD((s.platformFeeDeliveredUSD || 0) + (s.affiliateShareDeliveredUSD || 0) + (s.refundedDeductionUSD || 0))}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Phí sàn {fmtUSD(s.platformFeeDeliveredUSD)} · KOL {fmtUSD(s.affiliateShareDeliveredUSD)} · Hoàn {fmtUSD(s.refundedDeductionUSD)} ({s.refundedOrdersCount || 0} đơn)
+              </div>
             </div>
             <div className="card-glass p-4 space-y-1">
               <div className="text-xs text-slate-500 flex items-center gap-1.5"><Clock size={14} className="text-sky-700" /> Tạm giữ chờ giao (Escrow)</div>
@@ -108,6 +115,13 @@ export default function SellerFinancePanel() {
               <div className="text-[11px] text-slate-500">{s.escrowOrdersCount || 0} đơn đang xử lý/vận chuyển</div>
             </div>
           </div>
+
+          {(s.deficitUSD || 0) > 0 && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900">
+              <strong>Khoản cần bù trừ sau hoàn tiền: {fmtUSD(s.deficitUSD)}.</strong>{' '}
+              Do phát sinh hoàn tiền sau khi xưởng đã rút số dư trước đó, hệ thống sẽ tự động khấu trừ khoản này vào doanh thu quyết toán tiếp theo.
+            </div>
+          )}
 
           <div className="grid gap-5 lg:grid-cols-12 items-start">
             {/* Payout Request Form */}
@@ -211,34 +225,41 @@ export default function SellerFinancePanel() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
-                  <tr>
-                    <th className="p-3">Mã đơn</th>
-                    <th className="p-3">Thị trường</th>
-                    <th className="p-3 text-right">Doanh thu gộp</th>
-                    <th className="p-3 text-right">Phí sàn (8%)</th>
-                    <th className="p-3 text-right">Hoa hồng KOL</th>
-                    <th className="p-3 text-right">Thực nhận</th>
-                    <th className="p-3">Hạch toán</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {ledger.map((row) => (
-                    <tr key={row.orderId} className="hover:bg-slate-50">
-                      <td className="p-3 font-mono font-bold text-slate-900">{row.orderNumber}</td>
-                      <td className="p-3">{row.destinationCountry}</td>
-                      <td className="p-3 text-right tabular-nums">{fmtUSD(row.grossUSD)}</td>
-                      <td className="p-3 text-right text-rose-700 tabular-nums">-{fmtUSD(row.platformFeeUSD)}</td>
-                      <td className="p-3 text-right text-amber-700 tabular-nums">{row.affiliateShareUSD > 0 ? `-${fmtUSD(row.affiliateShareUSD)}` : '$0.00'}</td>
-                      <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums">{fmtUSD(row.netUSD)}</td>
-                      <td className="p-3">
-                        <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${row.settled ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
-                          {row.settled ? 'Đã quyết toán' : 'Tạm giữ (Escrow)'}
-                        </span>
-                      </td>
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                    <tr>
+                      <th className="p-3">Mã đơn</th>
+                      <th className="p-3">Thị trường</th>
+                      <th className="p-3 text-right">Doanh thu gộp</th>
+                      <th className="p-3 text-right">Phí sàn (8%)</th>
+                      <th className="p-3 text-right">Hoa hồng KOL</th>
+                      <th className="p-3 text-right">Khấu trừ hoàn</th>
+                      <th className="p-3 text-right">Thực nhận</th>
+                      <th className="p-3">Hạch toán</th>
                     </tr>
-                  ))}
-                </tbody>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ledger.map((row) => (
+                      <tr key={row.orderId} className="hover:bg-slate-50">
+                        <td className="p-3 font-mono font-bold text-slate-900">{row.orderNumber}</td>
+                        <td className="p-3">{row.destinationCountry}</td>
+                        <td className="p-3 text-right tabular-nums">{fmtUSD(row.grossUSD)}</td>
+                        <td className="p-3 text-right text-rose-700 tabular-nums">-{fmtUSD(row.platformFeeUSD)}</td>
+                        <td className="p-3 text-right text-amber-700 tabular-nums">{row.affiliateShareUSD > 0 ? `-${fmtUSD(row.affiliateShareUSD)}` : '$0.00'}</td>
+                        <td className="p-3 text-right text-rose-700 tabular-nums">{row.refundedDeductionUSD > 0 ? `-${fmtUSD(row.refundedDeductionUSD)}` : '$0.00'}</td>
+                        <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums">{fmtUSD(row.netUSD)}</td>
+                        <td className="p-3 space-x-1 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${row.settled ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                            {row.settled ? 'Đã quyết toán' : 'Tạm giữ (Escrow)'}
+                          </span>
+                          {row.refunded && (
+                            <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${row.refundStatus === 'full' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                              {row.refundStatus === 'full' ? 'Đã hoàn tiền' : 'Hoàn một phần'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
               </table>
             </div>
           </div>

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileDown, Package, RefreshCw, RotateCcw, Search } from 'lucide-react';
+import { FileDown, Package, RefreshCw, RotateCcw, Search, Wallet } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import OperatorReturnsPanel from '../ops/OperatorReturnsPanel.jsx';
+import AdminPayoutsPanel from './AdminPayoutsPanel.jsx';
 
 const STATUS_LABELS = {
   pending_payment: 'Chờ thanh toán',
@@ -57,10 +58,10 @@ export default function AdminOperationsPanel() {
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Đơn hàng & Đổi trả toàn sàn</h1>
-          <p className="text-xs text-slate-500 mt-1">Giám sát mọi đơn xuất khẩu và xử lý khiếu nại đổi trả/hoàn tiền.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Đơn hàng, Đổi trả & Đối soát</h1>
+          <p className="text-xs text-slate-500 mt-1">Giám sát đơn xuất khẩu, xử lý khiếu nại hoàn tiền và phê duyệt yêu cầu rút tiền của xưởng.</p>
         </div>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold">
+        <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold">
           <button
             type="button"
             onClick={() => setTab('orders')}
@@ -75,11 +76,20 @@ export default function AdminOperationsPanel() {
           >
             <RotateCcw size={14} /> Đổi trả & Hoàn tiền
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('payouts')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${tab === 'payouts' ? 'bg-indigo-700 text-white' : 'text-slate-600'}`}
+          >
+            <Wallet size={14} /> Đối soát & Rút tiền
+          </button>
         </div>
       </header>
 
       {tab === 'returns' ? (
         <div className="-m-4 sm:-m-6"><OperatorReturnsPanel /></div>
+      ) : tab === 'payouts' ? (
+        <AdminPayoutsPanel />
       ) : (
         <div className="space-y-4">
           <div className="card-glass p-4 flex flex-wrap items-center gap-2 text-xs">
