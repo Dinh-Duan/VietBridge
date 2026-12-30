@@ -1,7 +1,7 @@
 # VietBridge Export
 
-**Đề tài số 5 · Nền tảng TMĐT xuất khẩu vi mô xuyên biên giới (Cross-border Micro-export)**  
-**Môn học · Thương mại điện tử (ECOM430984)**  
+**Đề tài số 5 · Nền tảng TMĐT xuất khẩu vi mô xuyên biên giới (Cross-border Micro-export)**
+**Môn học · Thương mại điện tử (ECOM430984)**
 **Ngày rà soát · 31/12/2026**
 
 ## 1. Giới thiệu đề tài

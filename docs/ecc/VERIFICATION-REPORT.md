@@ -1,9 +1,9 @@
 # ECC Verification Report — VietBridge Export
 
-> **Latest Pass Status:** `PASS` (verified with fresh evidence on **2026-12-31** on branch `integration/vietbridge-completion` / `docs/verification-results`)  
-> **Environment:** Windows 11 · PowerShell `5.1.26100.10248` · Node.js `v22.14.0` · Isolated `USE_MEMORY_DB=true` instances  
-> **QA Defect Backlog:** [docs/qa/THREE-AGENT-QA-REPORT.md](../qa/THREE-AGENT-QA-REPORT.md)  
-> **Benchmark Spec:** [docs/benchmark/MARKETPLACE-BENCHMARK.md](../benchmark/MARKETPLACE-BENCHMARK.md)  
+> **Latest Pass Status:** `PASS` (verified with fresh evidence on **2026-12-31** on branch `integration/vietbridge-completion` / `docs/verification-results`)
+> **Environment:** Windows 11 · PowerShell `5.1.26100.10248` · Node.js `v22.14.0` · Isolated `USE_MEMORY_DB=true` instances
+> **QA Defect Backlog:** [docs/qa/THREE-AGENT-QA-REPORT.md](../qa/THREE-AGENT-QA-REPORT.md)
+> **Benchmark Spec:** [docs/benchmark/MARKETPLACE-BENCHMARK.md](../benchmark/MARKETPLACE-BENCHMARK.md)
 > **Project Report:** [docs/DO_AN_VIETBRIDGE_EXPORT.md](../DO_AN_VIETBRIDGE_EXPORT.md)
 
 ---
