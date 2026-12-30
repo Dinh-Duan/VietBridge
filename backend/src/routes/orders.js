@@ -14,9 +14,20 @@ import {
 } from '../services/paymentService.js';
 import {
   completeOrderPostActions,
+  evaluatePostCheckoutStatus,
   formatCustomsDocSummary,
-  getTestFailStage
+  getTestFailStage,
+  getTestGateName,
+  recoverPendingPostCheckoutOrders,
+  isTestHookEnabled,
+  withOrderLifecycleLock,
+  cancelScheduledOrderConfirmationEmails,
+  waitOnTestGate,
+  awaitGateEntered,
+  releaseTestGate
 } from '../services/checkoutRecoveryService.js';
+import { dispatchDueEmails } from '../services/emailScheduler.js';
+import EmailCampaign from '../models/EmailCampaign.js';
 import { recordAudit } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
 import { getExchangeRates } from '../services/exchangeRateService.js';
@@ -50,7 +61,7 @@ function getWorkshopProgress(order) {
   };
 }
 
-async function restoreOrderInventoryAndVoucher(order) {
+async function finishCancellation(order, req) {
   await Promise.all(
     (order.items || []).map((item) =>
       Product.updateOne({ _id: item.productId }, { $inc: { stock: item.qty } })
@@ -62,6 +73,10 @@ async function restoreOrderInventoryAndVoucher(order) {
       { $inc: { usedCount: -1 } }
     );
   }
+  await cancelScheduledOrderConfirmationEmails(order.orderNumber).catch((e) => {
+    console.error(`[Cancel] [${order.orderNumber}] Email cancel warning:`, e.message);
+  });
+  await auditIfAbnormalCancellation(order, req.user, req.ip);
 }
 
 async function auditIfAbnormalCancellation(order, actor, ip) {
@@ -152,15 +167,8 @@ function normalizeIdempotencyKey(req) {
 }
 
 async function buildReplayResponse(existingOrder, { actor, ip, failStage = '' } = {}) {
-  const needsRecovery =
-    existingOrder.status !== 'cancelled' &&
-    (existingOrder.postCheckout?.documentStatus === 'pending' ||
-      existingOrder.postCheckout?.documentStatus === 'failed' ||
-      existingOrder.postCheckout?.emailStatus === 'pending' ||
-      existingOrder.postCheckout?.emailStatus === 'failed' ||
-      (!existingOrder.documentId && existingOrder.postCheckout?.documentStatus !== 'ready'));
-
-  if (needsRecovery) {
+  const statusEval = evaluatePostCheckoutStatus(existingOrder);
+  if (statusEval.needsRetry) {
     const recovered = await completeOrderPostActions(existingOrder._id, { actor, ip, failStage });
     if (recovered) {
       return {
@@ -173,19 +181,11 @@ async function buildReplayResponse(existingOrder, { actor, ip, failStage = '' } 
   const doc = existingOrder.documentId
     ? await CustomsDocument.findById(existingOrder.documentId).lean()
     : await CustomsDocument.findOne({ orderId: existingOrder._id }).lean();
-  const docStatus = existingOrder.postCheckout?.documentStatus || (doc ? 'ready' : 'pending');
-  const emailStatus = existingOrder.postCheckout?.emailStatus || 'ready';
 
   return {
     order: existingOrder,
-    customsDocument: docStatus === 'ready' ? formatCustomsDocSummary(doc) : null,
-    postCheckoutStatus: {
-      complete: docStatus === 'ready' && emailStatus === 'ready',
-      documentStatus: docStatus,
-      emailStatus,
-      needsRetry: !(docStatus === 'ready' && emailStatus === 'ready'),
-      lastError: existingOrder.postCheckout?.lastError || ''
-    },
+    customsDocument: statusEval.documentStatus === 'ready' ? formatCustomsDocSummary(doc) : null,
+    postCheckoutStatus: statusEval,
     idempotentReplay: true
   };
 }
@@ -470,7 +470,7 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
   }
 });
 
-// Retry / poll durable post-order actions (RSA document signing + confirmation email)
+// Retry / poll durable post-order actions (coordinated via per-order lifecycle lock; blocked on cancelled orders)
 router.post('/:id/retry-post-actions', requireAuth, requireRoles('customer', 'operator', 'admin'), async (req, res) => {
   try {
     const order = await Order.findById(req.params.id).lean();
@@ -478,15 +478,62 @@ router.post('/:id/retry-post-actions', requireAuth, requireRoles('customer', 'op
     if (req.user.role === 'customer' && String(order.userId) !== String(req.user._id)) {
       return res.status(403).json({ message: 'Not authorized to access this order.' });
     }
+    if (order.status === 'cancelled' || order.cancelledAt) {
+      await cancelScheduledOrderConfirmationEmails(order.orderNumber).catch(() => {});
+      return res.status(400).json({
+        error: 'ORDER_CANCELLED',
+        message: 'Đơn hàng đã bị hủy, không thể chạy lại xử lý sau thanh toán.'
+      });
+    }
     const result = await completeOrderPostActions(order._id, {
       actor: req.user,
       ip: req.ip,
-      failStage: getTestFailStage(req)
+      failStage: getTestFailStage(req),
+      testGate: getTestGateName(req)
     });
+    if (result?.cancelled) {
+      return res.status(400).json({
+        error: 'ORDER_CANCELLED',
+        message: 'Đơn hàng đã bị hủy, không thể chạy lại xử lý sau thanh toán.'
+      });
+    }
     return res.json(result);
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
+});
+
+// Controlled test-only recovery/scheduler/gate endpoints (active ONLY when ENABLE_CHECKOUT_TEST_HOOKS=true)
+router.post('/internal/recover-pending', requireAuth, requireRoles('admin'), async (_req, res) => {
+  if (!isTestHookEnabled()) return res.status(404).json({ message: 'Not found' });
+  const result = await recoverPendingPostCheckoutOrders();
+  return res.json(result);
+});
+
+router.post('/internal/dispatch-due-emails', requireAuth, requireRoles('admin'), async (req, res) => {
+  if (!isTestHookEnabled()) return res.status(404).json({ message: 'Not found' });
+  if (req.body?.makeDueOrderNumber) {
+    await EmailCampaign.updateMany(
+      { orderNumber: String(req.body.makeDueOrderNumber), triggerType: 'order_confirmation', status: 'scheduled' },
+      { $set: { scheduledUtcAt: new Date(Date.now() - 60_000) } }
+    );
+  }
+  const result = await dispatchDueEmails({ testGate: getTestGateName(req) });
+  return res.json(result);
+});
+
+router.post('/internal/test-gate', requireAuth, requireRoles('admin'), async (req, res) => {
+  if (!isTestHookEnabled()) return res.status(404).json({ message: 'Not found' });
+  const { action, name } = req.body || {};
+  if (action === 'wait-entered') {
+    const entered = await awaitGateEntered(name, Number(req.body.timeoutMs) || 5000);
+    return res.json({ entered });
+  }
+  if (action === 'release') {
+    const released = releaseTestGate(name);
+    return res.json({ released });
+  }
+  return res.status(400).json({ message: 'Invalid test-gate action' });
 });
 
 // Public Guest Order Tracking (PII-safe: requires matching email or postal code)
@@ -614,7 +661,7 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
         });
       }
 
-      if (order.status === 'cancelled') {
+      if (order.status === 'cancelled' || order.cancelledAt) {
         return res.status(400).json({
           error: 'INVALID_READY_STATE',
           message: 'Order has been cancelled and cannot be marked Ready to Ship.'
@@ -653,6 +700,7 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
         {
           _id: order._id,
           status: order.status,
+          cancelledAt: null,
           $and: [
             { readySellerIds: { $ne: req.user._id } },
             readyCountCondition
@@ -757,119 +805,103 @@ router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res)
   }
 });
 
+// Read inside the same lock as cancellation and checkout recovery. The conditional
+// write also rejects a stale snapshot if another process changed the status.
+function withShipmentOrder(req, res, transition) {
+  const id = req.params.id.toLowerCase();
+  return withOrderLifecycleLock(id, async () => {
+    const current = await Order.findById(id).lean();
+    if (!current) return res.status(404).json({ message: 'Order not found' });
+    const gate = getTestGateName(req);
+    if (gate) await waitOnTestGate(gate);
+    return transition(current);
+  });
+}
+
+function writeShipmentTransition(current, changes, location, note) {
+  return Order.findOneAndUpdate(
+    { _id: current._id, status: current.status, cancelledAt: null },
+    {
+      $set: changes,
+      $push: { timeline: { status: changes.status, location, note, timestamp: new Date() } }
+    },
+    { new: true, runValidators: true }
+  );
+}
+
 // Update shipment / customs clearance pipeline
 router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, res) => {
   try {
     const { status, location, note, customsHours, transitHours } = req.body;
-    const order = await Order.findById(req.params.id);
-    if (!order) return res.status(404).json({ message: 'Order not found' });
-
     if (status && !ALLOWED_ORDER_STATUSES.includes(status)) {
       return res.status(400).json({ message: `Invalid order status: ${status}` });
     }
 
-    const previousStatus = order.status;
-    if (['cancelled', 'delivered'].includes(previousStatus)) {
-      return res.status(400).json({
-        error: 'INVALID_STATUS_TRANSITION',
-        message: `Không thể cập nhật trạng thái cho đơn hàng đã ở trạng thái cuối "${previousStatus}".`
-      });
-    }
-
-    const progress = getWorkshopProgress(order);
-    if (
-      status &&
-      ['paid', 'processing'].includes(previousStatus) &&
-      progress.totalWorkshops > 1 &&
-      POST_PACKED_STATUSES.includes(status) &&
-      !progress.allReady
-    ) {
-      return res.status(400).json({
-        error: 'WORKSHOPS_NOT_ALL_READY',
-        message: `Đơn có ${progress.totalWorkshops} xưởng nhưng mới xác nhận ${progress.readyCount}/${progress.totalWorkshops}. Chưa thể chuyển sang "${status}" khi còn thiếu xưởng bàn giao.`
-      });
-    }
-
-    if (status === 'cancelled') {
-      const claimed = await Order.findOneAndUpdate(
-        { _id: order._id, status: { $nin: ['cancelled', 'delivered'] } },
-        {
-          $set: { status: 'cancelled', cancelledAt: new Date() },
-          $push: {
-            timeline: {
-              status: 'cancelled',
-              location: location || 'VietBridge Export Hub / Customs',
-              note: note || `Status updated to cancelled by ${req.user.name}`,
-              timestamp: new Date()
-            }
-          }
-        },
-        { new: true }
-      );
-      if (!claimed) {
+    await withShipmentOrder(req, res, async (current) => {
+      const previousStatus = current.status;
+      if (['cancelled', 'delivered'].includes(previousStatus) || current.cancelledAt) {
         return res.status(400).json({
           error: 'INVALID_STATUS_TRANSITION',
-          message: 'Đơn hàng đã ở trạng thái cuối và không thể hủy.'
+          message: `Không thể cập nhật trạng thái cho đơn hàng đã ở trạng thái cuối "${previousStatus}".`
         });
       }
-      await restoreOrderInventoryAndVoucher(claimed);
-      await auditIfAbnormalCancellation(claimed, req.user, req.ip);
+
+      const progress = getWorkshopProgress(current);
+      if (
+        ['paid', 'processing'].includes(previousStatus) &&
+        progress.totalWorkshops > 1 &&
+        POST_PACKED_STATUSES.includes(status) &&
+        !progress.allReady
+      ) {
+        return res.status(400).json({
+          error: 'WORKSHOPS_NOT_ALL_READY',
+          message: `Đơn có ${progress.totalWorkshops} xưởng nhưng mới xác nhận ${progress.readyCount}/${progress.totalWorkshops}. Chưa thể chuyển sang "${status}" khi còn thiếu xưởng bàn giao.`
+        });
+      }
+
+      const cancelling = status === 'cancelled';
+      const changes = { status: status || previousStatus };
+      if (cancelling) {
+        changes.cancelledAt = new Date();
+      } else {
+        if (customsHours !== undefined && customsHours !== '') changes.customsHours = Math.max(0, Number(customsHours));
+        if (transitHours !== undefined && transitHours !== '') changes.transitHours = Math.max(0, Number(transitHours));
+      }
+
+      const order = await writeShipmentTransition(
+        current, changes, location || 'VietBridge Export Hub / Customs',
+        note || `Status updated to ${changes.status} by ${req.user.name}`
+      );
+      if (!order) {
+        return res.status(400).json({
+          error: 'INVALID_STATUS_TRANSITION',
+          message: 'Trạng thái đơn hàng vừa thay đổi. Vui lòng tải lại đơn hàng.'
+        });
+      }
+
+      if (cancelling) await finishCancellation(order, req);
       await recordAudit({
-        action: 'ORDER_CANCELLED',
-        severity: 'warn',
+        action: cancelling ? 'ORDER_CANCELLED' : 'ORDER_STATUS_UPDATED',
+        severity: cancelling ? 'warn' : 'info',
         actor: req.user,
         ip: req.ip,
-        country: claimed.destinationCountry,
-        resource: claimed.orderNumber,
-        details: { previousStatus, status: 'cancelled' }
+        country: order.destinationCountry,
+        resource: order.orderNumber,
+        details: cancelling
+          ? { previousStatus, status }
+          : { previousStatus, status: order.status, customsHours: order.customsHours, transitHours: order.transitHours }
       });
       await createNotification({
-        userId: claimed.userId,
+        userId: order.userId,
         type: 'order',
-        title: `Đơn ${claimed.orderNumber} đã hủy`,
-        message: note || `Đơn hàng đã được hủy bởi vận hành (${req.user.name}).`,
-        link: `/vi/orders?order=${claimed.orderNumber}`
+        title: cancelling ? `Đơn ${order.orderNumber} đã hủy` : `Cập nhật đơn ${order.orderNumber}: ${order.status}`,
+        message: note || (cancelling
+          ? `Đơn hàng đã được hủy bởi vận hành (${req.user.name}).`
+          : `Đơn hàng đã chuyển sang trạng thái "${order.status}" tại ${location || 'VietBridge Hub'}.`),
+        link: `/vi/orders?order=${order.orderNumber}`
       });
-      return res.json({ order: claimed });
-    }
-
-    if (status) order.status = status;
-
-    if (customsHours !== undefined && customsHours !== '') {
-      order.customsHours = Math.max(0, Number(customsHours));
-    }
-
-    if (transitHours !== undefined && transitHours !== '') {
-      order.transitHours = Math.max(0, Number(transitHours));
-    }
-
-    order.timeline.push({
-      status: status || order.status,
-      location: location || 'VietBridge Export Hub / Customs',
-      note: note || `Status updated to ${status || order.status} by ${req.user.name}`,
-      timestamp: new Date()
+      res.json({ order });
     });
-    await order.save();
-
-    await recordAudit({
-      action: 'ORDER_STATUS_UPDATED',
-      severity: 'info',
-      actor: req.user,
-      ip: req.ip,
-      country: order.destinationCountry,
-      resource: order.orderNumber,
-      details: { previousStatus, status: order.status, customsHours: order.customsHours, transitHours: order.transitHours }
-    });
-
-    await createNotification({
-      userId: order.userId,
-      type: 'order',
-      title: `Cập nhật đơn ${order.orderNumber}: ${order.status}`,
-      message: note || `Đơn hàng đã chuyển sang trạng thái "${order.status}" tại ${location || 'VietBridge Hub'}.`,
-      link: `/vi/orders?order=${order.orderNumber}`
-    });
-
-    res.json({ order });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
@@ -878,98 +910,81 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
 // Buyer confirms parcel delivery when shipment is cleared/in_transit
 router.post('/:id/confirm-delivery', requireAuth, requireRoles('customer'), async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id);
-    if (!order) return res.status(404).json({ message: 'Order not found' });
-    if (String(order.userId) !== String(req.user._id)) {
-      return res.status(403).json({ message: 'Not authorized to confirm delivery for this order.' });
-    }
-    if (!['in_transit', 'cleared'].includes(order.status)) {
-      return res.status(400).json({
-        error: 'INVALID_DELIVERY_STATE',
-        message: `Cannot confirm delivery when order status is "${order.status}".`
+    await withShipmentOrder(req, res, async (current) => {
+      if (String(current.userId) !== String(req.user._id)) {
+        return res.status(403).json({ message: 'Not authorized to confirm delivery for this order.' });
+      }
+      if (!['in_transit', 'cleared'].includes(current.status) || current.cancelledAt) {
+        return res.status(400).json({
+          error: 'INVALID_DELIVERY_STATE',
+          message: `Cannot confirm delivery when order status is "${current.status}".`
+        });
+      }
+
+      const order = await writeShipmentTransition(
+        current, { status: 'delivered' }, current.shippingAddress?.city || current.destinationCountry,
+        'Buyer confirmed parcel delivery'
+      );
+      if (!order) {
+        return res.status(400).json({
+          error: 'INVALID_DELIVERY_STATE',
+          message: 'Order status changed. Please reload the order.'
+        });
+      }
+      await recordAudit({
+        action: 'ORDER_DELIVERY_CONFIRMED',
+        severity: 'info',
+        actor: req.user,
+        ip: req.ip,
+        country: order.destinationCountry,
+        resource: order.orderNumber,
+        details: { transitHours: order.transitHours }
       });
-    }
-
-    order.status = 'delivered';
-    order.timeline.push({
-      status: 'delivered',
-      location: order.shippingAddress?.city || order.destinationCountry,
-      note: 'Buyer confirmed parcel delivery',
-      timestamp: new Date()
+      res.json({ order });
     });
-    await order.save();
-
-    await recordAudit({
-      action: 'ORDER_DELIVERY_CONFIRMED',
-      severity: 'info',
-      actor: req.user,
-      ip: req.ip,
-      country: order.destinationCountry,
-      resource: order.orderNumber,
-      details: { transitHours: order.transitHours }
-    });
-
-    res.json({ order });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
 });
 
-// Cancel order (atomic guard prevents double stock/voucher restore on concurrent Buyer/Ops cancel)
+// Buyer or operator cancellation uses the same status guard as shipment updates.
 router.post('/:id/cancel', requireAuth, requireRoles('customer', 'operator'), async (req, res) => {
   try {
-    const existing = await Order.findById(req.params.id).lean();
-    if (!existing) return res.status(404).json({ message: 'Order not found' });
+    await withShipmentOrder(req, res, async (current) => {
+      if (String(current.userId) !== String(req.user._id) && req.user.role !== 'operator') {
+        return res.status(403).json({ message: 'Not authorized to cancel this order.' });
+      }
+      if (['cancelled', 'delivered'].includes(current.status) || current.cancelledAt) {
+        return res.status(400).json({
+          error: 'INVALID_CANCELLATION_STATE',
+          message: `Cannot cancel order with status "${current.status}".`
+        });
+      }
 
-    const isOwner = String(existing.userId) === String(req.user._id);
-    if (!isOwner && req.user.role !== 'operator') {
-      return res.status(403).json({ message: 'Not authorized to cancel this order.' });
-    }
+      const order = await writeShipmentTransition(
+        current, { status: 'cancelled', cancelledAt: new Date() },
+        req.user.role === 'operator' ? 'VietBridge Operations' : 'Customer Portal',
+        req.body.reason?.trim() || 'Cancelled by user request'
+      );
+      if (!order) {
+        return res.status(400).json({
+          error: 'INVALID_CANCELLATION_STATE',
+          message: 'Order status changed. Please reload the order.'
+        });
+      }
 
-    if (existing.status === 'cancelled' || existing.status === 'delivered') {
-      return res.status(400).json({
-        error: 'INVALID_CANCELLATION_STATE',
-        message: `Cannot cancel order with status "${existing.status}".`
+      await finishCancellation(order, req);
+      await recordAudit({
+        action: 'ORDER_CANCELLED',
+        severity: 'info',
+        actor: req.user,
+        ip: req.ip,
+        country: order.destinationCountry,
+        resource: order.orderNumber,
+        details: { reason: req.body.reason || 'Cancelled by user request', stockRestored: true }
       });
-    }
-
-    const order = await Order.findOneAndUpdate(
-      { _id: existing._id, status: { $nin: ['cancelled', 'delivered'] } },
-      {
-        $set: { status: 'cancelled', cancelledAt: new Date() },
-        $push: {
-          timeline: {
-            status: 'cancelled',
-            location: req.user.role === 'operator' ? 'VietBridge Operations' : 'Customer Portal',
-            note: req.body.reason?.trim() || 'Cancelled by user request',
-            timestamp: new Date()
-          }
-        }
-      },
-      { new: true }
-    );
-
-    if (!order) {
-      return res.status(400).json({
-        error: 'INVALID_CANCELLATION_STATE',
-        message: 'Order is already cancelled or delivered.'
-      });
-    }
-
-    await restoreOrderInventoryAndVoucher(order);
-    await auditIfAbnormalCancellation(order, req.user, req.ip);
-
-    await recordAudit({
-      action: 'ORDER_CANCELLED',
-      severity: 'info',
-      actor: req.user,
-      ip: req.ip,
-      country: order.destinationCountry,
-      resource: order.orderNumber,
-      details: { reason: req.body.reason || 'Cancelled by user request', stockRestored: true }
+      res.json({ order, stockRestored: true });
     });
-
-    res.json({ order, stockRestored: true });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

@@ -3,8 +3,10 @@ import EventLog from '../models/EventLog.js';
 import EmailCampaign from '../models/EmailCampaign.js';
 import CountryConfig from '../models/CountryConfig.js';
 import User from '../models/User.js';
+import Order from '../models/Order.js';
 import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
 import { scheduleTimezoneEmail, computeTimezoneSchedule } from '../services/emailService.js';
+import { withOrderLifecycleLock } from '../services/checkoutRecoveryService.js';
 import { recordAudit } from '../services/auditService.js';
 import { emitRealtime } from '../services/realtimeService.js';
 
@@ -232,23 +234,74 @@ router.post('/emails/schedule', requireAuth, requireRoles('admin'), async (req, 
   }
 });
 
-// Admin: Simulate sending / opening / clicking a scheduled email for live demo
+// Admin: Simulate sending / opening / clicking a scheduled email for live demo (blocks cancelled emails/orders)
 router.post('/emails/:id/simulate-send', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
     const email = await EmailCampaign.findById(req.params.id);
     if (!email) return res.status(404).json({ message: 'Email campaign not found' });
 
-    const nextMap = {
-      scheduled: 'sent',
-      sent: 'opened',
-      opened: 'clicked',
-      clicked: 'clicked'
-    };
-    email.status = req.body.status || nextMap[email.status] || 'sent';
-    if (!email.sentAt) email.sentAt = new Date();
-    await email.save();
+    if (email.status === 'cancelled') {
+      return res.status(400).json({
+        error: 'EMAIL_CANCELLED',
+        message: 'Email này đã bị hủy do đơn hàng đã hủy, không thể chuyển trạng thái gửi.'
+      });
+    }
 
-    res.json({ email });
+    const advanceEmail = async () => {
+      const fresh = await EmailCampaign.findById(req.params.id);
+      if (!fresh) return { status: 404, body: { message: 'Email campaign not found' } };
+      if (fresh.status === 'cancelled') {
+        return {
+          status: 400,
+          body: {
+            error: 'EMAIL_CANCELLED',
+            message: 'Email này đã bị hủy do đơn hàng đã hủy, không thể chuyển trạng thái gửi.'
+          }
+        };
+      }
+      if (fresh.triggerType === 'order_confirmation' && fresh.orderNumber && fresh.status === 'scheduled') {
+        const ord = await Order.findOne({ orderNumber: fresh.orderNumber }).select('status').lean();
+        if (ord?.status === 'cancelled') {
+          fresh.status = 'cancelled';
+          fresh.cancelledAt = new Date();
+          await fresh.save();
+          return {
+            status: 400,
+            body: {
+              error: 'ORDER_CANCELLED',
+              message: 'Đơn hàng đã bị hủy — email xác nhận đang chờ đã được hủy tự động.',
+              email: fresh
+            }
+          };
+        }
+      }
+
+      const nextMap = {
+        scheduled: 'sent',
+        sent: 'opened',
+        opened: 'clicked',
+        clicked: 'clicked'
+      };
+      const nextStatus = req.body.status || nextMap[fresh.status] || 'sent';
+      if (nextStatus === 'cancelled') {
+        return { status: 400, body: { error: 'INVALID_EMAIL_STATUS', message: 'Không hỗ trợ chuyển thủ công sang cancelled.' } };
+      }
+      fresh.status = nextStatus;
+      if (!fresh.sentAt) fresh.sentAt = new Date();
+      await fresh.save();
+      return { status: 200, body: { email: fresh } };
+    };
+
+    if (email.triggerType === 'order_confirmation' && email.orderNumber) {
+      const ord = await Order.findOne({ orderNumber: email.orderNumber }).select('_id').lean();
+      if (ord) {
+        const out = await withOrderLifecycleLock(ord._id, advanceEmail);
+        return res.status(out.status).json(out.body);
+      }
+    }
+
+    const out = await advanceEmail();
+    return res.status(out.status).json(out.body);
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

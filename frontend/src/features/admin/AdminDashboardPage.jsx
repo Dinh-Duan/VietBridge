@@ -1046,7 +1046,17 @@ export default function AdminDashboardPage({ activeTab }) {
                       <div className="text-[11px] text-slate-400">UTC: {new Date(em.scheduledUtcAt).toISOString()}</div>
                     </td>
                     <td className="p-3">
-                      <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold uppercase">{em.status}</span>
+                      {(() => {
+                        const emailStatusMap = {
+                          scheduled: ['Đã lên lịch', 'bg-sky-100 text-sky-800'],
+                          sent: ['Đã gửi', 'bg-indigo-100 text-indigo-800'],
+                          opened: ['Đã mở', 'bg-amber-100 text-amber-800'],
+                          clicked: ['Đã bấm', 'bg-emerald-100 text-emerald-800'],
+                          cancelled: ['Đã hủy', 'bg-rose-100 text-rose-800']
+                        };
+                        const [lbl, cls] = emailStatusMap[em.status] || [em.status, 'bg-slate-100 text-slate-700'];
+                        return <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${cls}`}>{lbl}</span>;
+                      })()}
                     </td>
                     <td className="p-3 space-x-2 whitespace-nowrap">
                       <button type="button" onClick={() => setPreviewEmail(em)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
@@ -1054,11 +1064,11 @@ export default function AdminDashboardPage({ activeTab }) {
                       </button>
                       <button
                         type="button"
-                        disabled={em.status === 'clicked'}
+                        disabled={em.status === 'clicked' || em.status === 'cancelled'}
                         onClick={() => handleSimulateEmailStep(em._id)}
                         className="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
                       >
-                        {em.status === 'clicked' ? 'Hoàn tất' : 'Chuyển bước →'}
+                        {em.status === 'cancelled' ? 'Đã hủy' : em.status === 'clicked' ? 'Hoàn tất' : 'Chuyển bước →'}
                       </button>
                     </td>
                   </tr>

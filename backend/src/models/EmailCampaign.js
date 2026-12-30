@@ -18,9 +18,10 @@ const emailCampaignSchema = new mongoose.Schema(
     scheduledLocalDisplay: { type: String, required: true },
     scheduledUtcAt: { type: Date, required: true },
     sentAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
     status: {
       type: String,
-      enum: ['scheduled', 'sent', 'opened', 'clicked'],
+      enum: ['scheduled', 'sent', 'opened', 'clicked', 'cancelled'],
       default: 'scheduled',
       index: true
     },
@@ -34,5 +35,15 @@ const emailCampaignSchema = new mongoose.Schema(
 );
 
 emailCampaignSchema.index({ createdAt: -1 });
+emailCampaignSchema.index(
+  { orderNumber: 1, triggerType: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      triggerType: 'order_confirmation',
+      orderNumber: { $type: 'string', $gt: '' }
+    }
+  }
+);
 
 export default mongoose.model('EmailCampaign', emailCampaignSchema);

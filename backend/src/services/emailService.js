@@ -30,9 +30,24 @@ export function buildEmailHtml({ triggerType, recipientName, language = 'en', or
   const isVi = language === 'vi';
 
   if (triggerType === 'order_confirmation' && order) {
+    const hasDoc = Boolean(order.documentNumber);
     const subject = isVi
-      ? `[VietBridge Export] Xác nhận đơn xuất khẩu ${order.orderNumber} & Chứng từ Hải quan ký số`
-      : `[VietBridge Export] Export Order ${order.orderNumber} Confirmed + Signed Customs Invoice`;
+      ? (hasDoc
+        ? `[VietBridge Export] Xác nhận đơn xuất khẩu ${order.orderNumber} & Chứng từ Hải quan ký số`
+        : `[VietBridge Export] Xác nhận đơn xuất khẩu ${order.orderNumber} (Đang hoàn tất chứng từ)`)
+      : (hasDoc
+        ? `[VietBridge Export] Export Order ${order.orderNumber} Confirmed + Signed Customs Invoice`
+        : `[VietBridge Export] Export Order ${order.orderNumber} Confirmed (Finalizing Customs Documents)`);
+    const introParagraph = isVi
+      ? (hasDoc
+        ? `Đơn hàng <strong>${order.orderNumber}</strong> giao tới <strong>${order.destinationCountry}</strong> đã được thanh toán và ký số bộ chứng từ hải quan (Commercial Invoice & Packing List).`
+        : `Đơn hàng <strong>${order.orderNumber}</strong> giao tới <strong>${order.destinationCountry}</strong> đã được ghi nhận thanh toán. Bộ chứng từ hải quan ký số RSA-2048 đang được hệ thống tự động hoàn tất và sẽ hiển thị trong trang Đơn hàng của bạn.`)
+      : (hasDoc
+        ? `Your order <strong>${order.orderNumber}</strong> shipping to <strong>${order.destinationCountry}</strong> is confirmed and your RSA-2048 signed Commercial Invoice & Packing List are ready.`
+        : `Your order <strong>${order.orderNumber}</strong> shipping to <strong>${order.destinationCountry}</strong> is confirmed. Your RSA-2048 signed Commercial Invoice & Packing List are being finalized automatically and will appear shortly in your Orders page.`);
+    const certLine = hasDoc
+      ? `<strong>${isVi ? 'Chứng từ Hải quan:' : 'Customs Certificate:'}</strong> ${order.documentNumber}`
+      : `<strong>${isVi ? 'Chứng từ Hải quan:' : 'Customs Certificate:'}</strong> ${isVi ? 'Đang tạo tự động…' : 'Generating automatically…'}`;
     const htmlBody = `
       <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
         <div style="background:#0f3f31;color:#fff;padding:24px">
@@ -41,14 +56,14 @@ export function buildEmailHtml({ triggerType, recipientName, language = 'en', or
         </div>
         <div style="padding:24px;color:#1e293b">
           <p>${isVi ? `Xin chào ${recipientName},` : `Hello ${recipientName},`}</p>
-          <p>${isVi ? `Đơn hàng <strong>${order.orderNumber}</strong> giao tới <strong>${order.destinationCountry}</strong> đã được thanh toán và ký số bộ chứng từ hải quan (Commercial Invoice & Packing List).` : `Your order <strong>${order.orderNumber}</strong> shipping to <strong>${order.destinationCountry}</strong> is confirmed and your RSA-2048 signed Commercial Invoice & Packing List are ready.`}</p>
+          <p>${introParagraph}</p>
           <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px">
             <tr><td style="padding:6px 0;color:#64748b">Subtotal</td><td style="text-align:right">$${order.subtotalUSD.toFixed(2)}</td></tr>
             <tr><td style="padding:6px 0;color:#64748b">International Freight (${order.carrierName})</td><td style="text-align:right">$${order.shippingFeeUSD.toFixed(2)}</td></tr>
             <tr><td style="padding:6px 0;color:#64748b">Estimated Duty & VAT (${order.incoterms})</td><td style="text-align:right">$${(order.importDutyUSD + order.vatUSD).toFixed(2)}</td></tr>
             <tr style="border-top:2px solid #0f3f31;font-weight:bold"><td style="padding:10px 0">Total Landed Cost</td><td style="text-align:right">$${order.totalUSD.toFixed(2)} (${order.totalLocal.toLocaleString()} ${order.currency})</td></tr>
           </table>
-          <p style="font-size:13px;color:#167758"><strong>Customs Certificate:</strong> ${order.documentNumber || 'Generating...'}</p>
+          <p style="font-size:13px;color:#167758">${certLine}</p>
         </div>
       </div>`;
     return { subject, htmlBody };
@@ -114,7 +129,7 @@ export async function scheduleTimezoneEmail({
     voucherCode
   });
 
-  const record = await EmailCampaign.create({
+  const docData = {
     campaignName,
     triggerType,
     recipientEmail,
@@ -132,7 +147,34 @@ export async function scheduleTimezoneEmail({
     htmlBody,
     orderNumber: order?.orderNumber || '',
     utmCampaign
-  });
+  };
 
+  if (triggerType === 'order_confirmation' && docData.orderNumber) {
+    try {
+      const record = await EmailCampaign.findOneAndUpdate(
+        { orderNumber: docData.orderNumber, triggerType: 'order_confirmation' },
+        { $setOnInsert: docData },
+        { upsert: true, new: true }
+      );
+      if (
+        record &&
+        record.status === 'scheduled' &&
+        order?.documentNumber &&
+        !String(record.htmlBody || '').includes(order.documentNumber)
+      ) {
+        record.subject = subject;
+        record.htmlBody = htmlBody;
+        await record.save();
+      }
+      return record;
+    } catch (err) {
+      if (err?.code === 11000) {
+        return EmailCampaign.findOne({ orderNumber: docData.orderNumber, triggerType: 'order_confirmation' });
+      }
+      throw err;
+    }
+  }
+
+  const record = await EmailCampaign.create(docData);
   return record;
 }

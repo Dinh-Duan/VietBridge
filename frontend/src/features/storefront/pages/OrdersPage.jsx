@@ -481,7 +481,7 @@ export default function OrdersPage() {
                     <a href={`/api/documents/${docNumber}/pdf`} className="shop-button"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
                     <Link to={`/${lang}/verify/${docNumber}`} className="shop-button-outline"><ShieldCheck size={16} /> {t.nav.verify}</Link>
                   </>
-                ) : (
+                ) : selectedOrder.status !== 'cancelled' ? (
                   <button
                     type="button"
                     disabled={retryingDocId === selectedOrder._id}
@@ -492,7 +492,7 @@ export default function OrdersPage() {
                       ? (vi ? 'Đang tải lại chứng từ…' : 'Refreshing documents…')
                       : (vi ? 'Đang tạo chứng từ · Tải lại trạng thái' : 'Generating documents · Refresh')}
                   </button>
-                )}
+                ) : null}
                 <button type="button" onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
                 {selectedOrder.items?.[0]?.sellerId && (
                   <Link

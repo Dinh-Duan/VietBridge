@@ -171,6 +171,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
         }
       ]),
       EmailCampaign.aggregate([
+        { $match: { status: { $ne: 'cancelled' } } },
         {
           $group: {
             _id: '$isTimezoneOptimized',
@@ -183,6 +184,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
         }
       ]),
       EmailCampaign.aggregate([
+        { $match: { status: { $ne: 'cancelled' } } },
         {
           $group: {
             _id: { timezone: '$timezone', hour: '$targetLocalHour' },
