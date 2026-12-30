@@ -837,14 +837,10 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
 
     if (customsHours !== undefined && customsHours !== '') {
       order.customsHours = Math.max(0, Number(customsHours));
-    } else if (status === 'cleared') {
-      order.customsHours = computeElapsedHours(order.timeline, ['customs_clearance'], order.customsHours);
     }
 
     if (transitHours !== undefined && transitHours !== '') {
       order.transitHours = Math.max(0, Number(transitHours));
-    } else if (status === 'delivered') {
-      order.transitHours = computeElapsedHours(order.timeline, ['in_transit'], order.transitHours);
     }
 
     order.timeline.push({
@@ -895,11 +891,6 @@ router.post('/:id/confirm-delivery', requireAuth, requireRoles('customer'), asyn
     }
 
     order.status = 'delivered';
-    order.transitHours = computeElapsedHours(
-      order.timeline,
-      ['cleared', 'in_transit', 'packed', 'paid'],
-      order.transitHours
-    );
     order.timeline.push({
       status: 'delivered',
       location: order.shippingAddress?.city || order.destinationCountry,
