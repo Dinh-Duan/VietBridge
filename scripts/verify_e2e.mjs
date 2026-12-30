@@ -1,4 +1,5 @@
-const BASE = process.env.E2E_BASE_URL || 'http://localhost:5000';
+const BASE = (process.env.E2E_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
+const EXPECTED_STOREFRONT = (process.env.E2E_STOREFRONT_URL || process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
 
 function mergeCookies(prevHeader, setCookieList) {
   const jar = new Map();
@@ -417,7 +418,10 @@ async function main() {
 
   const robots = await req('/robots.txt');
   const robotsTxt = Buffer.from(robots.data).toString('utf8');
-  assert(robots.status === 200 && robotsTxt.includes('http://localhost:5173/sitemap.xml'), 'robots.txt references localhost:5173 sitemap (BUG-09)');
+  assert(
+    robots.status === 200 && robotsTxt.includes(`Sitemap: ${EXPECTED_STOREFRONT}/sitemap.xml`),
+    `robots.txt references configured storefront sitemap (${EXPECTED_STOREFRONT}/sitemap.xml)`
+  );
 
   const htmlRes = await req(`/en/products/${sampleProd.slug}`);
   const htmlTxt = Buffer.from(htmlRes.data).toString('utf8');
