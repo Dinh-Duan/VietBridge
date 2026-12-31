@@ -1,11 +1,24 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import WholesaleInquiry from '../models/WholesaleInquiry.js';
+import Order from '../models/Order.js';
+import WholesaleInquiry, {quoteExpiresAt} from '../models/WholesaleInquiry.js';
 import Product from '../models/Product.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { createNotification } from '../services/notificationService.js';
 
 const router = express.Router();
+
+// The unique link on the order is the authoritative record of redemption.
+async function withRedemptions(inquiries) {
+  const orders = await Order.find({inquiryId:{$in:inquiries.map(i=>i._id)}}).select('inquiryId orderNumber').lean();
+  const redeemed = new Map(orders.map(o=>[String(o.inquiryId),o.orderNumber]));
+  return inquiries.map(i => {
+    if (redeemed.has(String(i._id))) return {...i,status:'converted',orderNumber:redeemed.get(String(i._id))};
+    if (!['accepted','quoted'].includes(i.status)) return i;
+    const expiresAt = quoteExpiresAt(i);
+    return {...i,expiresAt, status:expiresAt <= new Date() ? 'expired' : i.status};
+  });
+}
 
 // Buyer submits a Micro-B2B Request for Quote (RFQ)
 router.post('/', requireAuth, async (req, res) => {
@@ -22,13 +35,14 @@ router.post('/', requireAuth, async (req, res) => {
     if (!mongoose.isValidObjectId(productId)) {
       return res.status(400).json({ message: 'Valid productId is required.' });
     }
-    const qty = Math.floor(Number(requestedQty));
-    if (!Number.isFinite(qty) || qty < 5) {
-      return res.status(400).json({ message: 'Wholesale RFQ requires at least 5 units.' });
+    const qty = Number(requestedQty);
+    if (!Number.isInteger(qty) || qty < 5 || qty > 200) {
+      return res.status(400).json({ message: 'Wholesale RFQ requires 5–200 units.' });
     }
     const product = await Product.findOne({ _id: productId, isActive: true }).lean();
     if (!product) return res.status(404).json({ message: 'Product not found.' });
 
+    if (!['DDP','DAP'].includes(incoterms)) return res.status(400).json({message:'FOB needs a separate agreement with the workshop.'});
     const inquiry = await WholesaleInquiry.create({
       productId: product._id,
       productName: product.name.en,
@@ -63,7 +77,7 @@ router.get('/mine', requireAuth, async (req, res) => {
     const inquiries = await WholesaleInquiry.find({ buyerId: req.user._id })
       .sort({ createdAt: -1 })
       .lean();
-    res.json({ inquiries });
+    res.json({ inquiries:await withRedemptions(inquiries) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -75,7 +89,7 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
     const inquiries = await WholesaleInquiry.find({ sellerId: req.user._id })
       .sort({ createdAt: -1 })
       .lean();
-    res.json({ inquiries });
+    res.json({ inquiries:await withRedemptions(inquiries) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -90,9 +104,10 @@ router.patch('/:id/quote', requireAuth, requireRoles('seller'), async (req, res)
       return res.status(403).json({ message: 'Only the owning workshop can quote this inquiry.' });
     }
 
+    if (!['open','quoted'].includes(inquiry.status)) return res.status(409).json({message:'Báo giá đã đóng.'});
     const quotedUnitPriceUSD = Number(req.body.quotedUnitPriceUSD);
     const leadTimeDays = Math.floor(Number(req.body.leadTimeDays || 10));
-    if (!Number.isFinite(quotedUnitPriceUSD) || quotedUnitPriceUSD <= 0) {
+    if (!Number.isFinite(quotedUnitPriceUSD) || quotedUnitPriceUSD < 0.01) {
       return res.status(400).json({ message: 'quotedUnitPriceUSD must be greater than 0.' });
     }
 
@@ -162,6 +177,8 @@ router.patch('/:id/respond', requireAuth, async (req, res) => {
       return res.status(400).json({ message: 'Only quoted inquiries can be accepted or declined.' });
     }
 
+    if (decision === 'accepted' && quoteExpiresAt(inquiry) <= new Date()) return res.status(409).json({message:'Báo giá đã hết hạn.'});
+    if (decision === 'accepted' && inquiry.incoterms === 'FOB') return res.status(400).json({message:'FOB needs a separate agreement with the workshop.'});
     inquiry.status = decision;
     await inquiry.save();
 

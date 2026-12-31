@@ -61,7 +61,7 @@ router.put('/countries/:code', requireAuth, requireRoles('admin'), async (req, r
 
 router.post('/estimate', async (req, res) => {
   try {
-    const quote = await calculateLandedCost(req.body);
+    const quote = await calculateLandedCost({...req.body, buyerId:null});
     res.json(quote);
   } catch (err) {
     res.status(400).json({ message: err.message });

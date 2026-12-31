@@ -24,9 +24,14 @@ const wholesaleInquirySchema = new mongoose.Schema(
     sellerNote: { type: String, default: '', maxlength: 1200 },
     quotedAt: { type: Date, default: null }
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency:true }
 );
 
 wholesaleInquirySchema.index({ createdAt: -1 });
+
+export function quoteExpiresAt(inquiry) {
+  const start = inquiry.quotedAt ?? inquiry.updatedAt;
+  return new Date(new Date(start).getTime() + 30 * 86400_000);
+}
 
 export default mongoose.model('WholesaleInquiry', wholesaleInquirySchema);
