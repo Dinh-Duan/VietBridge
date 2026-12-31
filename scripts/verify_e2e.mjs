@@ -1,3 +1,12 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { getApprovedActiveCatalog } from '../backend/src/seed/productCatalog.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const frontendPublicDir = path.resolve(__dirname, '../frontend/public');
+
 const BASE = (process.env.E2E_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 const EXPECTED_STOREFRONT = (process.env.E2E_STOREFRONT_URL || process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
 
@@ -58,14 +67,46 @@ async function main() {
   const fx = await req('/api/pricing/exchange-rates');
   assert(fx.status === 200 && fx.data.rates.VND > 20000 && fx.data.rates.EUR > 0, `FX API (${fx.data.source}): 1 USD = ${fx.data.rates.VND} VND`);
 
-  // 2. Products & No Broken Seed 404 Image URLs
+  // 2. Products match approved active SKU catalog & every primary image is unique and reachable
+  const approvedCatalog = getApprovedActiveCatalog();
+  const approvedSkus = approvedCatalog.map((p) => p.sku).sort();
   const prods = await req('/api/products?limit=100');
-  assert(prods.status === 200 && prods.data.pagination.total === 64, '64 bilingual products found');
+  const apiSkus = (prods.data.products || []).map((p) => p.sku).sort();
+  assert(
+    prods.status === 200 &&
+      prods.data.pagination.total === approvedSkus.length &&
+      JSON.stringify(apiSkus) === JSON.stringify(approvedSkus),
+    `Active storefront catalog matches ${approvedSkus.length} approved SKUs`
+  );
   const allImgs = prods.data.products.flatMap((p) => p.images || []);
   const hasKnown404 = allImgs.some(
     (u) => u.includes('photo-1583391733956-6c78276477e2') || u.includes('photo-1595408076683-5d0c62b5c690')
   );
   assert(!hasKnown404, 'Seed product images contain zero known 404 Unsplash URLs');
+
+  const mainImageUrls = prods.data.products.map((p) => p.images?.[0] || '');
+  assert(
+    mainImageUrls.every((u) => Boolean(u)) && new Set(mainImageUrls).size === mainImageUrls.length,
+    `Every active SKU (${mainImageUrls.length}) has a unique non-empty primary image`
+  );
+
+  for (const prod of prods.data.products) {
+    const imgUrl = prod.images[0];
+    if (imgUrl.startsWith('/images/')) {
+      const localPath = path.join(frontendPublicDir, imgUrl.replace(/^\/+/, ''));
+      assert(
+        fs.existsSync(localPath) && fs.statSync(localPath).size > 0,
+        `Primary image exists locally for ${prod.sku}: ${imgUrl}`
+      );
+    } else if (/^https?:\/\//i.test(imgUrl)) {
+      const imgRes = await fetch(imgUrl, { method: 'HEAD' });
+      const okRes = imgRes.ok ? imgRes : await fetch(imgUrl, { method: 'GET' });
+      const ct = okRes.headers.get('content-type') || '';
+      assert(okRes.ok && ct.startsWith('image/'), `Primary remote image reachable for ${prod.sku}: ${imgUrl}`);
+    } else {
+      assert(false, `Unsupported primary image URL for ${prod.sku}: ${imgUrl}`);
+    }
+  }
   const sampleProd = prods.data.products[0];
   const initialStock = sampleProd.stock;
 
