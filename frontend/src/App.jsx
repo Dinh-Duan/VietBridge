@@ -77,7 +77,7 @@ function StorefrontGate() {
     return <Navigate to={roleHome(user.role)} replace />;
   }
   return (
-    <StorefrontProvider>
+    <StorefrontProvider key={user?.id || 'guest'}>
       {isSellerPreview && (
         <div className="bg-amber-900 px-4 py-1.5 text-center text-xs font-semibold text-amber-50">
           {locale === 'vi' ? 'Chế độ xem trước cửa hàng dành cho xưởng · ' : 'Workshop storefront preview mode · '}

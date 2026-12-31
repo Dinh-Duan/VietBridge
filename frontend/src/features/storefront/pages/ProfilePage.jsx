@@ -83,6 +83,7 @@ export default function ProfilePage() {
     setForm((prev) => ({
       ...prev,
       country: nextCode,
+      shippingAddress: {...prev.shippingAddress, street:'', city:'', postalCode:''},
       timezone: matched?.timezone || prev.timezone,
       preferredCurrency: matched?.currency || prev.preferredCurrency
     }));
