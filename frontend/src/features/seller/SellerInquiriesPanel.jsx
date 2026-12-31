@@ -2,16 +2,18 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { MessageSquareQuote, RefreshCw, XCircle } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { usePortalLang } from '../../context/PortalLangContext.jsx';
 
 const statusMeta = {
-  open: { label: 'Chờ báo giá', cls: 'bg-amber-100 text-amber-800' },
-  quoted: { label: 'Đã báo giá', cls: 'bg-sky-100 text-sky-800' },
-  accepted: { label: 'Đã chốt', cls: 'bg-emerald-100 text-emerald-800' },
-  declined: { label: 'Đã từ chối', cls: 'bg-rose-100 text-rose-800' }
+  open: { vi: 'Chờ báo giá', en: 'Pending quote', cls: 'bg-amber-100 text-amber-800' },
+  quoted: { vi: 'Đã báo giá', en: 'Quoted', cls: 'bg-sky-100 text-sky-800' },
+  accepted: { vi: 'Đã chốt', en: 'Accepted', cls: 'bg-emerald-100 text-emerald-800' },
+  declined: { vi: 'Đã từ chối', en: 'Declined', cls: 'bg-rose-100 text-rose-800' }
 };
 
 export default function SellerInquiriesPanel() {
   const showToast = useNotice();
+  const { lang, t } = usePortalLang();
   const [inquiries, setInquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState({});
@@ -43,7 +45,12 @@ export default function SellerInquiriesPanel() {
         method: 'PATCH',
         body: { quotedUnitPriceUSD, leadTimeDays, sellerNote: d.sellerNote ?? inq.sellerNote ?? '' }
       });
-      showToast(`Đã gửi báo giá $${quotedUnitPriceUSD}/sp cho ${inq.buyerName}.`);
+      showToast(
+        t(
+          `Đã gửi báo giá $${quotedUnitPriceUSD}/sp cho ${inq.buyerName}.`,
+          `Sent quote of $${quotedUnitPriceUSD}/unit to ${inq.buyerName}.`
+        )
+      );
       load();
     } catch (err) {
       showToast(err.message, 'error');
@@ -51,14 +58,27 @@ export default function SellerInquiriesPanel() {
   };
 
   const declineInquiry = async (inq) => {
-    if (!window.confirm(`Từ chối yêu cầu báo giá sỉ của ${inq.buyerName} (${inq.requestedQty} sp)?`)) return;
+    if (
+      !window.confirm(
+        t(
+          `Từ chối yêu cầu báo giá sỉ của ${inq.buyerName} (${inq.requestedQty} sp)?`,
+          `Decline wholesale RFQ from ${inq.buyerName} (${inq.requestedQty} units)?`
+        )
+      )
+    ) {
+      return;
+    }
     const d = drafts[inq._id] || {};
     try {
       await apiRequest(`/api/inquiries/${inq._id}/decline`, {
         method: 'PATCH',
-        body: { sellerNote: (d.sellerNote || '').trim() || 'Xưởng chưa thể đáp ứng lô hàng này.' }
+        body: {
+          sellerNote:
+            (d.sellerNote || '').trim() ||
+            t('Xưởng chưa thể đáp ứng lô hàng này.', 'Workshop cannot fulfill this order batch at this time.')
+        }
       });
-      showToast(`Đã từ chối yêu cầu của ${inq.buyerName}.`);
+      showToast(t(`Đã từ chối yêu cầu của ${inq.buyerName}.`, `Declined inquiry from ${inq.buyerName}.`));
       load();
     } catch (err) {
       showToast(err.message, 'error');
@@ -70,24 +90,28 @@ export default function SellerInquiriesPanel() {
       <header className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
-            <MessageSquareQuote className="text-amber-700" /> Yêu cầu báo giá sỉ (RFQ)
+            <MessageSquareQuote className="text-amber-700" /> {t('Yêu cầu báo giá sỉ (RFQ)', 'Wholesale Quote Requests (RFQ)')}
           </h1>
-          <p className="text-xs text-slate-500 mt-1">Thương lượng giá lô nhỏ Micro-B2B trực tiếp với khách quốc tế.</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {t('Thương lượng giá lô nhỏ Micro-B2B trực tiếp với khách quốc tế.', 'Negotiate Micro-B2B batch pricing directly with international buyers.')}
+          </p>
         </div>
-        <button type="button" aria-label="Tải lại danh sách RFQ" onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
+        <button type="button" aria-label={t('Tải lại danh sách RFQ', 'Reload RFQ list')} onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
           <RefreshCw size={16} />
         </button>
       </header>
 
       <div className="space-y-3">
         {loading ? (
-          <div className="card-glass p-6 text-sm text-slate-500">Đang tải RFQ…</div>
+          <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải RFQ…', 'Loading RFQs…')}</div>
         ) : inquiries.length === 0 ? (
-          <div className="card-glass p-8 text-center text-sm text-slate-500">Chưa có yêu cầu báo giá sỉ nào.</div>
+          <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Chưa có yêu cầu báo giá sỉ nào.', 'No wholesale quote requests yet.')}</div>
         ) : (
           inquiries.map((inq) => {
             const d = drafts[inq._id] || {};
-            const meta = statusMeta[inq.status] || { label: inq.status, cls: 'bg-slate-100 text-slate-700' };
+            const meta = statusMeta[inq.status];
+            const statusLabel = meta ? meta[lang] : inq.status;
+            const statusCls = meta ? meta.cls : 'bg-slate-100 text-slate-700';
             const previewPrice = Number(d.quotedUnitPriceUSD ?? inq.quotedUnitPriceUSD ?? inq.targetUnitPriceUSD ?? 0);
             const estimatedTotal = previewPrice > 0 ? previewPrice * Number(inq.requestedQty || 0) : 0;
 
@@ -96,53 +120,63 @@ export default function SellerInquiriesPanel() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">{inq.productName}</h2>
-                    <div className="text-slate-500">{inq.buyerName} ({inq.buyerEmail}) · Thị trường: <strong>{inq.destinationCountry}</strong></div>
+                    <div className="text-slate-500">
+                      {inq.buyerName} ({inq.buyerEmail}) · {t('Thị trường', 'Market')}: <strong>{inq.destinationCountry}</strong>
+                    </div>
                   </div>
-                  <span className={`px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap ${meta.cls}`}>
-                    {meta.label}
+                  <span className={`px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap ${statusCls}`}>
+                    {statusLabel}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-4 text-slate-700">
-                  <span>Số lượng hỏi: <strong>{inq.requestedQty} sp</strong></span>
-                  <span>Giá mục tiêu: <strong>{inq.targetUnitPriceUSD ? `$${inq.targetUnitPriceUSD}/sp` : 'Thương lượng'}</strong></span>
-                  <span>Điều kiện: <strong>{inq.incoterms}</strong></span>
+                  <span>{t('Số lượng hỏi', 'Requested qty')}: <strong>{inq.requestedQty} {t('sp', 'units')}</strong></span>
+                  <span>
+                    {t('Giá mục tiêu', 'Target price')}:{' '}
+                    <strong>{inq.targetUnitPriceUSD ? `$${inq.targetUnitPriceUSD}/${t('sp', 'unit')}` : t('Thương lượng', 'Negotiable')}</strong>
+                  </span>
+                  <span>{t('Điều kiện', 'Incoterms')}: <strong>{inq.incoterms}</strong></span>
                   {estimatedTotal > 0 && (
                     <span className="text-brand-800">
-                      Tổng giá trị dự kiến: <strong>${estimatedTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                      {t('Tổng giá trị dự kiến', 'Estimated total')}:{' '}
+                      <strong>${estimatedTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                     </span>
                   )}
                 </div>
-                {inq.notes && <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">Ghi chú khách: {inq.notes}</p>}
+                {inq.notes && <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">{t('Ghi chú khách', 'Buyer note')}: {inq.notes}</p>}
 
                 {inq.status === 'quoted' && (
                   <p className="rounded-lg bg-sky-50 p-2.5 text-sky-900">
-                    Đã báo giá: <strong>${inq.quotedUnitPriceUSD}/sp</strong> (tổng <strong>${(inq.quotedUnitPriceUSD * inq.requestedQty).toFixed(2)}</strong>) · Giao hàng: <strong>{inq.leadTimeDays} ngày</strong> {inq.sellerNote && `· ${inq.sellerNote}`}
+                    {t('Đã báo giá', 'Quoted')}: <strong>${inq.quotedUnitPriceUSD}/{t('sp', 'unit')}</strong> ({t('tổng', 'total')}{' '}
+                    <strong>${(inq.quotedUnitPriceUSD * inq.requestedQty).toFixed(2)}</strong>) · {t('Giao hàng', 'Lead time')}:{' '}
+                    <strong>{inq.leadTimeDays} {t('ngày', 'days')}</strong> {inq.sellerNote && `· ${inq.sellerNote}`}
                   </p>
                 )}
 
                 {inq.status === 'accepted' && (
                   <p className="rounded-lg bg-emerald-50 p-2.5 text-emerald-900">
-                    Khách đã chốt giá: <strong>${inq.quotedUnitPriceUSD}/sp</strong> × {inq.requestedQty} sp = <strong>${(inq.quotedUnitPriceUSD * inq.requestedQty).toFixed(2)}</strong> · Tiến độ SX: <strong>{inq.leadTimeDays} ngày</strong>
+                    {t('Khách đã chốt giá', 'Buyer accepted quote')}: <strong>${inq.quotedUnitPriceUSD}/{t('sp', 'unit')}</strong> × {inq.requestedQty} {t('sp', 'units')} ={' '}
+                    <strong>${(inq.quotedUnitPriceUSD * inq.requestedQty).toFixed(2)}</strong> · {t('Tiến độ SX', 'Lead time')}:{' '}
+                    <strong>{inq.leadTimeDays} {t('ngày', 'days')}</strong>
                   </p>
                 )}
 
                 {['open', 'quoted'].includes(inq.status) && (
                   <div className="grid gap-3 sm:grid-cols-12 items-end pt-3 border-t border-slate-200">
                     <div className="sm:col-span-3">
-                      <label htmlFor={`rfq-price-${inq._id}`} className="block font-bold text-slate-700 mb-1">Giá báo (USD/sp)</label>
+                      <label htmlFor={`rfq-price-${inq._id}`} className="block font-bold text-slate-700 mb-1">{t('Giá báo (USD/sp)', 'Quoted Price (USD/unit)')}</label>
                       <input
                         id={`rfq-price-${inq._id}`}
                         type="number"
                         step="0.5"
                         min="1"
-                        placeholder="VD: 25"
+                        placeholder={t('VD: 25', 'e.g., 25')}
                         value={d.quotedUnitPriceUSD ?? inq.quotedUnitPriceUSD ?? inq.targetUnitPriceUSD ?? ''}
                         onChange={(e) => setDraft(inq._id, { quotedUnitPriceUSD: e.target.value })}
                         className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label htmlFor={`rfq-days-${inq._id}`} className="block font-bold text-slate-700 mb-1">Thời gian SX (ngày)</label>
+                      <label htmlFor={`rfq-days-${inq._id}`} className="block font-bold text-slate-700 mb-1">{t('Thời gian SX (ngày)', 'Lead Time (days)')}</label>
                       <input
                         id={`rfq-days-${inq._id}`}
                         type="number"
@@ -153,10 +187,10 @@ export default function SellerInquiriesPanel() {
                       />
                     </div>
                     <div className="sm:col-span-4">
-                      <label htmlFor={`rfq-note-${inq._id}`} className="block font-bold text-slate-700 mb-1">Ghi chú đóng gói / MOQ</label>
+                      <label htmlFor={`rfq-note-${inq._id}`} className="block font-bold text-slate-700 mb-1">{t('Ghi chú đóng gói / MOQ', 'Packaging / MOQ Note')}</label>
                       <input
                         id={`rfq-note-${inq._id}`}
-                        placeholder="VD: Đóng thùng carton 5 lớp…"
+                        placeholder={t('VD: Đóng thùng carton 5 lớp…', 'e.g., 5-ply export carton packaging…')}
                         value={d.sellerNote ?? inq.sellerNote ?? ''}
                         onChange={(e) => setDraft(inq._id, { sellerNote: e.target.value })}
                         className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
@@ -164,15 +198,15 @@ export default function SellerInquiriesPanel() {
                     </div>
                     <div className="sm:col-span-3 flex gap-1.5">
                       <button type="button" onClick={() => sendQuote(inq)} className="portal-primary flex-1 !py-1.5 justify-center whitespace-nowrap">
-                        {inq.status === 'quoted' ? 'Cập nhật giá' : 'Gửi báo giá'}
+                        {inq.status === 'quoted' ? t('Cập nhật giá', 'Update Quote') : t('Gửi báo giá', 'Send Quote')}
                       </button>
                       <button
                         type="button"
                         onClick={() => declineInquiry(inq)}
                         className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-2.5 py-1.5 font-bold text-rose-700 hover:bg-rose-50 whitespace-nowrap"
-                        title="Từ chối RFQ"
+                        title={t('Từ chối RFQ', 'Decline RFQ')}
                       >
-                        <XCircle size={13} /> Từ chối
+                        <XCircle size={13} /> {t('Từ chối', 'Decline')}
                       </button>
                     </div>
                   </div>
