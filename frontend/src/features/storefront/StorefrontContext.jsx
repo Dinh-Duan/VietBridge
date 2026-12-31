@@ -236,6 +236,29 @@ export function StorefrontProvider({ children }) {
           localStorage.setItem('vb_wishlist', JSON.stringify(valid));
           return valid;
         });
+
+        setRecentlyViewed((prev) => {
+          const seen = new Map();
+          for (const item of prev) {
+            const match = byId.get(String(item._id)) || bySlug.get(item.slug);
+            if (!match || seen.has(match.slug)) continue;
+            seen.set(match.slug, {
+              _id: match._id,
+              slug: match.slug,
+              name: match.name,
+              category: match.category,
+              priceUSD: match.priceUSD,
+              rating: match.rating,
+              originProvince: match.originProvince,
+              sellerName: match.sellerName,
+              sellerId: match.sellerId,
+              images: match.images?.slice(0, 1) || []
+            });
+          }
+          const next = [...seen.values()].slice(0, 8);
+          localStorage.setItem('vb_recent', JSON.stringify(next));
+          return next;
+        });
       })
       .catch(() => {});
   }, []);

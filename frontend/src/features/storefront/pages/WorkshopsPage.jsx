@@ -93,7 +93,10 @@ export default function WorkshopsPage() {
                   )}
                   <div className="mt-auto pt-3 border-t border-[#eceee4] flex items-center justify-between text-xs">
                     <span className="text-slate-600 tabular-nums">
-                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · <strong>{w.followerCount || 0}</strong> {vi ? 'theo dõi' : 'followers'} · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
+                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · <strong>{w.followerCount || 0}</strong> {vi ? 'theo dõi' : 'followers'}
+                      {w.productCount > 0 && w.minPriceUSD > 0 && (
+                        <> · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong></>
+                      )}
                     </span>
                     <span className="inline-flex items-center gap-1 font-semibold text-[#234c38]">
                       {w.isFollowing ? (vi ? 'Đang theo dõi' : 'Following') : (vi ? 'Xem xưởng' : 'Visit')} <ArrowRight size={14} />

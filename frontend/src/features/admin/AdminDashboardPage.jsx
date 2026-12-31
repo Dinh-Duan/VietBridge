@@ -711,15 +711,25 @@ export default function AdminDashboardPage({ activeTab }) {
               <FileDown className="w-3.5 h-3.5" /> {t('Xuất CSV', 'Export CSV')}
             </button>
             <button
-              onClick={() =>
+              onClick={() => {
+                const countryLbl = filters.country === 'all' ? t('Tất cả thị trường', 'All markets') : filters.country;
+                const catMap = {
+                  all: t('Tất cả danh mục', 'All categories'),
+                  handicrafts: t('Mây tre & Thủ công', 'Rattan & Handicrafts'),
+                  ceramics: t('Gốm sứ mỹ nghệ', 'Fine Ceramics'),
+                  coffee_tea: t('Cà phê & Trà đặc sản', 'Specialty Coffee & Tea'),
+                  silk_textiles: t('Lụa & Thổ cẩm', 'Silk & Textiles')
+                };
+                const catLbl = catMap[filters.category] || filters.category;
+                const utmLbl = filters.utmSource === 'all' ? t('Tất cả UTM', 'All UTM') : filters.utmSource;
                 openDrilldown(
                   filters,
                   t(
-                    `Đơn hàng (${filters.country} / ${filters.category} / ${filters.utmSource})`,
-                    `Orders (${filters.country} / ${filters.category} / ${filters.utmSource})`
+                    `Đơn hàng (${countryLbl} · ${catLbl} · ${utmLbl})`,
+                    `Orders (${countryLbl} · ${catLbl} · ${utmLbl})`
                   )
-                )
-              }
+                );
+              }}
               className="portal-primary !min-h-8 !py-1.5 !px-3.5 !text-xs whitespace-nowrap"
             >
               <Eye className="w-3.5 h-3.5" /> {t('Xem đơn hàng', 'View orders')}
@@ -736,7 +746,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 <div className="card-glass p-4">
                   <div className="text-xs font-medium text-slate-500">{t('Doanh thu xuất khẩu', 'Export revenue')}</div>
                   <div className="text-xl font-semibold text-[#1d4d3a] mt-1.5 tabular-nums">
-                    ${Number(data.kpis.totalRevenueUSD || 0).toLocaleString(locale)}
+                    ${Number(data.kpis.totalRevenueUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                   <div className="text-xs text-slate-500 mt-1">
                     {t('Ròng sau hoàn tiền', 'Net after refunds')}
@@ -751,7 +761,9 @@ export default function AdminDashboardPage({ activeTab }) {
                 </div>
                 <div className="card-glass p-4">
                   <div className="text-xs font-medium text-slate-500">{t('Giá trị đơn TB (AOV)', 'Avg order value (AOV)')}</div>
-                  <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">${data.kpis.avgOrderValueUSD}</div>
+                  <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">
+                    ${Number(data.kpis.avgOrderValueUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
                   <div className="text-xs text-slate-500 mt-1">
                     {t('Tính theo doanh thu ròng', 'Based on net revenue')}
                   </div>
@@ -1437,17 +1449,22 @@ export default function AdminDashboardPage({ activeTab }) {
               <div className="space-y-2.5">
                 {drilldown.orders.map((o) => {
                   const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
+                  const localDecimals = ['VND', 'JPY', 'KRW'].includes(o.currency) ? 0 : 2;
+                  const localFormatted = Number(o.totalLocal || 0).toLocaleString('en-US', {
+                    minimumFractionDigits: localDecimals,
+                    maximumFractionDigits: localDecimals
+                  });
                   return (
-                    <div key={o._id} className="p-3.5 rounded-xl border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2">
-                      <div>
+                    <div key={o._id} className="p-3.5 rounded-xl border border-slate-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="min-w-0">
                         <div className="font-mono font-bold text-slate-900">
                           {o.orderNumber} • {o.destinationCountry} ({o.carrier})
                         </div>
-                        <div className="text-slate-500">
+                        <div className="text-slate-500 truncate">
                           {o.buyerName} • UTM: {o.utm?.source} • {t('Thông quan ước tính:', 'Est. customs:')} {o.customsHours}h
                         </div>
                       </div>
-                      <div className="text-right space-y-0.5">
+                      <div className="sm:text-right shrink-0 space-y-0.5">
                         {Number(o.refundedUSD || 0) > 0 ? (
                           <>
                             <div className="font-semibold text-[#1d4d3a] tabular-nums">
@@ -1456,12 +1473,12 @@ export default function AdminDashboardPage({ activeTab }) {
                               {t('Còn', 'Net')} ${Number(o.netUSD ?? Math.max(0, o.totalUSD - o.refundedUSD)).toFixed(2)}
                             </div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
-                              ({o.totalLocal.toLocaleString(locale)} {o.currency})
+                              ({localFormatted} {o.currency})
                             </div>
                           </>
                         ) : (
                           <div className="font-semibold text-[#1d4d3a] tabular-nums">
-                            {t('Đã thu', 'Collected')} ${Number(o.totalUSD || 0).toFixed(2)} ({o.totalLocal.toLocaleString(locale)} {o.currency})
+                            {t('Đã thu', 'Collected')} ${Number(o.totalUSD || 0).toFixed(2)} ({localFormatted} {o.currency})
                           </div>
                         )}
                         {o.status !== 'cancelled' && !['failed','pending'].includes(o.postCheckout?.documentStatus) && <a href={`/api/documents/${docNum}/pdf`} className="text-brand-600 font-bold hover:underline inline-flex items-center gap-1">

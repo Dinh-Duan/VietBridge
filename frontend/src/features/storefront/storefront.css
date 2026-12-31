@@ -67,6 +67,17 @@
   outline: none;
 }
 
+.vb-shop input[type='number'].shop-composite-input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.vb-shop input[type='number'].shop-composite-input::-webkit-inner-spin-button,
+.vb-shop input[type='number'].shop-composite-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .shop-account-actions {
   display: none;
 }

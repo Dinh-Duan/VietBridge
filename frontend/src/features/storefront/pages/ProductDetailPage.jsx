@@ -330,13 +330,14 @@ export default function ProductDetailPage() {
                 <button type="button" aria-label={lang === 'vi' ? 'Giảm số lượng' : 'Decrease quantity'} disabled={orderQty <= 1} onClick={() => setQty(orderQty - 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">−</button>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={stock || 1}
                   value={orderQty}
                   disabled={!stock}
                   aria-label={lang === 'vi' ? 'Số lượng' : 'Quantity'}
                   onChange={(e) => setQty(Math.max(1, Math.min(stock, Math.floor(Number(e.target.value) || 1))))}
-                  className="shop-composite-input w-14 text-center text-sm font-bold focus:outline-none"
+                  className="shop-composite-input w-12 text-center text-sm font-bold tabular-nums focus:outline-none"
                 />
                 <button type="button" aria-label={lang === 'vi' ? 'Tăng số lượng' : 'Increase quantity'} disabled={orderQty >= stock} onClick={() => setQty(orderQty + 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">+</button>
               </div>

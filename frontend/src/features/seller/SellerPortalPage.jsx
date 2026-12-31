@@ -703,7 +703,7 @@ export default function SellerPortalPage({ section }) {
             <table role="table" className="portal-responsive-table w-full text-left text-xs lg:min-w-[740px]">
               <thead className="sr-only border-b border-slate-200 bg-slate-50 font-medium text-slate-600 lg:not-sr-only">
                 <tr>
-                  <th className="p-3">{t('SKU / Mã HS', 'SKU / HS Code')}</th>
+                  <th className="p-3 whitespace-nowrap">{t('SKU / Mã HS', 'SKU / HS Code')}</th>
                   <th className="p-3">{t('Sản phẩm', 'Product')}</th>
                   <th className="p-3">{t('Giá (USD)', 'Price (USD)')}</th>
                   <th className="p-3">{t('Cân / Kích thước', 'Weight / Dimensions')}</th>
