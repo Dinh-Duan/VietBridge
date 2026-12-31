@@ -58,10 +58,15 @@ export default function ProductCard({ product }) {
           ) : (
             <span className="truncate">{product.originProvince} · {product.sellerName}</span>
           )}
-          <span className="inline-flex shrink-0 items-center gap-0.5 font-bold text-amber-600">
-            <Star size={12} className="fill-amber-400 text-amber-500" />
-            {Number(product.rating || 4.8).toFixed(1)}
-          </span>
+          {Number(product.reviewCount || 0) > 0 && Number(product.rating || 0) > 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold tabular-nums text-amber-700">
+              <Star size={12} className="fill-amber-400 text-amber-500" aria-hidden="true" />
+              {Number(product.rating).toFixed(1)}
+              <span className="font-normal text-slate-500">({product.reviewCount})</span>
+            </span>
+          ) : (
+            <span className="shrink-0 text-xs text-slate-400">{vi ? 'Mới' : 'New'}</span>
+          )}
         </div>
         <h3 className="mb-3 mt-1 text-sm font-bold leading-snug sm:text-base">
           <Link to={to} className="line-clamp-2 hover:text-brand-700 hover:underline">{title}</Link>

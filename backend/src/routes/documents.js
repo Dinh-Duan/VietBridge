@@ -18,6 +18,20 @@ function canReadOrder(user, order) {
 
 const documentRoles = requireRoles('customer', 'operator', 'admin');
 
+// Public list of recent signed certificate numbers from DB (for verification quick-fill)
+router.get('/samples', async (req, res) => {
+  try {
+    const docs = await CustomsDocument.find({})
+      .sort({ signedAt: -1, createdAt: -1 })
+      .limit(3)
+      .select('docNumber')
+      .lean();
+    res.json({ docNumbers: docs.map((d) => d.docNumber) });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // Get or lazily sign customs document for an order
 router.get('/order/:orderId', requireAuth, documentRoles, async (req, res) => {
   try {

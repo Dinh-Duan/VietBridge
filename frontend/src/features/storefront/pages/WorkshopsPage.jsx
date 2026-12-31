@@ -1,21 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, MapPin, ShieldCheck, Star, Store, Users } from 'lucide-react';
+import { ArrowRight, MapPin, ShieldCheck, Star, Store } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
-import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
+import { apiRequest } from '../../../utils/api.js';
 
 export default function WorkshopsPage() {
   const { lang, t, formatPrice } = useStorefront();
   const vi = lang === 'vi';
   const [workshops, setWorkshops] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    apiRequest('/api/workshops')
-      .then((d) => setWorkshops(d.workshops || []))
-      .catch(() => setWorkshops([]))
-      .finally(() => setLoading(false));
-  }, []);
+    const controller = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    apiRequest('/api/workshops', { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setWorkshops(data.workshops || []); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [attempt]);
 
   return (
     <div className="shop-container py-8 sm:py-12 space-y-6">
@@ -32,39 +38,49 @@ export default function WorkshopsPage() {
       </div>
 
       {loading ? (
-        <p className="shop-panel p-8 text-sm text-slate-500">{vi ? 'Đang tải danh sách xưởng…' : 'Loading workshops…'}</p>
+        <p role="status" className="shop-panel p-8 text-sm text-slate-500">{vi ? 'Đang tải danh sách xưởng…' : 'Loading workshops…'}</p>
+      ) : failed ? (
+        <div className="shop-panel space-y-3 p-6">
+          <p role="alert">{vi ? 'Chưa tải được danh sách xưởng.' : 'Workshops could not be loaded.'}</p>
+          <button type="button" onClick={() => setAttempt((value) => value + 1)} className="shop-button-outline">{vi ? 'Thử lại' : 'Retry'}</button>
+        </div>
+      ) : workshops.length === 0 ? (
+        <p className="shop-panel p-6">{vi ? 'Chưa có xưởng trong danh bạ.' : 'No workshops are listed yet.'}</p>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {workshops.map((w) => {
-            const fallback = getFallbackProductImage(w.categories?.[0]);
             return (
               <Link
                 key={w._id}
                 to={`/${lang}/workshops/${w._id}`}
                 className="shop-panel group overflow-hidden flex flex-col hover:border-brand-600 transition"
               >
-                <div className="aspect-[16/9] overflow-hidden bg-[#ebe9df]">
-                  <img
-                    src={w.coverImage || fallback}
-                    onError={(e) => { if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback; }}
-                    alt=""
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
-                </div>
+                {w.workshopBanner && (
+                  <div className="aspect-[16/9] overflow-hidden bg-[#ebe9df]">
+                    <img src={w.workshopBanner} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  </div>
+                )}
                 <div className="p-4 flex flex-1 flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                       <MapPin size={13} /> {w.originProvince}
                     </span>
                     <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums text-amber-700">
-                      <Star size={13} className="fill-amber-400 text-amber-500" /> {Number(w.avgRating || 0).toFixed(1)}
+                      {w.avgRating !== null && w.avgRating !== undefined && Number(w.reviewCount || 0) > 0 ? (
+                        <>
+                          <Star size={13} className="fill-amber-400 text-amber-500" /> {Number(w.avgRating).toFixed(1)}
+                          <span className="font-normal text-slate-500">({w.reviewCount})</span>
+                        </>
+                      ) : (
+                        <span className="font-normal text-slate-400">{vi ? 'Chưa có đánh giá' : 'No reviews'}</span>
+                      )}
                     </span>
                   </div>
                   <h2 className="text-base font-semibold text-slate-900 flex items-center gap-1.5">
                     <Store size={16} className="text-[#234c38] shrink-0" /> {w.sellerName}
                   </h2>
                   <p className="text-xs text-slate-600 line-clamp-2">
-                    {w.workshopBio?.[lang] || (vi ? 'Xưởng thủ công đạt chuẩn xuất khẩu quốc tế.' : 'Export-grade Vietnamese craft workshop.')}
+                    {w.workshopBio?.[lang]}
                   </p>
                   {w.categories?.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
@@ -77,7 +93,7 @@ export default function WorkshopsPage() {
                   )}
                   <div className="mt-auto pt-3 border-t border-[#eceee4] flex items-center justify-between text-xs">
                     <span className="text-slate-600 tabular-nums">
-                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
+                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · <strong>{w.followerCount || 0}</strong> {vi ? 'theo dõi' : 'followers'} · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1 font-semibold text-[#234c38]">
                       {w.isFollowing ? (vi ? 'Đang theo dõi' : 'Following') : (vi ? 'Xem xưởng' : 'Visit')} <ArrowRight size={14} />

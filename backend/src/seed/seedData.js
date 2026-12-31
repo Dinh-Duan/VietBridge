@@ -14,10 +14,12 @@ import AuditLog from '../models/AuditLog.js';
 import Review from '../models/Review.js';
 import AffiliatePartner from '../models/AffiliatePartner.js';
 import AffiliateClick from '../models/AffiliateClick.js';
-import ProductQuestion from '../models/ProductQuestion.js';
 import WholesaleInquiry from '../models/WholesaleInquiry.js';
 import ReturnRequest from '../models/ReturnRequest.js';
 import Notification from '../models/Notification.js';
+import PayoutRequest from '../models/PayoutRequest.js';
+import Conversation from '../models/Conversation.js';
+import DirectMessage from '../models/DirectMessage.js';
 import { getExchangeRates } from '../services/exchangeRateService.js';
 import { createSignedCustomsDocument } from '../services/documentService.js';
 import { createPaymentSignature } from '../services/paymentService.js';
@@ -304,10 +306,10 @@ const CATEGORY_CATALOG = {
   handicrafts: {
     hsCode: '4602.12',
     images: [
-      'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1584589167171-541ce45f1eea?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=700&q=80'
+      '/images/products/handicrafts-lamp.jpg',
+      '/images/products/handicrafts-tray.jpg',
+      '/images/products/handicrafts-basket.jpg',
+      '/images/products/handicrafts-decor.jpg'
     ],
     items: [
       ['Phu Vinh Handwoven Rattan Pendant Lamp', 'Đèn thả mây tre đan Phú Vinh', 48, 0.85, [42, 42, 34]],
@@ -331,10 +333,9 @@ const CATEGORY_CATALOG = {
   ceramics: {
     hsCode: '6912.00',
     images: [
-      'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1610701596061-2ecf227e85b2?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1525974160448-038dacadcc71?auto=format&fit=crop&w=700&q=80'
+      '/images/products/ceramics-teapot.jpg',
+      '/images/products/ceramics-vase.jpg',
+      '/images/products/ceramics-tableware.jpg'
     ],
     items: [
       ['Bat Trang Celadon Crackle Glaze Teapot Set', 'Bộ ấm trà men rạn ngọc Bát Tràng', 74, 2.15, [32, 24, 18]],
@@ -358,10 +359,10 @@ const CATEGORY_CATALOG = {
   coffee_tea: {
     hsCode: '0901.21',
     images: [
-      'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1564890369478-c89ca6d9cde9?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1497935586351-b67a49e012bf?auto=format&fit=crop&w=700&q=80'
+      '/images/products/coffee-beans.jpg',
+      '/images/products/coffee-phin.jpg',
+      '/images/products/tea-shantuyet.jpg',
+      '/images/products/tea-lotus.jpg'
     ],
     items: [
       ['Cau Dat Single-Origin Arabica Whole Bean (500g)', 'Cà phê Arabica nguyên hạt Cầu Đất 500g', 26, 0.56, [22, 14, 9]],
@@ -385,10 +386,9 @@ const CATEGORY_CATALOG = {
   silk_textiles: {
     hsCode: '6214.10',
     images: [
-      'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80'
+      '/images/products/silk-scarf.jpg',
+      '/images/products/silk-pillow.jpg',
+      '/images/products/brocade-indigo.jpg'
     ],
     items: [
       ['Van Phuc 100% Mulberry Silk Scarf Hand-Dyed', 'Khăn choàng lụa tơ tằm Vạn Phúc nhuộm thủ công', 44, 0.14, [24, 16, 3]],
@@ -410,6 +410,49 @@ const CATEGORY_CATALOG = {
     ]
   }
 };
+
+function pickProductImages(catKey, nameEn, fallbackList, idx) {
+  const n = nameEn.toLowerCase();
+  let primary = fallbackList[idx % fallbackList.length];
+  if (catKey === 'handicrafts') {
+    if (n.includes('lamp') || n.includes('mirror') || n.includes('chime') || n.includes('candle')) {
+      primary = '/images/products/handicrafts-lamp.jpg';
+    } else if (n.includes('basket') || n.includes('banneton') || n.includes('cushion') || n.includes('bag')) {
+      primary = '/images/products/handicrafts-basket.jpg';
+    } else if (n.includes('tray') || n.includes('bowl') || n.includes('stand')) {
+      primary = '/images/products/handicrafts-tray.jpg';
+    } else {
+      primary = '/images/products/handicrafts-decor.jpg';
+    }
+  } else if (catKey === 'ceramics') {
+    if (n.includes('teapot') || n.includes('tea caddy') || n.includes('matcha') || n.includes('pitcher')) {
+      primary = '/images/products/ceramics-teapot.jpg';
+    } else if (n.includes('vase') || n.includes('plate') || n.includes('planter') || n.includes('incense') || n.includes('diffuser')) {
+      primary = '/images/products/ceramics-vase.jpg';
+    } else {
+      primary = '/images/products/ceramics-tableware.jpg';
+    }
+  } else if (catKey === 'coffee_tea') {
+    if (n.includes('phin') || n.includes('drip') || n.includes('cold brew') || n.includes('egg coffee')) {
+      primary = '/images/products/coffee-phin.jpg';
+    } else if (n.includes('lotus') || n.includes('jasmine') || n.includes('herbal') || n.includes('artichoke')) {
+      primary = '/images/products/tea-lotus.jpg';
+    } else if (n.includes('tea')) {
+      primary = '/images/products/tea-shantuyet.jpg';
+    } else {
+      primary = '/images/products/coffee-beans.jpg';
+    }
+  } else if (catKey === 'silk_textiles') {
+    if (n.includes('pillow') || n.includes('mask') || n.includes('scrunchie') || n.includes('napkin')) {
+      primary = '/images/products/silk-pillow.jpg';
+    } else if (n.includes('indigo') || n.includes('brocade') || n.includes('hemp') || n.includes('cushion') || n.includes('tote') || n.includes('clutch') || n.includes('passport') || n.includes('runner') || n.includes('cozy')) {
+      primary = '/images/products/brocade-indigo.jpg';
+    } else {
+      primary = '/images/products/silk-scarf.jpg';
+    }
+  }
+  return [primary];
+}
 
 function slugify(str) {
   return str
@@ -438,7 +481,10 @@ export async function runSeed({ force = false } = {}) {
       CustomsDocument.deleteMany({}),
       EventLog.deleteMany({}),
       EmailCampaign.deleteMany({}),
-      AuditLog.deleteMany({})
+      AuditLog.deleteMany({}),
+      PayoutRequest.deleteMany({}),
+      Conversation.deleteMany({}),
+      DirectMessage.deleteMany({})
     ]);
   }
 
@@ -543,11 +589,25 @@ export async function runSeed({ force = false } = {}) {
         country: b.country,
         timezone: cfg.timezone,
         shippingAddress: {
+          fullName: b.name,
           street: b.street,
           city: b.city,
           postalCode: b.postalCode,
+          country: b.country,
           phone: '+1-555-0148'
-        }
+        },
+        savedAddresses: [
+          {
+            label: 'Home',
+            fullName: b.name,
+            phone: '+1-555-0148',
+            street: b.street,
+            city: b.city,
+            postalCode: b.postalCode,
+            country: b.country,
+            isDefault: true
+          }
+        ]
       };
     })
   );
@@ -604,7 +664,7 @@ export async function runSeed({ force = false } = {}) {
         weightKg,
         dimensionsCm: { length: dims[0], width: dims[1], height: dims[2] },
         stock: 35 + Math.floor(rng() * 140),
-        images: [catData.images[idx % catData.images.length]],
+        images: pickProductImages(catKey, nameEn, catData.images, idx),
         tags: ['vietnam-export', catKey, seller.originProvince.toLowerCase(), `hs-${hsCode}`],
         rating: 0,
         reviewCount: 0,
@@ -661,7 +721,7 @@ export async function runSeed({ force = false } = {}) {
     },
     {
       code: 'JPTEA10',
-      description: { vi: 'Giảm 10% đặc sản Việt Nam giao tới Nhật & Hàn Quốc', en: '10% off Vietnamese specialties to Japan & Korea' },
+      description: { vi: 'Giảm 10% đặc sản Việt Nam giao tới Nhật, Hàn Quốc & Singapore', en: '10% off Vietnamese specialties to Japan, Korea & Singapore' },
       discountType: 'percent',
       discountValue: 10,
       minOrderUSD: 35,
@@ -794,6 +854,86 @@ export async function runSeed({ force = false } = {}) {
     const provider = rng() < 0.78 ? 'stripe_sandbox' : 'vietqr_dynamic';
     const ts = createdAt.getTime();
 
+    const voucherCode =
+      discountUSD > 0
+        ? ['US', 'CA'].includes(countryCode)
+          ? 'WELCOMEUS10'
+          : ['DE', 'FR', 'NL', 'GB', 'CH'].includes(countryCode)
+          ? 'EUCRAFT15'
+          : ['JP', 'KR', 'SG'].includes(countryCode)
+          ? 'JPTEA10'
+          : 'GLOBAL15'
+        : shippingFeeUSD === 0 && subtotalUSD >= 120
+        ? 'FREESHIP120'
+        : '';
+
+    const uniqueSellerIds = [...new Set(picked.map((x) => String(x.sellerId)))];
+    const readySellerIds = ['packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered'].includes(status)
+      ? uniqueSellerIds
+      : [];
+
+    const packedAt = new Date(ts + 16 * 3600 * 1000);
+    const customsStartAt = new Date(ts + 24 * 3600 * 1000);
+    const clearedAt = new Date(customsStartAt.getTime() + customsHours * 3600 * 1000);
+    const inTransitAt = new Date(clearedAt.getTime() + 4 * 3600 * 1000);
+    const deliveredAt = new Date(inTransitAt.getTime() + transitHours * 3600 * 1000);
+
+    const timeline = [
+      { status: 'paid', location: 'VietBridge Export Hub (HCMC)', note: 'Payment HMAC verified', timestamp: createdAt }
+    ];
+    if (status === 'cancelled') {
+      timeline.push({
+        status: 'cancelled',
+        location: 'VietBridge Export Hub (HCMC)',
+        note: 'Order cancelled prior to dispatch',
+        timestamp: new Date(ts + 6 * 3600 * 1000)
+      });
+    } else if (status === 'processing') {
+      timeline.push({
+        status: 'processing',
+        location: 'Vietnamese Craft Workshop',
+        note: 'Workshop preparing export packaging',
+        timestamp: new Date(ts + 4 * 3600 * 1000)
+      });
+    } else {
+      timeline.push({
+        status: 'packed',
+        location: 'VietBridge Export Hub (HCMC)',
+        note: 'Export carton sealed & weighed',
+        timestamp: packedAt
+      });
+      timeline.push({
+        status: 'customs_clearance',
+        location: countryCfg.customsHubName,
+        note: `Customs declaration submitted (${customsHours}h)`,
+        timestamp: customsStartAt
+      });
+      if (['cleared', 'in_transit', 'delivered'].includes(status)) {
+        timeline.push({
+          status: 'cleared',
+          location: countryCfg.customsHubName,
+          note: 'Customs cleared & released to carrier',
+          timestamp: clearedAt
+        });
+      }
+      if (['in_transit', 'delivered'].includes(status)) {
+        timeline.push({
+          status: 'in_transit',
+          location: `${carrierObj.name} Regional Hub`,
+          note: `In transit to ${buyer.shippingAddress.city}, ${countryCode}`,
+          timestamp: inTransitAt
+        });
+      }
+      if (status === 'delivered') {
+        timeline.push({
+          status: 'delivered',
+          location: `${buyer.shippingAddress.city}, ${countryCode}`,
+          note: `Delivered via ${carrierObj.name}`,
+          timestamp: deliveredAt
+        });
+      }
+    }
+
     seededOrders.push({
       orderNumber,
       userId: buyer._id,
@@ -809,6 +949,7 @@ export async function runSeed({ force = false } = {}) {
         phone: buyer.shippingAddress.phone
       },
       items: picked,
+      readySellerIds,
       destinationCountry: countryCode,
       currency: countryCfg.currency,
       exchangeRateAtOrder: rate,
@@ -823,36 +964,14 @@ export async function runSeed({ force = false } = {}) {
       importDutyUSD,
       vatUSD,
       discountUSD,
-      voucherCode: discountUSD > 0 ? 'WELCOMEUS10' : '',
+      voucherCode,
       totalUSD,
       totalLocal,
       shippingToOrderRatio,
       status,
       customsHours: isCancelled ? 0 : customsHours,
       transitHours: isCancelled ? 0 : transitHours,
-      timeline: [
-        { status: 'paid', location: 'VietBridge Export Hub (HCMC)', note: 'Payment HMAC verified', timestamp: createdAt },
-        ...(status !== 'cancelled' && status !== 'processing'
-          ? [
-              {
-                status: 'customs_clearance',
-                location: countryCfg.customsHubName,
-                note: `Customs declaration submitted (${customsHours}h)`,
-                timestamp: new Date(ts + 36 * 3600 * 1000)
-              }
-            ]
-          : []),
-        ...(status === 'delivered'
-          ? [
-              {
-                status: 'delivered',
-                location: `${buyer.shippingAddress.city}, ${countryCode}`,
-                note: `Delivered via ${carrierObj.name}`,
-                timestamp: new Date(ts + (customsHours + transitHours) * 3600 * 1000)
-              }
-            ]
-          : [])
-      ],
+      timeline,
       payment: {
         provider,
         sandboxRef: `SBX-${orderNumber}`,
@@ -874,6 +993,17 @@ export async function runSeed({ force = false } = {}) {
   }
 
   const insertedOrders = await Order.insertMany(seededOrders);
+
+  // Sync Voucher.usedCount strictly from real seeded Orders in DB
+  const voucherUsageAgg = await Order.aggregate([
+    { $match: { status: { $ne: 'cancelled' }, voucherCode: { $nin: ['', null] } } },
+    { $group: { _id: '$voucherCode', count: { $sum: 1 } } }
+  ]);
+  await Promise.all(
+    voucherUsageAgg.map((v) =>
+      Voucher.updateOne({ code: v._id }, { $set: { usedCount: v.count } })
+    )
+  );
 
   // Sign official RSA-2048 Customs Documents for the 35 most recent non-cancelled orders (others auto-generate on demand!)
   const recentOrders = [...insertedOrders]
@@ -1310,45 +1440,80 @@ export async function runSeed({ force = false } = {}) {
       en: 'Sa Pa Indigo Brocade Collective (Lao Cai) — natural indigo dyeing and hand embroidery by H’Mong & Red Dao artisans under fair-trade pricing.'
     }
   };
+  const uniqueBanners = {
+    'seller@vietbridge.vn': '/images/products/handicrafts-lamp.jpg',
+    'quangnam.craft@vietbridge.vn': '/images/products/handicrafts-tray.jpg',
+    'battrang.ceramic@vietbridge.vn': '/images/products/ceramics-teapot.jpg',
+    'chudau.pottery@vietbridge.vn': '/images/products/ceramics-vase.jpg',
+    'caudat.coffee@vietbridge.vn': '/images/workshops/workshop-coffee-tea.jpg',
+    'shantuyet.tea@vietbridge.vn': '/images/products/tea-shantuyet.jpg',
+    'vanphuc.silk@vietbridge.vn': '/images/products/silk-scarf.jpg',
+    'sapa.brocade@vietbridge.vn': '/images/products/brocade-indigo.jpg'
+  };
+  const uniqueMoq = {
+    'seller@vietbridge.vn': {
+      vi: 'Nhận đơn sỉ từ 5 sp, khắc thẻ thương hiệu từ 20 sp, giao hàng 7–10 ngày.',
+      en: 'Wholesale from 5 pcs, custom hangtags from 20 pcs, 7–10 day lead time.'
+    },
+    'quangnam.craft@vietbridge.vn': {
+      vi: 'Sỉ từ 5 bộ, tùy chỉnh kích thước từ 30 bộ, xử lý chống ẩm xuất khẩu.',
+      en: 'MOQ 5 sets, custom sizing from 30 sets, export moisture-treated.'
+    },
+    'battrang.ceramic@vietbridge.vn': {
+      vi: 'Sỉ từ 5 bộ trà/bát, đóng xốp đúc chống sốc, nhận men theo yêu cầu từ 25 bộ.',
+      en: 'MOQ 5 sets in molded export foam; custom glaze batches from 25 sets.'
+    },
+    'chudau.pottery@vietbridge.vn': {
+      vi: 'Sỉ từ 5 bình/đĩa vẽ lam, kèm hộp quà xuất khẩu, thời gian hoàn thiện 10–14 ngày.',
+      en: 'MOQ 5 hand-painted pieces with gift boxes, 10–14 day lead time.'
+    },
+    'caudat.coffee@vietbridge.vn': {
+      vi: 'Rang mới theo đơn từ 5 gói, đóng van 1 chiều 250g/500g/1kg, giao 3–5 ngày.',
+      en: 'Roasted to order from 5 bags in one-way valve pouches, 3–5 day dispatch.'
+    },
+    'shantuyet.tea@vietbridge.vn': {
+      vi: 'Sỉ từ 5 hộp thiếc/túi zip bạc, hỗ trợ nhãn phụ tiếng Anh/Nhật từ 20 hộp.',
+      en: 'MOQ 5 tins, English/Japanese export labels available from 20 tins.'
+    },
+    'vanphuc.silk@vietbridge.vn': {
+      vi: 'Sỉ từ 5 khăn/vỏ gối lụa, kèm hộp giấy mỹ thuật, nhuộm màu riêng từ 15 chiếc.',
+      en: 'MOQ 5 silk pieces in presentation boxes, custom dye lots from 15 pcs.'
+    },
+    'sapa.brocade@vietbridge.vn': {
+      vi: 'Sỉ từ 5 sản phẩm thổ cẩm nhuộm chàm, hoàn thiện thêu tay trong 7–12 ngày.',
+      en: 'MOQ 5 hand-embroidered indigo pieces, 7–12 day artisan production.'
+    }
+  };
   const sellersForBio = await User.find({ role: 'seller' });
   for (const s of sellersForBio) {
     s.workshopBio = uniqueBios[s.email] || {
       vi: `${s.shopName} tại ${s.originProvince} — xưởng thủ công đạt chuẩn xuất khẩu.`,
       en: `${s.shopName} in ${s.originProvince} — export-ready Vietnamese craft workshop.`
     };
+    s.workshopBanner = uniqueBanners[s.email] || '/images/products/handicrafts-lamp.jpg';
+    s.moqPolicy = uniqueMoq[s.email] || {
+      vi: 'Nhận đơn sỉ từ 5 sản phẩm, đóng gói chuẩn xuất khẩu.',
+      en: 'Wholesale orders from 5 pieces with export-ready packaging.'
+    };
     await s.save();
   }
 
-  await ProductQuestion.deleteMany({});
-  const qaTemplates = [
-    { q: 'Does this ship with double-walled protective packaging for air freight?', a: 'Yes, every export carton uses protective inserts and double-walled corrugated Kraft boxes.' },
-    { q: 'Can we request custom logo tags for orders of 20+ pieces?', a: 'Yes. Submit a Wholesale RFQ from the product page and our workshop will quote MOQ and lead time.' },
-    {
-      q: 'Is the material treated for overseas humidity and EU/US import standards?',
-      a: 'Yes, our workshops finish and dry each batch to export standards so it ships safely across climates.',
-      ceramicsQ: 'Is the glaze food-safe and compliant with EU/US standards?',
-      ceramicsA: 'Yes, all tableware glazes are lead-free, kiln-fired above 1,200°C, and suitable for daily food use.'
-    }
-  ];
-  const qaDocs = [];
-  for (let i = 0; i < 12; i++) {
-    const prod = products[i % products.length];
-    const asker = buyers[i % buyers.length];
-    const tpl = qaTemplates[i % qaTemplates.length];
-    const qText = prod.category === 'ceramics' && tpl.ceramicsQ ? tpl.ceramicsQ : tpl.q;
-    const aText = prod.category === 'ceramics' && tpl.ceramicsA ? tpl.ceramicsA : tpl.a;
-    qaDocs.push({
-      productId: prod._id,
-      askerId: asker._id,
-      askerName: asker.name,
-      question: qText,
-      answer: i < 9 ? aText : '',
-      answeredByName: i < 9 ? prod.sellerName : '',
-      answeredByRole: i < 9 ? 'seller' : '',
-      answeredAt: i < 9 ? new Date(nowMs - (i + 1) * 86400_000) : null
-    });
+  // Seed realistic workshop followers & wishlist items in DB across buyers
+  const sellerIdsAll = sellersForBio.map((s) => s._id);
+  for (let bIdx = 0; bIdx < buyers.length; bIdx++) {
+    const followed = [
+      sellerIdsAll[bIdx % sellerIdsAll.length],
+      sellerIdsAll[(bIdx + 2) % sellerIdsAll.length],
+      sellerIdsAll[(bIdx + 5) % sellerIdsAll.length]
+    ];
+    const wishlist = bIdx === 0
+      ? [products[0]._id, products[16]._id, products[48]._id]
+      : [products[(bIdx * 3) % products.length]._id];
+    await User.updateOne(
+      { _id: buyers[bIdx]._id },
+      { $set: { followedWorkshops: followed, wishlist } }
+    );
   }
-  await ProductQuestion.insertMany(qaDocs);
 
   await WholesaleInquiry.deleteMany({});
   const demoBuyer = buyers[0];
@@ -1426,8 +1591,154 @@ export async function runSeed({ force = false } = {}) {
     }
   ]);
 
+  // 13. Seed Payout Requests so Seller Finance & Admin Payouts show real DB records
+  await PayoutRequest.deleteMany({});
+  const payoutSeeds = [
+    {
+      seller: sellersForBio[0],
+      amountUSD: 240.0,
+      bankName: 'Vietcombank',
+      accountNo: '0011004567890',
+      accountHolder: 'LE VAN HUNG',
+      note: 'Đối soát doanh thu đợt 1 tháng 12',
+      status: 'paid',
+      resolutionNote: 'Đã chuyển khoản thành công qua lệnh FT261201',
+      resolvedByName: adminUser.name,
+      resolvedAt: new Date(nowMs - 10 * 86400_000),
+      createdAt: new Date(nowMs - 12 * 86400_000)
+    },
+    {
+      seller: sellersForBio[2],
+      amountUSD: 185.5,
+      bankName: 'Techcombank',
+      accountNo: '19034567890123',
+      accountHolder: 'VU DUC ANH',
+      note: 'Rút doanh thu đơn gốm xuất Nhật & EU',
+      status: 'approved',
+      resolutionNote: 'Đã duyệt đối soát, chờ giải ngân đợt kế tiếp',
+      resolvedByName: adminUser.name,
+      resolvedAt: new Date(nowMs - 2 * 86400_000),
+      createdAt: new Date(nowMs - 3 * 86400_000)
+    },
+    {
+      seller: sellersForBio[4],
+      amountUSD: 145.0,
+      bankName: 'MB Bank',
+      accountNo: '0987654321098',
+      accountHolder: 'NGUYEN QUOC BAO',
+      note: 'Đối soát lô cà phê Cầu Đất tháng 12',
+      status: 'pending',
+      createdAt: new Date(nowMs - 1 * 86400_000)
+    },
+    {
+      seller: sellersForBio[6],
+      amountUSD: 160.0,
+      bankName: 'BIDV',
+      accountNo: '21510002345678',
+      accountHolder: 'BUI THANH TAM',
+      note: 'Đối soát doanh thu khăn lụa Vạn Phúc',
+      status: 'paid',
+      resolutionNote: 'Đã hoàn tất chuyển khoản',
+      resolvedByName: adminUser.name,
+      resolvedAt: new Date(nowMs - 5 * 86400_000),
+      createdAt: new Date(nowMs - 7 * 86400_000)
+    }
+  ].filter((p) => p.seller);
+
+  const seededPayouts = await PayoutRequest.insertMany(
+    payoutSeeds.map((p) => ({
+      sellerId: p.seller._id,
+      sellerName: p.seller.shopName || p.seller.name,
+      amountUSD: p.amountUSD,
+      bankName: p.bankName,
+      accountNo: p.accountNo,
+      accountHolder: p.accountHolder,
+      note: p.note,
+      status: p.status,
+      resolutionNote: p.resolutionNote || '',
+      resolvedByName: p.resolvedByName || '',
+      resolvedAt: p.resolvedAt || null,
+      createdAt: p.createdAt,
+      updatedAt: p.resolvedAt || p.createdAt
+    }))
+  );
+
+  // 14. Seed 1-on-1 Buyer <-> Workshop Conversations & Direct Messages
+  await DirectMessage.deleteMany({});
+  await Conversation.deleteMany({});
+  const chatPairs = [
+    {
+      buyer: demoBuyer,
+      seller: sellersForBio[0],
+      product: products.find((p) => String(p.sellerId) === String(sellersForBio[0]?._id)) || products[0],
+      buyerMsg: 'Hi! Are the Phu Vinh rattan lamps moisture-treated for humid coastal interiors in New York?',
+      sellerReply: 'Hello Emily, yes — every rattan lampshade is kiln-dried and sealed with natural moisture protection before export packing.'
+    },
+    {
+      buyer: demoBuyer,
+      seller: sellersForBio[2],
+      product: products.find((p) => String(p.sellerId) === String(sellersForBio[2]?._id)) || products[16],
+      buyerMsg: 'Can we order 10 celadon teapot sets with custom gift sleeves for our studio clients?',
+      sellerReply: 'Certainly. We pack each teapot set in molded foam and can prepare custom gift sleeves within 7–10 days.'
+    },
+    {
+      buyer: buyers[3] || demoBuyer,
+      seller: sellersForBio[0],
+      product: products.find((p) => String(p.sellerId) === String(sellersForBio[0]?._id) && p.slug !== products[0].slug) || products[1],
+      buyerMsg: 'Guten Tag! Do you include HS 4602.12 commercial invoices for EU customs clearance?',
+      sellerReply: 'Yes, every order includes a signed Commercial Invoice and Packing List with HS 4602.12 and QR verification.'
+    }
+  ].filter((c) => c.buyer && c.seller && c.product);
+
+  let seededMsgCount = 0;
+  for (let idx = 0; idx < chatPairs.length; idx++) {
+    const pair = chatPairs[idx];
+    const t1 = new Date(nowMs - (idx + 2) * 3600 * 1000 * 6);
+    const t2 = new Date(t1.getTime() + 25 * 60 * 1000);
+    const conv = await Conversation.create({
+      buyerId: pair.buyer._id,
+      sellerId: pair.seller._id,
+      lastMessageText: pair.sellerReply,
+      lastMessageAt: t2,
+      lastSenderId: pair.seller._id,
+      unreadByBuyer: idx === 0 ? 1 : 0,
+      unreadBySeller: 0
+    });
+    await DirectMessage.insertMany([
+      {
+        conversationId: conv._id,
+        senderId: pair.buyer._id,
+        senderRole: 'customer',
+        senderName: pair.buyer.name,
+        body: pair.buyerMsg,
+        productRef: {
+          productId: pair.product._id,
+          slug: pair.product.slug,
+          nameEn: pair.product.name.en,
+          nameVi: pair.product.name.vi,
+          priceUSD: pair.product.priceUSD,
+          image: pair.product.images?.[0] || ''
+        },
+        readAt: t2,
+        createdAt: t1,
+        updatedAt: t1
+      },
+      {
+        conversationId: conv._id,
+        senderId: pair.seller._id,
+        senderRole: 'seller',
+        senderName: pair.seller.shopName || pair.seller.name,
+        body: pair.sellerReply,
+        readAt: idx === 0 ? null : t2,
+        createdAt: t2,
+        updatedAt: t2
+      }
+    ]);
+    seededMsgCount += 2;
+  }
+
   console.log(
-    `[Seed] Complete! Products: ${products.length} | Orders: ${insertedOrders.length} | Events: ${eventDocs.length} | Emails: ${emailDocs.length} | Reviews: ${reviewDocs.length} | QA: ${qaDocs.length} | RFQs: ${rfqDocs.length} | Returns: ${returnDocs.length} | Affiliates: ${partnerSeeds.length} | Audits: ${expandedAudits.length + 1}`
+    `[Seed] Complete! Products: ${products.length} | Orders: ${insertedOrders.length} | Events: ${eventDocs.length} | Emails: ${emailDocs.length} | Reviews: ${reviewDocs.length} | RFQs: ${rfqDocs.length} | Returns: ${returnDocs.length} | Payouts: ${seededPayouts.length} | Chats: ${chatPairs.length} (${seededMsgCount} msgs) | Affiliates: ${partnerSeeds.length} | Audits: ${expandedAudits.length + 1}`
   );
 }
 

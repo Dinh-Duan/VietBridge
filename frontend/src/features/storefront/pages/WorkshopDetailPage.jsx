@@ -13,15 +13,24 @@ export default function WorkshopDetailPage() {
   const vi = lang === 'vi';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    apiRequest(`/api/workshops/${encodeURIComponent(sellerId)}`)
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [sellerId]);
+    setLoadError('');
+    apiRequest(`/api/workshops/${encodeURIComponent(sellerId)}`, { signal: controller.signal })
+      .then((next) => { if (!controller.signal.aborted) setData(next); })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setData(null);
+        if (err.status !== 404) setLoadError('failed');
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [sellerId, attempt]);
 
   const toggleFollow = async () => {
     if (!requireBuyerAuth('theo dõi xưởng và làng nghề', 'follow workshops')) return;
@@ -63,7 +72,10 @@ export default function WorkshopDetailPage() {
   if (!data?.workshop) {
     return (
       <div className="shop-container py-12 text-center space-y-4">
-        <h1 className="shop-title text-3xl">{vi ? 'Không tìm thấy xưởng' : 'Workshop not found'}</h1>
+        <h1 className="shop-title text-3xl">
+          {loadError ? (vi ? 'Chưa tải được thông tin xưởng' : 'Workshop could not be loaded') : (vi ? 'Không tìm thấy xưởng' : 'Workshop not found')}
+        </h1>
+        {loadError && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="shop-button-outline mr-2">{vi ? 'Thử lại' : 'Retry'}</button>}
         <Link to={`/${lang}/workshops`} className="shop-button">{vi ? 'Xem danh bạ xưởng' : 'All workshops'}</Link>
       </div>
     );
@@ -92,9 +104,12 @@ export default function WorkshopDetailPage() {
             <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
               <MapPin size={13} /> {workshop.originProvince}, Vietnam
             </span>
-            <span className="inline-flex items-center gap-1 font-bold text-amber-600">
-              <Star size={14} className="fill-amber-400 text-amber-500" /> {workshop.avgRating} / 5
-            </span>
+            {workshop.avgRating !== null && workshop.avgRating !== undefined && Number(workshop.reviewCount || 0) > 0 && (
+              <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-amber-700">
+                <Star size={14} className="fill-amber-400 text-amber-500" /> {Number(workshop.avgRating).toFixed(1)} / 5
+                <span className="font-normal text-slate-500">({workshop.reviewCount})</span>
+              </span>
+            )}
             <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
               <Users size={13} /> {workshop.followerCount || 0} {vi ? 'người theo dõi' : 'followers'}
             </span>

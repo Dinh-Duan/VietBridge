@@ -6,9 +6,10 @@ import { apiRequest } from '../../../utils/api.js';
 import { BrandLogo } from '../../../components/BrandLogo.jsx';
 
 export default function Footer() {
-  const { lang, t, country, showToast } = useStorefront();
+  const { lang, t, country, countries, showToast } = useStorefront();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
+  const marketCount = countries?.length || 0;
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -39,8 +40,8 @@ export default function Footer() {
           </Link>
           <p className="mt-3 max-w-xs text-xs leading-relaxed text-[#c9d9c7]">
             {vi
-              ? 'Hàng thủ công và đặc sản từ các làng nghề Việt Nam, xuất khẩu trực tiếp tới 12+ thị trường quốc tế.'
-              : 'Vietnamese crafts and specialties, shipped directly from verified workshops to 12+ global markets.'}
+              ? `Hàng thủ công và đặc sản từ các làng nghề Việt Nam, xuất khẩu trực tiếp tới ${marketCount > 0 ? `${marketCount} thị trường` : 'các thị trường'} quốc tế.`
+              : `Vietnamese crafts and specialties, shipped directly from verified workshops to ${marketCount > 0 ? `${marketCount} global markets` : 'global markets'}.`}
           </p>
         </div>
 

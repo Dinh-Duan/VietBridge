@@ -6,10 +6,10 @@ import { apiRequest } from '../../../utils/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 
 const categoryImages = {
-  handicrafts: 'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=600&q=80',
-  ceramics: 'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?auto=format&fit=crop&w=600&q=80',
-  coffee_tea: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=600&q=80',
-  silk_textiles: 'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17?auto=format&fit=crop&w=600&q=80'
+  handicrafts: '/images/products/handicrafts-lamp.jpg',
+  ceramics: '/images/products/ceramics-vase.jpg',
+  coffee_tea: '/images/products/coffee-phin.jpg',
+  silk_textiles: '/images/products/silk-scarf.jpg'
 };
 
 export default function HomePage() {
@@ -67,7 +67,7 @@ export default function HomePage() {
           </div>
           <Link to={`${prefix}/catalog?category=ceramics`} className="group relative block min-h-56 overflow-hidden bg-[#bd9d82] md:min-h-[27rem]">
             <img
-              src="https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=1200&q=80"
+              src="/images/products/ceramics-teapot.jpg"
               alt={vi ? 'Gốm sứ thủ công Bát Tràng xuất khẩu' : 'Vietnamese artisan ceramics for export'}
               onError={(e) => {
                 e.currentTarget.onerror = null;
