@@ -1,44 +1,179 @@
 # VietBridge Export
 
-VietBridge Export là đồ án môn **Thương mại điện tử (ECOM430984)** về xuất khẩu vi mô xuyên biên giới. Website kết nối các xưởng và làng nghề Việt Nam với khách quốc tế mua lẻ hoặc đặt lô nhỏ.
+**VietBridge Export — Nền tảng thương mại điện tử xuất khẩu vi mô xuyên biên giới (Cross-border Micro-export)**
 
-## Tính năng
+Hệ thống kết nối các xưởng và làng nghề Việt Nam với khách quốc tế mua lẻ (B2C) và tiểu thương đặt lô nhỏ (Micro-B2B): người mua biết trước tổng chi phí ước tính (**Landed Cost**) theo từng thị trường, còn xưởng, vận hành và quản trị xử lý trọn vòng đời đơn xuất khẩu, chứng từ hải quan ký số, hậu mãi, đối soát tài chính và phân tích BI trên cùng một nền tảng.
 
-- **Cửa hàng VI/EN** có tìm kiếm, lọc danh mục, giỏ hàng, giá theo số lượng và hiển thị giá bằng nhiều đồng tiền.
-- **Thanh toán mô phỏng** có báo giá theo nước nhận, hãng vận chuyển, điều kiện DDP/DAP và mã ưu đãi.
-- **Theo dõi đơn xuất khẩu** từ đóng gói đến giao hàng. Người mua có thể tải Commercial Invoice và Packing List dạng PDF, rồi xác minh chữ ký qua QR.
-- **Tiếp thị và phân tích** gồm chiến dịch UTM, SEO quốc tế, lập lịch email theo múi giờ và dashboard về doanh thu, bỏ giỏ và vận chuyển.
+## Mục lục
 
-## Các khu vực sử dụng
+- [Vấn đề và cách tiếp cận](#vấn-đề-và-cách-tiếp-cận)
+- [Tính năng chính](#tính-năng-chính)
+- [Kiến trúc](#kiến-trúc)
+- [Công nghệ](#công-nghệ)
+- [Khởi chạy nhanh](#khởi-chạy-nhanh)
+- [Phát triển và kiểm thử](#phát-triển-và-kiểm-thử)
+- [Cấu trúc repository](#cấu-trúc-repository)
+- [Tài liệu](#tài-liệu)
+- [Nhóm thực hiện](#nhóm-thực-hiện)
 
-| Khu vực | Đường dẫn | Chức năng |
+## Vấn đề và cách tiếp cận
+
+Xuất khẩu vi mô từ làng nghề Việt Nam ra thị trường quốc tế thường vướng ba điểm nghẽn: người mua không ước lượng được phí ship và thuế nhập khẩu trước khi thanh toán, đơn gộp nhiều xưởng khó đồng bộ đóng gói và chứng từ hải quan, và đội vận hành thiếu dữ liệu thực đo để đối soát tài chính lẫn tối ưu chuyển đổi. VietBridge Export tách hệ thống thành bốn lớp nghiệp vụ rõ ràng:
+
+| Lớp nghiệp vụ | Giải quyết bài toán | Cách triển khai |
 | --- | --- | --- |
-| Khách mua | `/vi`, `/en` | Xem sản phẩm, tạo tài khoản, mua hàng và theo dõi đơn cá nhân |
-| Seller | `/seller/login` | Quản lý sản phẩm, tồn kho và đơn hàng của xưởng |
-| Ops | `/operator/login` | Xử lý đơn xuất khẩu, cập nhật vận chuyển, thông quan và xác minh chứng từ |
-| Admin | `/admin/login` | Xem dashboard, quản lý tiếp thị, cấu hình và phân quyền |
+| **Storefront & Landed Cost** | Minh bạch tổng chi phí giao hàng xuyên biên giới | Báo giá theo 12 thị trường, 11 đồng tiền, 4 hãng vận chuyển, trọng lượng quy đổi bậc 0,5 kg, mã HS, ngưỡng De Minimis và DDP/DAP |
+| **Fulfillment & Chứng từ** | Đồng bộ nhiều xưởng và chuẩn hóa hồ sơ hải quan | Đóng gói nguyên tử từng xưởng (`readySellerIds`), xuất Commercial Invoice & Packing List PDF ký số RSA-2048 kèm QR xác minh |
+| **Hậu mãi & Đối soát** | Minh bạch hoàn tiền, phí sàn và chi trả cho xưởng | Phân bổ phí sàn 8%, hoa hồng Affiliate và hoàn tiền một phần/toàn bộ chính xác đến đơn vị cent; duyệt Payout theo quy trình |
+| **Tiếp thị & BI** | Đo lường hiệu quả kênh bán và chất lượng vận chuyển | SEO quốc tế (SSR `hreflang`/JSON-LD), UTM, Affiliate chống click ảo, email theo múi giờ và 8 biểu đồ ECharts lọc chéo |
 
-## Chạy trên máy local
+Hệ thống bao phủ trọn chuỗi giá trị: **Thu hút (SEO / UTM / Affiliate) → Khám phá & Thương lượng (Chat 1-1 / RFQ) → Báo giá Landed Cost → Checkout phục hồi lỗi → Đóng gói đa xưởng & Thông quan → Hậu mãi & Đổi trả → Đối soát & Payout → Phân tích BI**.
 
-Cần có Node.js, npm và MongoDB. Từ thư mục gốc, cài thư viện bằng `npm run install:all`. Tạo `backend/.env` từ [file cấu hình mẫu](backend/.env.example) rồi kiểm tra `MONGODB_URI`. Backend tự nạp dữ liệu minh họa khi cơ sở dữ liệu chưa có sản phẩm.
+## Tính năng chính
+
+- **Cửa hàng song ngữ & đa tiền tệ:** Hỗ trợ giao diện VI/EN (`/vi`, `/en`) và 11 đồng tiền (`USD`, `VND`, `EUR`, `GBP`, `JPY`, `AUD`, `CAD`, `SGD`, `KRW`, `CHF`, `AED`) lấy tỷ giá từ `open.er-api.com` (cache 6 giờ, tự chuyển bảng dự phòng khi ngoại tuyến).
+- **Bán lẻ & Bán sỉ vi mô (Micro-B2B):** Tìm kiếm autocomplete, lọc đa chiều, so sánh sản phẩm, wishlist, hồ sơ xưởng, đánh giá kèm ảnh, giá bậc sỉ (`tierPricing`), chat 1-1 realtime qua Socket.IO và luồng báo giá thương lượng **RFQ → Checkout**.
+- **Động cơ tính Landed Cost & Bản đồ hành trình:** Tính cước cho 12 thị trường và 4 hãng (`DHL`, `FedEx`, `UPS`, `EMS`) theo `max(cân thực, (D×R×C)/5000)` làm tròn bậc `0,5 kg`, thuế nhập khẩu theo đầu mã HS, ngưỡng De Minimis, VAT/GST, voucher, tùy chọn **DDP/DAP** và bản đồ tuyến vận chuyển `RouteMap`.
+- **Thanh toán mô phỏng & Chứng từ hải quan ký số:** Hỗ trợ cổng thẻ sandbox ký HMAC và VietQR; xuất bộ PDF 2 trang (Commercial Invoice & Packing List) có mã vạch Code128, mã QR và chữ ký số **RSA-2048** xác minh công khai tại `/verify`.
+- **Vận hành đơn nhiều xưởng & Hậu mãi:** Từng xưởng xác nhận sẵn sàng giao độc lập; Operator theo dõi thông quan (`customs_clearance → cleared → in_transit → delivered`), xác minh chứng từ và xử lý yêu cầu đổi trả/hoàn tiền kèm ảnh bằng chứng.
+- **Đối soát tài chính & Rút tiền (Payout):** Tính phí sàn 8%, phân bổ hoa hồng Affiliate và khấu trừ hoàn tiền khớp tuyệt đối đến từng cent; xưởng gửi yêu cầu rút tiền và Admin duyệt theo trạng thái `pending → approved → paid/rejected`.
+- **Tiếp thị số & SEO quốc tế:** Express tự chèn `hreflang`, `canonical`, Open Graph và JSON-LD (`Product`, `AggregateRating`) kèm `/sitemap.xml`, `/robots.txt`, landing page UTM, quản trị Voucher, Affiliate (kèm phát hiện click ảo) và lập lịch email theo múi giờ người nhận bằng `luxon`.
+- **Dashboard BI & Giám sát an toàn:** 8 biểu đồ ECharts lọc chéo (bản đồ thế giới, phí ship vs bỏ giỏ cửa sổ 30 phút, thời gian thông quan/vận chuyển thực đo vs SLA, xu hướng doanh thu, kênh UTM, cơ cấu tiền tệ, phễu chuyển đổi, heatmap email theo múi giờ), Drill-Down, xuất CSV và luồng cảnh báo bảo mật thời gian thực.
+
+## Kiến trúc
+
+Ứng dụng tổ chức theo kiến trúc **React SPA + Modular Express Monolith (ESM)** với lớp dịch vụ nghiệp vụ tách biệt và cầu nối thời gian thực Socket.IO.
+
+Các nguyên tắc kỹ thuật được giữ xuyên suốt trong mã nguồn:
+
+- **Đóng gói đa xưởng nguyên tử:** Dùng `readySellerIds` và `findOneAndUpdate` có điều kiện để chỉ chuyển đơn sang `packed` khi đủ toàn bộ xưởng; chặn bấm lặp, chặn xưởng ngoài đơn và chặn Ops nhảy cóc trạng thái.
+- **Checkout bền vững & phục hồi sau lỗi:** Kiểm soát `idempotencyKey`, hoàn kho và lượt voucher nếu lỗi trước khi lưu đơn; nếu lỗi ký chứng từ hoặc lên lịch email xảy ra sau khi lưu đơn, `checkoutRecoveryService` tự phục hồi khi replay, khi gọi retry thủ công, khi khởi động server và định kỳ mỗi 60 giây.
+- **Đối soát chính xác đến cent:** Tính toán bằng số nguyên cent kết hợp phân bổ phần dư lớn nhất; chống hoàn kho, hoàn tiền hoặc duyệt chi trùng lặp bằng cập nhật có điều kiện theo trạng thái.
+- **Bảo mật & Phân quyền:** JWT lưu trong cookie `HttpOnly` kèm xoay vòng Refresh Token (hash SHA-256), mật khẩu băm `bcryptjs`, RBAC 4 vai trò kiểm soát ở server, `helmet`, `express-rate-limit`, kiểm tra CSRF origin và lọc NoSQL/XSS; không ghi secret hoặc số tài khoản ngân hàng đầy đủ vào audit log.
+- **Cơ sở dữ liệu:** 20 Mongoose models (Người dùng & Xác thực 2, Danh mục & Tương tác 4, Chat realtime 2, Đơn hàng/Chứng từ/Hậu mãi 4, Giá & Tiếp thị 6, Phân tích & An toàn 2) phục vụ qua 16 nhóm REST API routes.
+
+## Công nghệ
+
+| Phần | Công nghệ |
+| --- | --- |
+| **Frontend** | React 18, Vite 6, React Router 7, Tailwind CSS 3, ECharts 5 (`echarts/core`), `world-atlas`, `topojson-client`, Lucide React, Socket.IO Client |
+| **Backend** | Node.js (ESM), Express 4, Mongoose 8, Socket.IO 4, Luxon, Multer |
+| **Cơ sở dữ liệu** | MongoDB (hoặc `mongodb-memory-server` tích hợp sẵn cho dev/demo) |
+| **Chứng từ & Mã hóa** | PDFKit, QRCode, `bwip-js` (Code128), Node Crypto (RSA-2048, HMAC-SHA256) |
+| **Bảo mật** | JWT + Refresh Token rotation (`cookie-parser`), `bcryptjs`, `helmet`, `express-rate-limit` |
+| **Kiểm thử** | Node.js native test scripts (E2E, fault-injection recovery, settlement, KPI, pagination) |
+
+## Khởi chạy nhanh
+
+**Yêu cầu:** Node.js (v18 trở lên) và npm. MongoDB là tùy chọn — ở môi trường dev hoặc khi đặt `USE_MEMORY_DB=true`, backend tự khởi chạy **MongoDB in-memory** và tự nạp dữ liệu minh họa khi cơ sở dữ liệu trống.
 
 ```bash
+git clone https://github.com/Dinh-Duan/VietBridge.git
+cd VietBridge
+npm run install:all
+cp backend/.env.example backend/.env
+```
+
+*(Trên Windows PowerShell, thay lệnh `cp` bằng `Copy-Item backend/.env.example backend/.env`.)*
+
+Kiểm tra `MONGODB_URI` trong `backend/.env` nếu dùng MongoDB cài sẵn, sau đó khởi chạy:
+
+```bash
+# Chế độ phát triển (Vite + Express chạy song song)
 npm run dev
 ```
 
-- Cửa hàng chạy tại [localhost:5173/vi](http://localhost:5173/vi).
-- API chạy tại [localhost:5000/api/health](http://localhost:5000/api/health).
-- Có thể chạy riêng từng phần bằng `npm run dev:frontend` và `npm run dev:backend`.
+Hoặc chạy bản build qua Express (khuyên dùng khi demo để bật tính năng chèn thẻ SSR SEO `hreflang` / JSON-LD):
 
-Để chạy bản build qua Express, dùng `npm run build` rồi `npm start`. Cửa hàng sẽ có tại [localhost:5000/vi](http://localhost:5000/vi).
+```powershell
+# Windows PowerShell
+npm run build
+$env:USE_MEMORY_DB = 'true'   # Bỏ dòng này nếu muốn dùng MongoDB theo backend/.env
+$env:PORT = '5000'
+$env:CLIENT_URL = 'http://localhost:5000'
+$env:PUBLIC_BASE_URL = 'http://localhost:5000'
+npm start
+```
 
-## Cấu trúc mã nguồn
+### Dịch vụ & Địa chỉ
 
-| Thư mục | Nội dung |
+| Dịch vụ | Chế độ `npm run dev` | Chế độ bản build (`npm start`) |
+| --- | --- | --- |
+| Cửa hàng (VI / EN) | http://localhost:5173/vi | http://localhost:5000/vi |
+| API Health Check | http://localhost:5000/api/health | http://localhost:5000/api/health |
+| Sitemap XML | http://localhost:5000/sitemap.xml | http://localhost:5000/sitemap.xml |
+| Xác minh chứng từ QR | http://localhost:5173/verify | http://localhost:5000/verify |
+
+## Phát triển và kiểm thử
+
+Chạy riêng từng thành phần hoặc nạp lại dữ liệu mẫu:
+
+```bash
+npm run dev:backend     # Chỉ chạy Express API + Socket.IO (port 5000)
+npm run dev:frontend    # Chỉ chạy Vite dev server (port 5173)
+npm run build           # Build production cho frontend
+npm run seed            # Nạp lại dữ liệu seed vào MongoDB
+```
+
+Dự án có 5 bộ kiểm thử tự động trong `scripts/` chạy trực tiếp bằng Node.js khi backend đang hoạt động:
+
+```bash
+# 1. Toàn luồng E2E (110 assertions: Auth, Storefront, RFQ, Checkout, PDF/QR, Ops, Returns, BI, SEO)
+node scripts/verify_e2e.mjs
+
+# 2. Tiêm lỗi & phục hồi Checkout (cần backend chạy với USE_MEMORY_DB=true ENABLE_CHECKOUT_TEST_HOOKS=true PORT=5098)
+node scripts/test_checkout_recovery.mjs
+
+# 3. Đối soát chính xác đến cent, hoàn tiền & khóa duyệt Payout (PORT=5097)
+node scripts/test_settlement_payouts.mjs
+
+# 4. KPI bỏ giỏ cửa sổ 30 phút & đo thời gian thông quan/vận chuyển thực tế (PORT=5096)
+node scripts/test_analytics_kpis.mjs
+
+# 5. Phân trang & lọc hàng đợi đơn hàng cho Operator và Admin
+node scripts/test_order_queue_pagination.mjs
+```
+
+**Phạm vi mô phỏng:** Thanh toán thẻ (`stripe_sandbox`), VietQR và trạng thái chuyển khoản rút tiền (`paid`) được mô phỏng nội bộ để chứng minh luồng toàn vẹn HMAC và sổ cái đối soát. Hệ thống email tính múi giờ thật bằng `luxon` và lưu trạng thái gửi trong MongoDB + Socket.IO (chưa gắn SMTP ngoài). Ảnh tải lên được lưu cục bộ trong `backend/uploads/` qua `multer`.
+
+## Cấu trúc repository
+
+```text
+vietbridge-export/
+├── backend/
+│   ├── .env.example          # Biến môi trường mẫu
+│   └── src/
+│       ├── config/           # Kết nối MongoDB/in-memory, khóa RSA-2048, đường dẫn
+│       ├── middleware/       # JWT/RBAC, Helmet, rate-limit, CSRF, sanitize
+│       ├── models/           # 20 Mongoose models
+│       ├── routes/           # 16 nhóm REST API + SSR SEO routes
+│       ├── services/         # Landed Cost, PDF/RSA, Recovery, Settlement, BI, Email, FX, Payment
+│       └── seed/             # Sinh dữ liệu minh họa xác định (seedData.js)
+├── frontend/
+│   └── src/
+│       ├── features/         # storefront, auth, documents, seller, ops, admin
+│       ├── components/       # EChartBox, BrandLogo, SessionLoading, ...
+│       ├── context/          # NoticeContext, PortalLangContext
+│       ├── i18n/             # Từ điển song ngữ VI/EN
+│       └── layouts/          # Khung giao diện và cấu hình cổng nội bộ
+├── scripts/                  # 5 bộ kiểm thử tự động (E2E, recovery, settlement, KPI, pagination)
+├── docs/                     # Tài liệu đồ án và kịch bản demo bảo vệ
+└── package.json              # Scripts điều phối monorepo (dev, build, start, seed, install:all)
+```
+
+## Tài liệu
+
+| Chủ đề | Liên kết |
 | --- | --- |
-| [`frontend/`](frontend) | React, Vite và Tailwind CSS. Các tính năng storefront, auth, admin, seller, ops và chứng từ nằm trong `src/features/`. |
-| [`backend/`](backend) | Express, MongoDB và Socket.IO. API, nghiệp vụ và mô hình dữ liệu nằm trong `src/`. |
-| [`docs/`](docs) | Tài liệu đồ án, sơ đồ và kịch bản bảo vệ. |
-| [`scripts/`](scripts) | Kịch bản kiểm tra tích hợp API. |
+| Tài liệu phân tích, thiết kế, kết quả kiểm thử & kịch bản bảo vệ | [docs/DO_AN_VIETBRIDGE_EXPORT.md](docs/DO_AN_VIETBRIDGE_EXPORT.md) |
+| Cấu hình biến môi trường mẫu | [backend/.env.example](backend/.env.example) |
+| Bộ kiểm thử tự động | [scripts/](scripts) |
 
-Xem thiết kế và phạm vi triển khai trong [tài liệu đồ án VietBridge Export](docs/DO_AN_VIETBRIDGE_EXPORT.md).
+## Nhóm thực hiện
+
+Đồ án môn **Thương mại điện tử (ECOM430984)**.
+
+| Vai trò | Họ tên |
+| --- | --- |
+| Sinh viên | Phan Đình Duẩn |
+| Sinh viên | Ngô Anh Bằng |
