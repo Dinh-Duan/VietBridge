@@ -17,6 +17,7 @@ const voucherSchema = new mongoose.Schema(
     applicableCountries: { type: [String], default: [] }, // empty = global
     utmCampaign: { type: String, default: '' },
     maxUses: { type: Number, default: 1000 },
+    restoredOrders: { type: [mongoose.Schema.Types.ObjectId], select: false, default: undefined },
     usedCount: { type: Number, default: 0 },
     expiresAt: { type: Date, required: true },
     isActive: { type: Boolean, default: true }

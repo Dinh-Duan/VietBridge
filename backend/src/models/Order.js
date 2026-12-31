@@ -12,7 +12,7 @@ const orderItemSchema = new mongoose.Schema(
     sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     sellerName: { type: String, required: true },
     originProvince: { type: String, required: true },
-    qty: { type: Number, required: true, min: 1 },
+    qty: { type: Number, required: true, min: 1, max: 200, validate: Number.isInteger },
     unitPriceUSD: { type: Number, required: true },
     lineTotalUSD: { type: Number, required: true },
     weightKg: { type: Number, required: true },
@@ -80,6 +80,7 @@ const orderSchema = new mongoose.Schema(
         'cleared',
         'in_transit',
         'delivered',
+        'lost',
         'cancelled'
       ],
       default: 'paid',
@@ -108,6 +109,23 @@ const orderSchema = new mongoose.Schema(
     idempotencyKey: { type: String, default: undefined },
     affiliateCode: { type: String, default: '', uppercase: true, trim: true, index: true },
     affiliateCommissionUSD: { type: Number, default: 0 },
+    inquiryId: { type: mongoose.Schema.Types.ObjectId, ref: 'WholesaleInquiry' },
+    cancellation: {
+      state: { type: String, enum: ['requested', 'declined', 'recovering', 'completed'] },
+      notificationPending: { type: Boolean, default: false },
+      reason: String,
+      requestedAt: Date,
+      recallResponses: [{
+        _id: false,
+        sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        canRecall: { type: Boolean, required: true },
+        respondedAt: { type: Date, required: true }
+      }],
+      resolvedAt: Date,
+      decisionNote: String,
+      refundUSD: Number,
+      refundedAt: Date
+    },
     cancelledAt: { type: Date, default: null },
     documentId: { type: mongoose.Schema.Types.ObjectId, ref: 'CustomsDocument', default: null },
     documentNumber: { type: String, default: '' },
@@ -127,6 +145,7 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+orderSchema.index({ inquiryId: 1 }, { unique: true, sparse: true });
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'items.sellerId': 1 });
 orderSchema.index(

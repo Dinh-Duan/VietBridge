@@ -1,3 +1,4 @@
+import { withOrderLifecycleLock, recoverCancellations } from './orderLifecycle.js';
 import Order from '../models/Order.js';
 import CustomsDocument from '../models/CustomsDocument.js';
 import EmailCampaign from '../models/EmailCampaign.js';
@@ -8,7 +9,9 @@ import { scheduleTimezoneEmail } from './emailService.js';
 import { recordAudit } from './auditService.js';
 import { createNotification } from './notificationService.js';
 import { emitRealtime } from './realtimeService.js';
-import { withKeyLock } from './settlementService.js';
+
+
+export { withOrderLifecycleLock };
 
 export function isTestHookEnabled() {
   return process.env.ENABLE_CHECKOUT_TEST_HOOKS === 'true';
@@ -68,18 +71,6 @@ export function releaseTestGate(name) {
   g.resolveRelease(true);
   testGates.delete(name);
   return true;
-}
-
-/**
- * Shared single-process per-order lifecycle lock coordinating:
- * - checkout post-order recovery / retry / replay
- * - Buyer & Ops cancellation, shipment updates and delivery confirmation
- * - scheduled order confirmation email dispatch
- * Note: Enforces strict mutual exclusion within a single Node.js server process;
- * conditional MongoDB updates + unique partial indexes provide persistence-level safety.
- */
-export function withOrderLifecycleLock(orderId, fn) {
-  return withKeyLock(`order-lifecycle:${orderId}`, fn);
 }
 
 /**
@@ -256,7 +247,7 @@ export async function completeOrderPostActions(orderId, { actor = null, ip = '12
         );
         if (claimed) {
           await AffiliatePartner.updateOne(
-            { code: order.affiliateCode, isActive: true },
+            { code: order.affiliateCode },
             {
               $inc: {
                 conversions: 1,
@@ -516,6 +507,7 @@ export async function completeOrderPostActions(orderId, { actor = null, ip = '12
 }
 
 export async function recoverPendingPostCheckoutOrders(limit = 20) {
+  await recoverCancellations(limit);
   await cancelOrphanedCancelledOrderEmails(50).catch((err) => {
     console.error('[CheckoutRecovery] Orphaned cancelled email cleanup error:', err.message);
   });

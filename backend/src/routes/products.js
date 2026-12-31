@@ -334,7 +334,7 @@ router.post('/:slugOrId/reviews', requireAuth, async (req, res) => {
     const purchased = await Order.exists({
       userId: req.user._id,
       'items.productId': product._id,
-      status: { $ne: 'cancelled' }
+      status: 'delivered'
     });
 
     const review = await Review.findOneAndUpdate(
@@ -436,6 +436,25 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
       return res.status(403).json({ message: 'Sellers can only edit their own workshop products.' });
     }
 
+    if (req.body.stockDelta !== undefined) {
+      const delta = req.body.stockDelta;
+      if (!Number.isSafeInteger(delta) || !delta || Math.abs(delta) > 1000000 || req.body.stock !== undefined) {
+        return res.status(400).json({message:'Invalid stock adjustment.'});
+      }
+      const updated = await Product.findOneAndUpdate(
+        {_id:product._id, sellerId:req.user._id, stock:{$gte:Math.max(0,-delta)}},
+        {$inc:{stock:delta, __v:1}}, {new:true}
+      );
+      if (!updated) return res.status(409).json({message:'Không đủ tồn kho. Vui lòng tải lại.'});
+      return res.json({product:updated});
+    }
+    const counting = req.body.stock !== undefined;
+    if (counting && (!Number.isSafeInteger(req.body.stock) || req.body.stock < 0)) {
+      return res.status(400).json({message:'Invalid stock quantity.'});
+    }
+    if (counting && !Number.isSafeInteger(req.body.stockVersion)) {
+      return res.status(409).json({message:'Cần tải lại tồn kho trước khi kiểm kê.'});
+    }
     const editable = [
       'name',
       'shortDesc',
@@ -467,8 +486,14 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
         { minQty: 15, priceUSD: Number((nextPrice * 0.85).toFixed(2)) }
       ];
     }
-    await product.save();
-    res.json({ product });
+    const changes = Object.fromEntries(editable.filter(k => req.body[k] !== undefined || product.isModified(k))
+      .map(k => [k, product[k]]));
+    const updated = await Product.findOneAndUpdate(
+      {_id:product._id, sellerId:req.user._id, ...(counting && {__v:req.body.stockVersion})},
+      {$set:changes, ...(counting && {$inc:{__v:1}})}, {new:true, runValidators:true}
+    );
+    if (!updated) return res.status(409).json({message:'Tồn kho đã thay đổi. Tải lại sản phẩm để kiểm kê.'});
+    res.json({ product: updated });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
