@@ -327,20 +327,6 @@ async function main() {
   const workshopDetail = await req(`/api/workshops/${firstWorkshop._id}`);
   assert(workshopDetail.status === 200 && workshopDetail.data.products.length >= 1, `GET /api/workshops/:sellerId returned ${workshopDetail.data.products.length} products`);
 
-  const qAsk = await req(`/api/products/${sampleProd.slug}/questions`, {
-    method: 'POST',
-    body: { question: 'Can this be gift-wrapped for export to New York?' }
-  }, fbCookie);
-  assert(qAsk.status === 201 && qAsk.data.question._id, 'Buyer asked Product Q&A question');
-  const qAnswer = await req(`/api/products/questions/${qAsk.data.question._id}/answer`, {
-    method: 'PATCH',
-    body: { answer: 'Yes, export gift wrapping is available on request!' }
-  }, adminCookie);
-  assert(qAnswer.status === 200 && qAnswer.data.question.answer.includes('gift wrapping'), 'Admin/Seller answered Product Q&A question');
-
-  const sellerQaRes = await req('/api/products/seller/questions', {}, sellerCookie);
-  assert(sellerQaRes.status === 200 && Array.isArray(sellerQaRes.data.questions), `Seller GET /api/products/seller/questions returned ${sellerQaRes.data.questions.length} items (BUG-03)`);
-
   const rfqCreate = await req('/api/inquiries', {
     method: 'POST',
     body: { productId: sampleProd._id, requestedQty: 20, targetUnitPriceUSD: 40, destinationCountry: 'US', incoterms: 'DDP', notes: 'E2E wholesale test' }

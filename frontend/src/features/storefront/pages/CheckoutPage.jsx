@@ -1,9 +1,9 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, ChevronLeft, CreditCard, FileDown, QrCode, Truck } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
-import { formatLocalAmount } from '../cartPricing.js';
+import { formatLocalAmount, quantityLimit } from '../cartPricing.js';
 import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
@@ -24,16 +24,84 @@ function checkoutPreferences() {
   }
 }
 
+function defaultDeliveryAddress(user, market = '') {
+  const saved = user?.savedAddresses?.filter((address) => !market || address.country === market) || [];
+  const profile = user?.shippingAddress;
+  return saved.find((address) => address.isDefault) || saved[0] ||
+    ((!market || (profile?.country || user?.country) === market) ? profile : undefined);
+}
+
 export default function CheckoutPage() {
-  const { user, lang, t, country, setCountry, countries, currency, formatPrice, cart, selectedCartItems, removeCartItems, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
+  const [searchParams] = useSearchParams();
+  if (searchParams.has('buyNow')) {
+    const slug = searchParams.get('buyNow');
+    const quantity = searchParams.get('qty');
+    return <BuyNowCheckout key={JSON.stringify([slug, quantity])} slug={slug} quantity={quantity} />;
+  }
+  const acceptedInquiryId = searchParams.get('inquiryId') || '';
+  return <CheckoutForm key={`cart:${acceptedInquiryId}`} acceptedInquiryId={acceptedInquiryId} />;
+}
+
+function BuyNowCheckout({ slug, quantity }) {
+  const { lang, t } = useStorefront();
+  const vi = lang === 'vi';
+  const qty = Number(quantity);
+  const validSlug = /^[a-z0-9-]+$/.test(slug || '');
+  const valid = validSlug && /^[1-9]\d*$/.test(quantity || '') && qty <= quantityLimit();
+  const [product, setProduct] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    setError('');
+    apiRequest(`/api/products/${encodeURIComponent(slug)}`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setProduct(data.product); })
+      .catch((err) => { if (!controller.signal.aborted) setError(err.status === 404 ? 'missing' : 'failed'); });
+    return () => controller.abort();
+  }, [slug, valid, attempt]);
+
+  if (valid && product) return <CheckoutForm buyNowItem={{ productId: product._id, slug: product.slug, name: product.name, qty }} />;
+  const productPath = validSlug && error !== 'missing' ? `/${lang}/products/${encodeURIComponent(slug)}` : '';
+
+  return (
+    <div className="shop-container space-y-4 py-12 text-center">
+      <h1 className="shop-title text-4xl">{vi ? 'Thanh toán mua ngay' : 'Buy now checkout'}</h1>
+      {valid && !error ? (
+        <p role="status" className="text-sm text-slate-600">{t.common.loading}</p>
+      ) : (
+        <>
+          <p role="alert" className="text-sm text-slate-600">
+            {error === 'failed'
+              ? (vi ? 'Chưa tải được sản phẩm. Vui lòng thử lại.' : 'The product could not be loaded. Please try again.')
+              : (vi ? 'Sản phẩm hoặc số lượng mua ngay không còn hợp lệ.' : 'This product or quantity is no longer available for buy now.')}
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {error === 'failed' && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="shop-button-outline">{vi ? 'Thử lại' : 'Retry'}</button>}
+            <Link to={productPath || `/${lang}/catalog`} className="shop-button">
+              {productPath ? (vi ? 'Về trang sản phẩm' : 'Back to product') : (vi ? 'Xem danh mục' : 'Browse products')}
+            </Link>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
+  const { user, lang, t, country, setCountry, countries, currency, cart, selectedCartItems, removeCartItems, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
-  const [searchParams] = useSearchParams();
-  const acceptedInquiryId = searchParams.get('inquiryId') || '';
-  const checkoutItems = selectedCartItems.length > 0 ? selectedCartItems : (acceptedInquiryId ? cart : []);
+  const { search } = useLocation();
+  const isBuyNow = Boolean(buyNowItem);
+  const checkoutItems = isBuyNow ? [buyNowItem] : selectedCartItems.length > 0 ? selectedCartItems : (acceptedInquiryId ? cart : []);
+  const backPath = isBuyNow ? `${prefix}/products/${encodeURIComponent(buyNowItem.slug)}` : `${prefix}/cart`;
+  const backState = isBuyNow ? { quantity: buyNowItem.qty } : undefined;
+  const [initialMarket] = useState(() => isBuyNow ? country : '');
   const [preferences] = useState(checkoutPreferences);
-  const [carrierCode, setCarrierCode] = useState(preferences.carrierCode || 'DHL');
-  const [incoterms, setIncoterms] = useState(preferences.incoterms === 'DAP' ? 'DAP' : 'DDP');
+  const [carrierCode, setCarrierCode] = useState(isBuyNow ? 'DHL' : preferences.carrierCode || 'DHL');
+  const [incoterms, setIncoterms] = useState(!isBuyNow && preferences.incoterms === 'DAP' ? 'DAP' : 'DDP');
   const [voucherInput, setVoucherInput] = useState(() => sessionStorage.getItem('vb_campaign_voucher') || preferences.voucherCode || '');
   const [voucherCode, setVoucherCode] = useState(voucherInput);
   const [availableVouchers, setAvailableVouchers] = useState([]);
@@ -51,8 +119,7 @@ export default function CheckoutPage() {
   const latestQuoteRef = useRef(null);
   const idempotencyKeyRef = useRef(`idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   const [address, setAddress] = useState(() => {
-    const def = user?.savedAddresses?.find((a) => a.isDefault) || user?.savedAddresses?.[0];
-    const src = def || user?.shippingAddress || {};
+    const src = defaultDeliveryAddress(user, initialMarket) || {};
     return {
       fullName: src.fullName || user?.name || '',
       street: src.street || '',
@@ -64,8 +131,7 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!user) return;
-    const def = user.savedAddresses?.find((a) => a.isDefault) || user.savedAddresses?.[0];
-    const src = def || user.shippingAddress;
+    const src = defaultDeliveryAddress(user, initialMarket);
     if (!src) return;
     setAddress((prev) => {
       if (prev.street || prev.city || prev.postalCode) return prev;
@@ -77,8 +143,8 @@ export default function CheckoutPage() {
         phone: src.phone || ''
       };
     });
-    if (src.country) setCountry(src.country);
-  }, [user, setCountry]);
+    if (!isBuyNow && src.country) setCountry(src.country);
+  }, [user, setCountry, initialMarket, isBuyNow]);
 
   const request = JSON.stringify({
     items: checkoutItems.map(({ productId, qty }) => ({ productId, qty })),
@@ -109,9 +175,11 @@ export default function CheckoutPage() {
     const controller = new AbortController();
     const path = userId ? '/api/orders/prepare-payment' : '/api/pricing/estimate';
     apiRequest(path, { method: 'POST', body: request, signal: controller.signal })
-      .then((data) => setPricing({ key: requestKey, quote: userId ? data.quote : data, payment: userId ? data : null }))
+      .then((data) => {
+        if (!controller.signal.aborted) setPricing({ key: requestKey, quote: userId ? data.quote : data, payment: userId ? data : null });
+      })
       .catch((err) => {
-        if (err.name !== 'AbortError') setPricing({ key: requestKey, error: err.message });
+        if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message });
       });
     return () => controller.abort();
   }, [checkoutItems.length, request, requestKey, userId]);
@@ -146,7 +214,7 @@ export default function CheckoutPage() {
   // Track real cart abandonment if shopper leaves checkout without placing order
   useEffect(() => {
     return () => {
-      if (completedRef.current || !latestQuoteRef.current) return;
+      if (isBuyNow || completedRef.current || !latestQuoteRef.current) return;
       const q = latestQuoteRef.current;
       try {
         fetch('/api/marketing/events', {
@@ -174,7 +242,7 @@ export default function CheckoutPage() {
         // non-blocking
       }
     };
-  }, [country, currency, sessionId, utm.campaign, utm.medium, utm.source]);
+  }, [isBuyNow, country, currency, sessionId, utm.campaign, utm.medium, utm.source]);
 
   const placeOrder = async (event) => {
     event.preventDefault();
@@ -207,7 +275,7 @@ export default function CheckoutPage() {
       });
       sessionStorage.removeItem('vb_campaign_voucher');
       setCompleted(response);
-      removeCartItems(checkoutItems.map((i) => i.productId));
+      if (!isBuyNow) removeCartItems(checkoutItems.map((i) => i.productId));
       window.scrollTo({ top: 0, behavior: 'instant' });
     } catch (err) {
       if (err.code === 'PAYMENT_INTEGRITY_FAILED') {
@@ -312,10 +380,12 @@ export default function CheckoutPage() {
 
   return (
     <div className="shop-container py-8 sm:py-12">
-      <Link to={`${prefix}/cart`} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
-        <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Về giỏ hàng' : 'Back to cart'}
+      <Link to={backPath} state={backState} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
+        <ChevronLeft size={16} aria-hidden="true" /> {isBuyNow ? (vi ? 'Về trang sản phẩm' : 'Back to product') : (vi ? 'Về giỏ hàng' : 'Back to cart')}
       </Link>
-      <h1 className="shop-title mb-6 text-4xl sm:text-5xl">{vi ? 'Thanh toán' : 'Checkout'}</h1>
+      <h1 className="shop-title mb-6 text-4xl sm:text-5xl">
+        {isBuyNow ? (vi ? 'Thanh toán mua ngay' : 'Buy now checkout') : (vi ? 'Thanh toán' : 'Checkout')}
+      </h1>
       {acceptedInquiryId && (
         <div role="status" className="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <strong>{vi ? 'Đang áp dụng báo giá sỉ (RFQ) đã chốt.' : 'Negotiated wholesale RFQ quote active.'}</strong>{' '}
@@ -420,19 +490,6 @@ export default function CheckoutPage() {
               </details>
             )}
           </section>
-          {quote?.weightOptimizerSuggestions?.length > 0 && (
-            <section className="shop-panel p-5">
-              <h2 className="text-base font-bold">{vi ? 'Sản phẩm nhẹ gợi ý' : 'Lightweight add-ons'}</h2>
-              <ul className="mt-3 divide-y divide-[#e3e4d9]">
-                {quote.weightOptimizerSuggestions.map((item) => (
-                  <li key={item._id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <Link to={`${prefix}/products/${item.slug}`} className="hover:underline">{item.name[lang]} · {formatPrice(item.priceUSD)}</Link>
-                    <button type="button" disabled={submitting} onClick={() => addToCart(item)} className="shop-button-outline">{vi ? 'Thêm' : 'Add'}</button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </div>
 
         <aside className="shop-panel space-y-4 p-5 lg:sticky lg:top-5">
@@ -512,9 +569,16 @@ export default function CheckoutPage() {
               )}
             </dl>
           )}
-          {stockIssue && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{vi ? 'Giỏ có sản phẩm vượt quá tồn kho. ' : 'An item exceeds available stock. '}<Link to={`${prefix}/cart`} className="font-bold underline">{vi ? 'Chỉnh giỏ hàng' : 'Edit cart'}</Link></p>}
+          {stockIssue && (
+            <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              {vi ? 'Số lượng đã chọn vượt quá tồn kho. ' : 'The selected quantity exceeds available stock. '}
+              <Link to={backPath} state={backState} className="font-bold underline">
+                {isBuyNow ? (vi ? 'Chỉnh số lượng' : 'Change quantity') : (vi ? 'Chỉnh giỏ hàng' : 'Edit cart')}
+              </Link>
+            </p>
+          )}
           {!user ? (
-            <Link to={`${prefix}/auth`} state={{ from: `${prefix}/checkout` }} className="shop-button w-full">
+            <Link to={`${prefix}/auth`} state={{ from: `${prefix}/checkout${search}` }} className="shop-button w-full">
               {vi ? 'Đăng nhập để đặt hàng' : 'Sign in to order'}
             </Link>
           ) : (

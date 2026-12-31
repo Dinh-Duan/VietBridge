@@ -1,18 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation, useParams, useNavigate, Link } from 'react-router-dom';
 import {
-  ShieldCheck,
   Scale,
   Box,
   Store,
-  Calculator,
-  Truck,
+  ChevronDown,
   ShoppingBag,
   ArrowRight,
-  CheckCircle2,
   Heart,
   MessageCircle,
   MessageSquareQuote,
+  Star,
   X,
   ZoomIn
 } from 'lucide-react';
@@ -20,43 +18,47 @@ import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 import ProductReviews from '../components/ProductReviews.jsx';
-import ProductQA from '../components/ProductQA.jsx';
 import ImageLightbox from '../components/ImageLightbox.jsx';
-import { quantityLimit, unitPrice } from '../cartPricing.js';
+import ModalDialog from '../../../components/ModalDialog.jsx';
+import { formatLocalAmount, quantityLimit, unitPrice } from '../cartPricing.js';
 
 export default function ProductDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const {
     user, requireBuyerAuth, lang, t, country, setCountry, countries, currency, formatPrice, cart,
     addToCart, trackEvent, syncSeoHead, wishlistIds, toggleWishlist, compareItems,
     toggleCompare, recentlyViewed, recordRecentlyViewed, showToast
   } = useStorefront();
+  const vi = lang === 'vi';
+  const initialQty = Number.isInteger(state?.quantity) ? Math.max(1, quantityLimit(state.quantity)) : 1;
 
   const [rfqOpen, setRfqOpen] = useState(false);
   const [rfqForm, setRfqForm] = useState({ requestedQty: 20, targetUnitPriceUSD: '', incoterms: 'DDP', notes: '' });
   const [rfqSending, setRfqSending] = useState(false);
+  const [rfqError, setRfqError] = useState('');
 
   const [product, setProduct] = useState(null);
   const [related, setRelated] = useState([]);
-  const [qty, setQty] = useState(1);
-  const [carrierCode, setCarrierCode] = useState('DHL');
-  const [estimate, setEstimate] = useState(null);
+  const [qty, setQty] = useState(initialQty);
+  const [estimateResult, setEstimateResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [estimateStatus, setEstimateStatus] = useState('loading');
+  const [estimateAttempt, setEstimateAttempt] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [imageIndex, setImageIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const zoomTrigger = useRef(null);
   const stock = quantityLimit(product?.stock);
-  const available = Math.max(0, stock - (cart.find((item) => item.productId === product?._id)?.qty || 0));
-  const orderQty = Math.max(1, Math.min(qty, available || stock));
+  const cartRemaining = Math.max(0, stock - (cart.find((item) => item.productId === product?._id)?.qty || 0));
+  const orderQty = Math.max(1, Math.min(qty, stock));
 
   useEffect(() => {
     setLoading(true);
     const controller = new AbortController();
     setError(null);
-    setQty(1);
+    setQty(initialQty);
     setImageIndex(0);
     apiRequest(`/api/products/${encodeURIComponent(slug)}`, { signal: controller.signal })
       .then((d) => {
@@ -71,7 +73,7 @@ export default function ProductDetailPage() {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [slug, attempt]);
+  }, [slug, attempt, initialQty]);
 
   useEffect(() => {
     if (!product || product.slug !== slug) return;
@@ -84,6 +86,7 @@ export default function ProductDetailPage() {
     e.preventDefault();
     if (!product) return;
     setRfqSending(true);
+    setRfqError('');
     try {
       await apiRequest('/api/inquiries', {
         method: 'POST',
@@ -100,42 +103,47 @@ export default function ProductDetailPage() {
       setRfqForm({ requestedQty: 20, targetUnitPriceUSD: '', incoterms: 'DDP', notes: '' });
       showToast(lang === 'vi' ? 'Đã gửi yêu cầu báo giá sỉ (RFQ) tới xưởng.' : 'Wholesale RFQ sent to the workshop.');
     } catch (err) {
-      showToast(err.message, 'error');
+      setRfqError(err.message);
     } finally {
       setRfqSending(false);
     }
   };
 
-  // Live Landed Cost Estimation whenever qty / country / carrier / currency changes!
+  const estimateProductId = product?._id;
+  const estimateCategory = product?.category;
+  const estimateRequest = !loading && product?.slug === slug && stock > 0 ? JSON.stringify({
+    items: [{ productId: estimateProductId, qty: orderQty }],
+    countryCode: country,
+    carrierCode: 'DHL',
+    currency,
+    incoterms: 'DDP'
+  }) : '';
+  const estimateKey = JSON.stringify([estimateRequest, estimateAttempt]);
+  const currentEstimate = estimateResult?.key === estimateKey ? estimateResult : null;
+  const estimate = currentEstimate?.quote;
+
   useEffect(() => {
-    if (loading || !product || !available) return;
+    if (!estimateRequest) return;
     const controller = new AbortController();
-    setEstimate(null);
-    setEstimateStatus('loading');
     apiRequest('/api/pricing/estimate', {
       method: 'POST',
       signal: controller.signal,
-      body: {
-        items: [{ productId: product._id, qty: orderQty }],
-        countryCode: country,
-        carrierCode,
-        currency
-      }
+      body: estimateRequest
     })
       .then((q) => {
-        setEstimate(q);
-        setEstimateStatus('ready');
+        if (controller.signal.aborted) return;
+        setEstimateResult({ key: estimateKey, quote: q });
         trackEvent('shipping_estimated', {
-          productId: product._id,
-          category: product.category,
+          productId: estimateProductId,
+          category: estimateCategory,
           cartValueUSD: q.pricing.subtotalUSD,
           shippingFeeUSD: q.pricing.shippingFeeUSD,
           shippingRatio: q.pricing.shippingToOrderRatio
         });
       })
-      .catch((err) => { if (err.name !== 'AbortError') setEstimateStatus('error'); });
+      .catch(() => { if (!controller.signal.aborted) setEstimateResult({ key: estimateKey, error: true }); });
     return () => controller.abort();
-  }, [product, loading, available, orderQty, country, carrierCode, currency, trackEvent]);
+  }, [estimateRequest, estimateKey, estimateProductId, estimateCategory, trackEvent]);
 
   if (loading || (product && product.slug !== slug)) {
     return <div className="max-w-7xl mx-auto px-4 py-12 text-center text-slate-500">{t.common.loading}</div>;
@@ -159,8 +167,12 @@ export default function ProductDetailPage() {
   );
 
   const handleBuyNow = () => {
-    if (addToCart(product, orderQty)) navigate(`/${lang}/checkout`);
+    if (!stock) return;
+    const query = new URLSearchParams({ buyNow: product.slug, qty: orderQty });
+    const checkoutPath = `/${lang}/checkout?${query}`;
+    if (requireBuyerAuth('mua ngay', 'buy this item', checkoutPath)) navigate(checkoutPath);
   };
+  const estimateAmount = (amountUSD) => formatLocalAmount(amountUSD * estimate.pricing.exchangeRate, estimate.pricing.currency);
 
   return (
     <div className="shop-container space-y-9 py-8">
@@ -175,9 +187,30 @@ export default function ProductDetailPage() {
         <span className="text-slate-900 font-medium truncate">{title}</span>
       </nav>
 
-      <div className="grid lg:grid-cols-12 gap-8">
+      <div className="grid min-w-0 gap-y-5 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-8">
+        <header className="min-w-0 lg:col-start-2 lg:row-start-1">
+          <h1 className="shop-title break-words text-4xl sm:text-5xl">{title}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Link
+              to={`/${lang}/workshops/${product.sellerId}`}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"
+            >
+              <Store className="size-4 shrink-0" aria-hidden="true" />
+              {product.sellerName} · {product.originProvince}
+            </Link>
+            {Number(product.reviewCount || 0) > 0 && Number(product.rating || 0) > 0 && (
+              <span className="inline-flex items-center gap-1 text-sm font-semibold tabular-nums text-amber-700">
+                <Star size={14} className="fill-amber-400 text-amber-500" aria-hidden="true" />
+                {Number(product.rating).toFixed(1)}
+                <span className="font-normal text-slate-500">
+                  ({product.reviewCount} {lang === 'vi' ? 'đánh giá' : 'reviews'})
+                </span>
+              </span>
+            )}
+          </div>
+        </header>
         {/* Left: Image & Specs */}
-        <div className="lg:col-span-6 space-y-4">
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <div className="group relative rounded-2xl overflow-hidden bg-white border border-slate-200 aspect-[4/3]">
             <img
               src={product.images?.[imageIndex] || getFallbackProductImage(product.category)}
@@ -191,6 +224,7 @@ export default function ProductDetailPage() {
             />
             <button
               type="button"
+              ref={zoomTrigger}
               onClick={() => setLightboxOpen(true)}
               className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900/75 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm hover:bg-slate-900"
               aria-label={lang === 'vi' ? 'Phóng to ảnh sản phẩm' : 'Zoom product image'}
@@ -237,25 +271,16 @@ export default function ProductDetailPage() {
           </div>
 
           <div className="card-glass p-5 space-y-2">
-            <h3 className="font-bold text-slate-900 text-sm">
+            <h2 className="text-sm font-semibold text-slate-900">
               {lang === 'vi' ? 'Mô tả sản phẩm & Tiêu chuẩn đóng gói xuất khẩu' : 'Product Specification & Export Packing'}
-            </h3>
+            </h2>
             <p className="text-sm text-slate-600 leading-relaxed">{desc}</p>
           </div>
         </div>
 
         {/* Right: Pricing, Micro-B2B Tiers & Live Landed Cost Estimator */}
-        <div className="lg:col-span-6 space-y-5">
-          <div>
-            <Link
-              to={`/${lang}/workshops/${product.sellerId}`}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 bg-brand-50 px-2.5 py-1 rounded-full mb-2 hover:bg-brand-100"
-            >
-              <Store className="w-3.5 h-3.5" />
-              {product.sellerName} • {product.originProvince}, Vietnam
-            </Link>
-            <h1 className="shop-title text-4xl sm:text-5xl">{title}</h1>
-            <div className="mt-2 flex items-baseline gap-3">
+        <div className="min-w-0 space-y-5 lg:col-start-2 lg:row-start-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-3xl font-extrabold text-brand-700">
                 {formatPrice(unitPrice(product, orderQty))}
               </span>
@@ -268,7 +293,6 @@ export default function ProductDetailPage() {
                 {t.product.stock}: {product.stock}
               </span>
             </div>
-          </div>
 
           {/* Micro-B2B Tier Pricing */}
           <div className="shop-panel p-4">
@@ -288,7 +312,7 @@ export default function ProductDetailPage() {
               {product.tierPricing?.map((tier) => (
                 <button
                   key={tier.minQty}
-                  disabled={tier.minQty > available}
+                  disabled={tier.minQty > stock}
                   onClick={() => setQty(tier.minQty)}
                   className={`p-2.5 rounded-xl border text-xs transition ${
                     unitPrice(product, orderQty) === tier.priceUSD ? 'border-[#234c38] bg-[#edf2ea]' : 'border-slate-200 hover:bg-slate-50'
@@ -307,17 +331,17 @@ export default function ProductDetailPage() {
                 <input
                   type="number"
                   min={1}
-                  max={available || 1}
+                  max={stock || 1}
                   value={orderQty}
-                  disabled={!available}
+                  disabled={!stock}
                   aria-label={lang === 'vi' ? 'Số lượng' : 'Quantity'}
-                  onChange={(e) => setQty(Math.max(1, Math.min(available, Math.floor(Number(e.target.value) || 1))))}
+                  onChange={(e) => setQty(Math.max(1, Math.min(stock, Math.floor(Number(e.target.value) || 1))))}
                   className="shop-composite-input w-14 text-center text-sm font-bold focus:outline-none"
                 />
-                <button type="button" aria-label={lang === 'vi' ? 'Tăng số lượng' : 'Increase quantity'} disabled={orderQty >= available} onClick={() => setQty(orderQty + 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">+</button>
+                <button type="button" aria-label={lang === 'vi' ? 'Tăng số lượng' : 'Increase quantity'} disabled={orderQty >= stock} onClick={() => setQty(orderQty + 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">+</button>
               </div>
               <button
-                disabled={!available}
+                disabled={orderQty > cartRemaining}
                 onClick={() => addToCart(product, orderQty)}
                 className="shop-button-outline flex-1"
               >
@@ -326,14 +350,22 @@ export default function ProductDetailPage() {
               </button>
               <button
                 onClick={handleBuyNow}
-                disabled={!available}
+                disabled={!stock}
                 className="shop-button flex-1"
               >
                 {t.product.buyNow}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
-            {!available && <p className="mt-3 text-sm text-slate-600">{stock ? (lang === 'vi' ? 'Bạn đã thêm hết số lượng có thể mua.' : 'You have the available quantity in your cart.') : (lang === 'vi' ? 'Sản phẩm đã hết hàng.' : 'This item has sold out.')}</p>}
+            {!stock ? (
+              <p className="mt-3 text-sm text-slate-600">{vi ? 'Sản phẩm đã hết hàng.' : 'This item has sold out.'}</p>
+            ) : orderQty > cartRemaining && (
+              <p className="mt-3 text-sm text-slate-600">
+                {cartRemaining
+                  ? (vi ? `Bạn có thể thêm tối đa ${cartRemaining} món nữa vào giỏ.` : `You can add up to ${cartRemaining} more to your cart.`)
+                  : (vi ? 'Giỏ đã có đủ số lượng hiện còn.' : 'Your cart already contains the available stock.')}
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
               <button type="button" onClick={() => toggleWishlist(product._id)} className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs">
                 <Heart size={14} className={wishlistIds.includes(String(product._id)) ? 'fill-rose-600 text-rose-600' : ''} />
@@ -370,122 +402,89 @@ export default function ProductDetailPage() {
             </div>
           </div>
 
-          {/* Live Landed Cost Estimator */}
-          <div className="shop-panel p-5 bg-[#f7f9f5] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-semibold text-slate-900 text-sm">
-                <Calculator className="w-4 h-4 text-[#234c38]" />
-                {t.product.landedEstimator}
-              </div>
-              <select
-                aria-label={t.common.shipTo}
-                value={country}
-                onChange={(e) => setCountry(e.target.value, true)}
-                className="text-xs font-medium border border-[#cbd2c8] rounded-lg px-2.5 py-1.5 bg-white text-[#1d3026]"
-              >
-                {countries.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {lang === 'vi' ? c.name.vi : c.name.en}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {available > 0 && estimateStatus !== 'ready' && <p role="status" className="text-sm text-slate-600">{estimateStatus === 'loading' ? t.common.loading : (lang === 'vi' ? 'Chưa tính được phí giao hàng.' : 'A shipping estimate is unavailable.')}</p>}
-            {available > 0 && estimate && (
-              <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {estimate.carriers.map((c) => (
-                    <button
-                      key={c.code}
-                      onClick={() => setCarrierCode(c.code)}
-                      className={`p-2.5 rounded-xl border text-left text-xs transition ${
-                        carrierCode === c.code
-                          ? 'border-[#234c38] bg-[#234c38] text-white'
-                          : 'border-[#d9e0d5] bg-white hover:border-[#234c38]'
-                      }`}
-                    >
-                      <div className="font-semibold">{c.code}</div>
-                      <div className={`text-xs ${carrierCode === c.code ? 'text-[#d8e6dc]' : 'text-slate-500'}`}>
-                        {c.minDays}–{c.maxDays} {lang === 'vi' ? 'ngày' : 'days'}
-                      </div>
-                      <div className="font-semibold tabular-nums mt-1">
-                        {c.feeUSD === 0 ? (lang === 'vi' ? 'Miễn phí' : 'Free') : formatPrice(c.feeUSD)}
-                      </div>
-                    </button>
+          {stock > 0 && (
+            <section aria-labelledby="product-shipping-title" className="shop-panel space-y-3 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="product-shipping-title" className="text-sm font-semibold text-slate-900">
+                  {vi ? 'Ước tính giao hàng' : 'Delivery estimate'}
+                </h2>
+                <select
+                  aria-label={t.common.shipTo}
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  className="shop-field w-auto max-w-full !min-h-9 !py-1 text-sm"
+                >
+                  {!countries.length && <option value={country}>{country}</option>}
+                  {countries.map((market) => (
+                    <option key={market.code} value={market.code}>{market.name[lang]}</option>
                   ))}
-                </div>
+                </select>
+              </div>
 
-                <div className="space-y-1.5 text-xs border-t border-[#dde3d7] pt-3">
-                  <div className="flex flex-wrap justify-between gap-2 text-slate-600">
-                    <span>
-                      {lang === 'vi' ? 'Trọng lượng tính cước' : 'Chargeable weight'} (
-                      {estimate.weight.isVolumetricApplied
-                        ? (lang === 'vi' ? 'quy đổi' : 'volumetric')
-                        : (lang === 'vi' ? 'thực tế' : 'actual')}):
-                    </span>
-                    <strong className="text-slate-900 tabular-nums">
-                      {estimate.weight.billedWeightKg} kg ({lang === 'vi' ? 'thực' : 'actual'} {estimate.weight.actualWeightKg} kg / {lang === 'vi' ? 'quy đổi' : 'vol'} {estimate.weight.volumetricWeightKg} kg)
-                    </strong>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>{lang === 'vi' ? 'Tiền hàng' : 'Merchandise Subtotal'} (×{orderQty}):</span>
-                    <strong className="text-slate-900">{formatPrice(estimate.pricing.subtotalUSD)}</strong>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>
-                      {lang === 'vi' ? 'Phí vận chuyển quốc tế' : 'International Freight'} ({estimate.selectedCarrier.name}):
-                    </span>
-                    <strong className="text-slate-900">{formatPrice(estimate.pricing.shippingFeeUSD)}</strong>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>
-                      {lang === 'vi' ? 'Thuế nhập khẩu' : 'Import Duty'} (HS {product.hsCode}):
-                    </span>
-                    <span className={estimate.tax.aboveDeMinimis ? 'font-bold text-amber-700' : 'font-bold text-emerald-700'}>
-                      {estimate.tax.aboveDeMinimis
-                        ? formatPrice(estimate.pricing.importDutyUSD)
-                        : `${formatPrice(0)} (${t.product.dutyFree} ≤ $${estimate.tax.deMinimisUSD})`}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>VAT / GST ({(estimate.tax.vatRate * 100).toFixed(1)}%):</span>
-                    <strong className="text-slate-900">{formatPrice(estimate.pricing.vatUSD)}</strong>
-                  </div>
-                  <div className="flex justify-between items-center pt-2 border-t border-slate-200 text-sm">
-                    <span className="font-extrabold text-slate-900">
-                      {lang === 'vi' ? 'Tổng Landed Cost (DDP)' : 'Total Estimated Landed Cost (DDP)'}:
-                    </span>
-                    <span className="text-lg font-extrabold text-brand-700">
-                      {formatPrice(estimate.pricing.totalUSD)}
-                    </span>
-                  </div>
+              {currentEstimate?.error ? (
+                <div role="alert" className="space-y-1 text-sm text-slate-600">
+                  <p>{vi ? 'Chưa tính được chi phí giao hàng.' : 'Delivery costs could not be estimated.'}</p>
+                  <button type="button" onClick={() => setEstimateAttempt((value) => value + 1)} className="font-semibold text-brand-800 underline">
+                    {vi ? 'Thử lại' : 'Retry'}
+                  </button>
                 </div>
+              ) : estimate ? (
+                <dl aria-live="polite" className="grid grid-cols-2 gap-3 border-t border-[#e3e4d9] pt-3 text-sm">
+                  <div className="min-w-0">
+                    <dt className="text-slate-600">{vi ? 'Phí vận chuyển' : 'Shipping'}</dt>
+                    <dd className="mt-1 font-semibold tabular-nums text-slate-900">{estimateAmount(estimate.pricing.shippingFeeUSD)}</dd>
+                    <dd className="mt-0.5 text-xs text-slate-600">
+                      {estimate.selectedCarrier.minDays}–{estimate.selectedCarrier.maxDays} {vi ? 'ngày dự kiến' : 'estimated days'}
+                    </dd>
+                  </div>
+                  <div className="min-w-0 text-right">
+                    <dt className="text-slate-600">{vi ? 'Tổng ước tính' : 'Estimated total'}</dt>
+                    <dd className="mt-1 break-words text-lg font-semibold tabular-nums text-brand-800">
+                      {formatLocalAmount(estimate.pricing.totalLocal, estimate.pricing.currency)}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p role="status" className="border-t border-[#e3e4d9] pt-3 text-sm text-slate-600">
+                  {vi ? 'Đang ước tính chi phí…' : 'Estimating delivery…'}
+                </p>
+              )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white rounded-xl p-2.5 border border-slate-200 text-slate-600">
-                  <span className="inline-flex items-center gap-1">
-                    <Truck className="w-3.5 h-3.5 text-brand-600" />
-                    {t.product.estDelivery}: <strong>{estimate.selectedCarrier.minDays}–{estimate.selectedCarrier.maxDays} days</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    {t.product.avgCustoms}: <strong>{estimate.selectedCarrier.avgCustomsHours}h</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-brand-700 font-semibold">
-                    <ShieldCheck className="w-3.5 h-3.5" /> RSA-2048 Invoice PDF
-                  </span>
-                </div>
-              </>
-            )}
-          </div>
+              <details className="group border-t border-[#e3e4d9] pt-2">
+                <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded text-sm font-semibold text-brand-800 [&::-webkit-details-marker]:hidden">
+                  {vi ? 'Xem chi tiết ước tính' : 'View estimate details'}
+                  <ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                {estimate && (
+                  <dl className="mt-2 space-y-2 text-sm">
+                    {[
+                      [`${vi ? 'Tiền hàng' : 'Merchandise'} × ${orderQty}`, estimate.pricing.subtotalUSD],
+                      [vi ? 'Thuế nhập khẩu ước tính' : 'Estimated import duty', estimate.pricing.importDutyUSD],
+                      ['VAT / GST', estimate.pricing.vatUSD]
+                    ].map(([label, amount]) => (
+                      <div className="flex justify-between gap-3" key={label}>
+                        <dt className="text-slate-600">{label}</dt>
+                        <dd className="shrink-0 font-medium tabular-nums">{estimateAmount(amount)}</dd>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-slate-600">{vi ? 'Trọng lượng tính cước' : 'Chargeable weight'}</dt>
+                      <dd className="shrink-0 font-medium tabular-nums">{estimate.weight.billedWeightKg} kg</dd>
+                    </div>
+                  </dl>
+                )}
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                  {vi ? 'Ước tính theo DHL, gồm thuế dự kiến (DDP). Bạn chọn hãng và điều kiện thuế khi thanh toán.'
+                    : 'Estimate based on DHL, including estimated duties (DDP). Choose your carrier and duty terms at checkout.'}
+                </p>
+              </details>
+            </section>
+          )}
         </div>
       </div>
 
       {/* Verified Global Buyer Reviews */}
       <ProductReviews productSlug={product.slug} />
-
-      {/* Product Q&A with Workshop */}
-      <ProductQA productSlug={product.slug} />
 
       {/* Recently Viewed Strip */}
       {recentlyViewed?.filter((p) => p._id !== product._id).length > 0 && (
@@ -503,13 +502,13 @@ export default function ProductDetailPage() {
 
       {/* RFQ Modal */}
       {rfqOpen && (
-        <div role="dialog" aria-modal="true" aria-label={lang === 'vi' ? 'Yêu cầu báo giá sỉ' : 'Wholesale Quote Request'} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={submitRfq} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 text-sm">
+        <ModalDialog onClose={() => !rfqSending && setRfqOpen(false)} aria-labelledby="product-rfq-title" className="portal-modal max-w-md">
+          <form onSubmit={submitRfq} className="space-y-4 p-4 text-sm sm:p-6">
             <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-lg font-extrabold text-slate-900">
+              <h2 id="product-rfq-title" className="text-lg font-semibold text-slate-900">
                 {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Wholesale Quote Request (RFQ)'}
-              </h3>
-              <button type="button" onClick={() => setRfqOpen(false)} className="p-1 text-slate-500 hover:text-slate-800"><X size={18} /></button>
+              </h2>
+              <button type="button" data-initial-focus aria-label={lang === 'vi' ? 'Đóng' : 'Close'} disabled={rfqSending} onClick={() => setRfqOpen(false)} className="rounded-lg p-2 text-slate-500 hover:text-slate-800"><X size={18} aria-hidden="true" /></button>
             </div>
             {!user ? (
               <div className="space-y-3 text-slate-600">
@@ -541,14 +540,15 @@ export default function ProductDetailPage() {
                   <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Yêu cầu đóng gói / logo riêng' : 'Packing / customization notes'}</label>
                   <textarea rows={3} value={rfqForm.notes} onChange={(e) => setRfqForm({ ...rfqForm, notes: e.target.value })} className="shop-field min-h-[4.5rem] py-2" />
                 </div>
+                {rfqError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{rfqError}</p>}
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setRfqOpen(false)} className="shop-button-outline">{lang === 'vi' ? 'Hủy' : 'Cancel'}</button>
+                  <button type="button" disabled={rfqSending} onClick={() => setRfqOpen(false)} className="shop-button-outline">{lang === 'vi' ? 'Hủy' : 'Cancel'}</button>
                   <button type="submit" disabled={rfqSending} className="shop-button">{rfqSending ? (lang === 'vi' ? 'Đang gửi…' : 'Sending…') : (lang === 'vi' ? 'Gửi RFQ' : 'Send RFQ')}</button>
                 </div>
               </>
             )}
           </form>
-        </div>
+        </ModalDialog>
       )}
 
       {/* Related products */}
@@ -570,6 +570,8 @@ export default function ProductDetailPage() {
           images={product.images?.length ? product.images : [getFallbackProductImage(product.category)]}
           initialIndex={imageIndex}
           alt={title}
+          lang={lang}
+          returnFocusRef={zoomTrigger}
           onClose={() => setLightboxOpen(false)}
         />
       )}
