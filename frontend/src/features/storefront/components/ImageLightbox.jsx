@@ -1,65 +1,63 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from 'lucide-react';
+import ModalDialog from '../../../components/ModalDialog.jsx';
 
-export default function ImageLightbox({ images = [], initialIndex = 0, alt = '', onClose }) {
+export default function ImageLightbox({ images = [], initialIndex = 0, alt = '', lang = 'en', onClose, returnFocusRef }) {
   const [index, setIndex] = useState(initialIndex);
   const [zoomed, setZoomed] = useState(false);
   const total = images.length;
+  const vi = lang === 'vi';
 
   useEffect(() => {
     setIndex(Math.max(0, Math.min(initialIndex, Math.max(0, total - 1))));
     setZoomed(false);
   }, [initialIndex, total]);
 
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-      if (total > 1 && e.key === 'ArrowRight') {
-        setIndex((i) => (i + 1) % total);
-        setZoomed(false);
-      }
-      if (total > 1 && e.key === 'ArrowLeft') {
-        setIndex((i) => (i - 1 + total) % total);
-        setZoomed(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, total]);
-
   if (!total) return null;
   const currentSrc = images[index] || images[0];
 
+  function changeImage(step) {
+    setIndex((current) => (current + step + total) % total);
+    setZoomed(false);
+  }
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={alt || 'Image viewer'}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm"
+    <ModalDialog
+      aria-label={alt || (vi ? 'Trình xem ảnh' : 'Image viewer')}
+      className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none flex-col items-center justify-center bg-slate-950/90 p-4 text-white [&[open]]:flex"
+      onClose={onClose}
+      returnFocusRef={returnFocusRef}
+      onKeyDown={(event) => {
+        if (total > 1 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          event.preventDefault();
+          changeImage(event.key === 'ArrowRight' ? 1 : -1);
+        }
+      }}
       onClick={onClose}
     >
       <div
         className="flex w-full max-w-5xl items-center justify-between gap-3 pb-3 text-white"
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="text-xs font-semibold tracking-wide text-slate-300">
+        <span className="min-w-0 break-words text-xs font-semibold text-slate-300" aria-live="polite">
           {index + 1} / {total} {alt ? `· ${alt}` : ''}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={() => setZoomed((z) => !z)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
-            aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
+            aria-label={zoomed ? (vi ? 'Thu nhỏ' : 'Zoom out') : (vi ? 'Phóng to' : 'Zoom in')}
           >
             {zoomed ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
             {zoomed ? '1x' : '2x'}
           </button>
           <button
             type="button"
+            data-initial-focus
             onClick={onClose}
             className="rounded-lg bg-white/10 p-2 text-white hover:bg-white/20"
-            aria-label="Close lightbox"
+            aria-label={vi ? 'Đóng trình xem ảnh' : 'Close image viewer'}
           >
             <X size={18} />
           </button>
@@ -73,9 +71,9 @@ export default function ImageLightbox({ images = [], initialIndex = 0, alt = '',
         {total > 1 && (
           <button
             type="button"
-            onClick={() => { setIndex((i) => (i - 1 + total) % total); setZoomed(false); }}
+            onClick={() => changeImage(-1)}
             className="absolute left-2 z-10 rounded-full bg-black/55 p-2.5 text-white hover:bg-black/80"
-            aria-label="Previous photo"
+            aria-label={vi ? 'Ảnh trước' : 'Previous photo'}
           >
             <ChevronLeft size={22} />
           </button>
@@ -91,9 +89,9 @@ export default function ImageLightbox({ images = [], initialIndex = 0, alt = '',
         {total > 1 && (
           <button
             type="button"
-            onClick={() => { setIndex((i) => (i + 1) % total); setZoomed(false); }}
+            onClick={() => changeImage(1)}
             className="absolute right-2 z-10 rounded-full bg-black/55 p-2.5 text-white hover:bg-black/80"
-            aria-label="Next photo"
+            aria-label={vi ? 'Ảnh tiếp theo' : 'Next photo'}
           >
             <ChevronRight size={22} />
           </button>
@@ -109,6 +107,8 @@ export default function ImageLightbox({ images = [], initialIndex = 0, alt = '',
             <button
               key={`${src}-${i}`}
               type="button"
+              aria-label={vi ? `Xem ảnh ${i + 1}` : `View photo ${i + 1}`}
+              aria-pressed={i === index}
               onClick={() => { setIndex(i); setZoomed(false); }}
               className={`h-14 w-14 overflow-hidden rounded-lg border-2 ${
                 i === index ? 'border-white opacity-100' : 'border-transparent opacity-60 hover:opacity-90'
@@ -119,6 +119,6 @@ export default function ImageLightbox({ images = [], initialIndex = 0, alt = '',
           ))}
         </div>
       )}
-    </div>
+    </ModalDialog>
   );
 }

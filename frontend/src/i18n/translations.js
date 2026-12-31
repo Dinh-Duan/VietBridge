@@ -46,7 +46,7 @@ export const translations = {
       dutyApplied: 'Import Duty Applied (HS Tariff)',
       estDelivery: 'Est. Delivery',
       avgCustoms: 'Avg. Customs Clearance',
-      freeShipRemaining: 'Add more to unlock Free EMS Shipping!'
+      freeShipRemaining: 'Add more to qualify for Free EMS Shipping'
     },
     checkout: {
       title: 'Cross-Border Export Checkout',
@@ -55,13 +55,13 @@ export const translations = {
       voucherLabel: 'International Promo / Free-Ship Voucher',
       apply: 'Apply',
       weightOptimizerTitle: 'Smart Shipping Weight Optimizer',
-      weightOptimizerDesc: 'Your air-freight bracket still has free unused capacity — add a lightweight item with $0 extra shipping!',
+      weightOptimizerDesc: 'Your air-freight bracket still has unused capacity — add a lightweight item with $0 extra shipping.',
       paymentMethod: 'Sandbox Payment Method',
       cardSandbox: 'International Card Sandbox (Stripe / HMAC)',
       vietqr: 'VietQR Dynamic Transfer (NAPAS)',
       payNow: 'Verify & Complete Export Order',
       tamperTest: 'Security Demo: Simulate Price Tampering ($1.00)',
-      successTitle: 'Export Order Confirmed & Customs Certificate Signed!',
+      successTitle: 'Export Order Confirmed & Customs Certificate Signed',
       downloadPdf: 'Download Signed PDF (Invoice + Packing List)',
       verifyOnline: 'Verify RSA Digital Signature',
       timezoneEmailNote: 'Timezone-Aware Confirmation Email Scheduled'
@@ -129,7 +129,7 @@ export const translations = {
       dutyApplied: 'Áp thuế nhập khẩu theo biểu HS',
       estDelivery: 'Dự kiến giao hàng',
       avgCustoms: 'Thông quan TB',
-      freeShipRemaining: 'Mua thêm để đạt ngưỡng Miễn phí ship EMS!'
+      freeShipRemaining: 'Mua thêm để đạt ngưỡng miễn phí vận chuyển EMS'
     },
     checkout: {
       title: 'Thanh toán Đơn hàng Xuất khẩu Xuyên biên giới',
@@ -138,13 +138,13 @@ export const translations = {
       voucherLabel: 'Mã ưu đãi quốc tế / Miễn phí vận chuyển',
       apply: 'Áp dụng',
       weightOptimizerTitle: 'Gợi ý thông minh — Tối ưu nấc cân nặng cước bay',
-      weightOptimizerDesc: 'Nấc cước 0.5kg bạn đã trả vẫn còn dư trọng lượng — thêm món nhẹ bên dưới với 0đ phí ship phát sinh!',
+      weightOptimizerDesc: 'Nấc cước 0.5kg bạn đã trả vẫn còn dư trọng lượng — thêm món nhẹ bên dưới với 0đ phí vận chuyển phát sinh.',
       paymentMethod: 'Phương thức thanh toán Sandbox',
       cardSandbox: 'Thẻ quốc tế Sandbox (Stripe / HMAC-SHA256)',
       vietqr: 'Chuyển khoản VietQR động (NAPAS)',
       payNow: 'Xác thực HMAC & Hoàn tất đơn xuất khẩu',
       tamperTest: 'Demo Bảo mật: Giả lập sửa giá xuống $1.00',
-      successTitle: 'Đặt hàng thành công & Đã ký số bộ chứng từ Hải quan!',
+      successTitle: 'Đặt hàng thành công & Đã ký số bộ chứng từ Hải quan',
       downloadPdf: 'Tải PDF Chứng từ (Invoice + Packing List)',
       verifyOnline: 'Kiểm tra chữ ký số RSA trực tuyến',
       timezoneEmailNote: 'Đã lên lịch Email xác nhận theo múi giờ khách hàng'

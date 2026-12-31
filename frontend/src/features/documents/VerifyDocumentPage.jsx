@@ -8,10 +8,30 @@ export default function DocumentVerification({ lang, t, basePath }) {
   const navigate = useNavigate();
 
   const vi = lang === 'vi';
-  const [inputDoc, setInputDoc] = useState(paramDoc || 'INV-2026-1450');
+  const [inputDoc, setInputDoc] = useState(paramDoc || '');
+  const [sampleDocs, setSampleDocs] = useState([]);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/api/documents/samples')
+      .then((data) => {
+        if (!active) return;
+        const list = data.docNumbers || [];
+        setSampleDocs(list);
+        if (!paramDoc && list[0]) {
+          setInputDoc((prev) => prev || list[0]);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [paramDoc]);
 
   const runVerify = async (docNum, simulateTamper = false) => {
     if (!docNum) return;
@@ -55,43 +75,50 @@ export default function DocumentVerification({ lang, t, basePath }) {
         <p className="text-sm text-slate-600 max-w-2xl mx-auto">{t.verify.subtitle}</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="card-glass p-4 flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            value={inputDoc}
-            onChange={(e) => setInputDoc(e.target.value.toUpperCase())}
-            placeholder={t.verify.placeholder}
-            className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-brand-500"
-          />
+      <form onSubmit={handleSubmit} className="card-glass space-y-2 p-4">
+        <label htmlFor="verification-document" className="block text-sm font-medium">{vi ? 'Mã chứng từ' : 'Document number'}</label>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              id="verification-document"
+              value={inputDoc}
+              onChange={(e) => setInputDoc(e.target.value.toUpperCase())}
+              placeholder={t.verify.placeholder}
+              className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={loading}
+            className="rounded-lg bg-[var(--portal-accent,#234c38)] px-6 py-2.5 text-sm font-semibold text-white hover:brightness-90"
+          >
+            {loading ? (vi ? 'Đang kiểm tra…' : 'Verifying…') : t.verify.button}
+          </button>
         </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm"
-        >
-          {loading ? '...' : t.verify.button}
-        </button>
       </form>
 
-      <div className="flex flex-wrap justify-center gap-2 text-xs">
-        <span className="text-slate-500">{vi ? 'Chứng từ mẫu:' : 'Sample Certificates:'}</span>
-        {['INV-2026-1450', 'INV-2026-1449', 'INV-2026-1445'].map((sample) => (
-          <button
-            key={sample}
-            onClick={() => {
-              setInputDoc(sample);
-              runVerify(sample, false);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-brand-100 hover:text-brand-800 font-mono font-semibold"
-          >
-            {sample}
-          </button>
-        ))}
-      </div>
+      {sampleDocs.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2 text-xs">
+          <span className="text-slate-500">{vi ? 'Chứng từ mới ký gần đây:' : 'Recently signed certificates:'}</span>
+          {sampleDocs.map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              onClick={() => {
+                setInputDoc(sample);
+                runVerify(sample, false);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-brand-100 hover:text-brand-800 font-mono font-semibold"
+            >
+              {sample}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
-        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm text-center">
+        <div role="alert" className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm text-center">
           {error}
         </div>
       )}

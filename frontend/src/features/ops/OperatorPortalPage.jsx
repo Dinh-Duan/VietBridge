@@ -1,35 +1,57 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileDown, RefreshCw, Search, ShieldCheck, SlidersHorizontal, X, Ban } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { apiRequest } from '../../utils/api.js';
+import ModalDialog from '../../components/ModalDialog.jsx';
+import OrderQueuePagination from './OrderQueuePagination.jsx';
+import useOrderQueue from './useOrderQueue.js';
 
 const STATUSES = ['paid', 'processing', 'packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered', 'cancelled'];
 const POST_PACKED_STATUSES = ['packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered'];
 const CUSTOMS_STATUSES = ['customs_clearance', 'cleared'];
 const STATUS_LABELS = {
-  paid: 'Đã thanh toán',
-  processing: 'Đang xử lý',
-  packed: 'Đã đóng gói',
-  customs_clearance: 'Đang thông quan',
-  cleared: 'Đã thông quan',
-  in_transit: 'Đang vận chuyển',
-  delivered: 'Đã giao',
-  cancelled: 'Đã hủy',
-  pending_payment: 'Chờ thanh toán'
+  paid: { vi: 'Đã thanh toán', en: 'Paid' },
+  processing: { vi: 'Đang xử lý', en: 'Processing' },
+  packed: { vi: 'Đã đóng gói', en: 'Packed' },
+  customs_clearance: { vi: 'Đang thông quan', en: 'Customs clearance' },
+  cleared: { vi: 'Đã thông quan', en: 'Cleared' },
+  in_transit: { vi: 'Đang vận chuyển', en: 'In transit' },
+  delivered: { vi: 'Đã giao', en: 'Delivered' },
+  cancelled: { vi: 'Đã hủy', en: 'Cancelled' },
+  pending_payment: { vi: 'Chờ thanh toán', en: 'Pending payment' }
+};
+
+const STATUS_BADGE_CLASSES = {
+  pending_payment: 'bg-slate-100 text-slate-700',
+  paid: 'bg-sky-50 text-sky-800 border border-sky-200',
+  processing: 'bg-amber-50 text-amber-800 border border-amber-200',
+  packed: 'bg-stone-100 text-stone-800 border border-stone-200',
+  customs_clearance: 'bg-amber-50 text-amber-900 border border-amber-200',
+  cleared: 'bg-teal-50 text-teal-800 border border-teal-200',
+  in_transit: 'bg-sky-50 text-sky-800 border border-sky-200',
+  delivered: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+  cancelled: 'bg-rose-50 text-rose-800 border border-rose-200'
 };
 
 export default function OperatorPortalPage({ customsOnly = false }) {
   const showToast = useNotice();
-  const [orders, setOrders] = useState([]);
+  const { lang, t } = usePortalLang();
+  const statusLabel = (s) => STATUS_LABELS[s]?.[lang] || s;
   const [countries, setCountries] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [countryFilter, setCountryFilter] = useState('all');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const [loading, setLoading] = useState(true);
   const [activeOrder, setActiveOrder] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [detailForm, setDetailForm] = useState({ status: 'packed', location: '', note: '', customsHours: '', transitHours: '' });
+  const detailTrigger = useRef(null);
+  const { orders, pagination, loading, error, setPage, reload } = useOrderQueue({
+    status: statusFilter, country: countryFilter, search: appliedSearch, customsOnly
+  });
 
   useEffect(() => {
     apiRequest('/api/pricing/countries')
@@ -37,27 +59,9 @@ export default function OperatorPortalPage({ customsOnly = false }) {
       .catch(() => {});
   }, []);
 
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams({ status: statusFilter, limit: '60' });
-      if (customsOnly) query.set('queue', 'customs');
-      if (countryFilter !== 'all') query.set('country', countryFilter);
-      if (appliedSearch.trim()) query.set('search', appliedSearch.trim());
-      const d = await apiRequest(`/api/orders?${query}`);
-      setOrders(d.orders || []);
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [customsOnly, statusFilter, countryFilter, appliedSearch, showToast]);
-
-  useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
-
-  const openDetailModal = (order) => {
+  const openDetailModal = (order, trigger) => {
+    detailTrigger.current = trigger;
+    setDetailError('');
     setActiveOrder(order);
     setDetailForm({
       status: order.status,
@@ -68,9 +72,15 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     });
   };
 
+  const closeDetail = () => {
+    if (!saving) setActiveOrder(null);
+  };
+
   const handleDetailSubmit = async (e) => {
     e.preventDefault();
-    if (!activeOrder) return;
+    if (!activeOrder || saving) return;
+    setSaving(true);
+    setDetailError('');
     try {
       await apiRequest(`/api/orders/${activeOrder._id}/status`, {
         method: 'PATCH',
@@ -82,24 +92,38 @@ export default function OperatorPortalPage({ customsOnly = false }) {
           transitHours: detailForm.transitHours === '' ? undefined : Number(detailForm.transitHours)
         }
       });
-      showToast(`Đã cập nhật mốc vận chuyển đơn ${activeOrder.orderNumber}`);
+      showToast(t(
+        `Đã cập nhật mốc vận chuyển đơn ${activeOrder.orderNumber}`,
+        `Updated shipment milestone for ${activeOrder.orderNumber}`
+      ));
       setActiveOrder(null);
-      loadOrders();
+      reload();
     } catch (err) {
-      showToast(err.message, 'error');
+      setDetailError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleCancelOrder = async (order) => {
-    const reason = window.prompt(`Nhập lý do hủy đơn ${order.orderNumber} (tồn kho sẽ được hoàn lại):`, 'Kiểm tra vận hành yêu cầu hủy');
+    const reason = window.prompt(
+      t(
+        `Nhập lý do hủy đơn ${order.orderNumber} (tồn kho sẽ được hoàn lại):`,
+        `Enter cancellation reason for ${order.orderNumber} (inventory will be restored):`
+      ),
+      t('Kiểm tra vận hành yêu cầu hủy', 'Cancelled per operational review')
+    );
     if (reason === null) return;
     try {
       await apiRequest(`/api/orders/${order._id}/cancel`, {
         method: 'POST',
         body: { reason }
       });
-      showToast(`Đã hủy đơn ${order.orderNumber} và hoàn tồn kho.`);
-      loadOrders();
+      showToast(t(
+        `Đã hủy đơn ${order.orderNumber} và hoàn tồn kho.`,
+        `Cancelled order ${order.orderNumber} and restored inventory.`
+      ));
+      reload();
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -108,128 +132,149 @@ export default function OperatorPortalPage({ customsOnly = false }) {
   return (
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-          {customsOnly ? 'Hàng chờ và đã thông quan' : 'Đơn xuất khẩu'}
-        </h1>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+            {customsOnly ? t('Hàng chờ và đã thông quan', 'Customs clearance queue') : t('Đơn xuất khẩu', 'Export orders')}
+          </h1>
+          {!loading && !error && (
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+              {t(`${pagination.total} đơn phù hợp bộ lọc`, `${pagination.total} matching ${pagination.total === 1 ? 'order' : 'orders'}`)}
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
-          <form onSubmit={(e) => { e.preventDefault(); setAppliedSearch(searchInput); }} className="flex items-center rounded-xl border border-slate-300 bg-white px-2.5">
+          <form onSubmit={(e) => { e.preventDefault(); setPage(1); setAppliedSearch(searchInput.trim()); }} className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5">
             <Search className="w-4 h-4 text-slate-400" />
             <input
               value={searchInput}
+              aria-label={t('Tìm mã đơn hoặc khách hàng', 'Search order number or customer')}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm mã đơn / khách…"
+              placeholder={t('Tìm mã đơn / khách…', 'Search order / buyer…')}
               className="px-2 py-1.5 text-xs outline-none w-44"
             />
           </form>
           <select
-            aria-label="Lọc theo quốc gia"
+            aria-label={t('Lọc theo quốc gia', 'Filter by country')}
             value={countryFilter}
-            onChange={(e) => setCountryFilter(e.target.value)}
-            className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+            onChange={(e) => { setPage(1); setCountryFilter(e.target.value); }}
+            className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white"
           >
-            <option value="all">Tất cả quốc gia</option>
-            {countries.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name.vi}</option>)}
-          </select>
-          <select
-            aria-label="Lọc theo trạng thái"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
-          >
-            <option value="all">Tất cả trạng thái</option>
-            {(customsOnly ? CUSTOMS_STATUSES : STATUSES).map((s) => (
-              <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+            <option value="all">{t('Tất cả quốc gia', 'All countries')}</option>
+            {countries.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} — {c.name?.[lang] || c.name?.vi || c.name?.en}
+              </option>
             ))}
           </select>
-          <button type="button" onClick={loadOrders} aria-label="Tải lại danh sách" className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
+          <select
+            aria-label={t('Lọc theo trạng thái', 'Filter by status')}
+            value={statusFilter}
+            onChange={(e) => { setPage(1); setStatusFilter(e.target.value); }}
+            className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white"
+          >
+            <option value="all">{t('Tất cả trạng thái', 'All statuses')}</option>
+            {(customsOnly ? CUSTOMS_STATUSES : STATUSES).map((s) => (
+              <option key={s} value={s}>{statusLabel(s)}</option>
+            ))}
+          </select>
+          <button type="button" onClick={reload} aria-label={t('Tải lại danh sách', 'Reload list')} className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50">
             <RefreshCw className="w-4 h-4 text-slate-600" />
           </button>
         </div>
       </header>
 
       <div className="card-glass overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+        <table role="table" aria-busy={loading} className="portal-responsive-table w-full lg:min-w-[820px] text-left text-xs">
+          <thead className="sr-only border-b border-slate-200 font-medium lg:not-sr-only">
             <tr>
-              <th className="p-3">Đơn hàng / Người mua</th>
-              <th className="p-3">Tuyến / Hãng vận chuyển</th>
-              <th className="p-3">Cân thực / Quy đổi / Tính cước</th>
-              <th className="p-3">Thông quan / Vận chuyển</th>
-              <th className="p-3">Trạng thái</th>
-              <th className="p-3">Thao tác & Chứng từ</th>
+              <th className="p-3">{t('Đơn hàng / Người mua', 'Order / Buyer')}</th>
+              <th className="p-3">{t('Tuyến / Hãng vận chuyển', 'Route / Carrier')}</th>
+              <th className="p-3">{t('Cân thực / Quy đổi / Tính cước', 'Actual / Volumetric / Chargeable')}</th>
+              <th className="p-3">{t('Thông quan / Vận chuyển', 'Customs / Transit')}</th>
+              <th className="p-3">{t('Trạng thái', 'Status')}</th>
+              <th className="p-3">{t('Thao tác & Chứng từ', 'Actions & Documents')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              <tr><td colSpan={6} className="p-8 text-center text-slate-500">Đang tải đơn xuất khẩu…</td></tr>
+              <tr><td colSpan={6} className="p-8 text-center text-slate-500">{t('Đang tải đơn xuất khẩu…', 'Loading export orders…')}</td></tr>
+            ) : error ? (
+              <tr><td colSpan={6} className="p-8 text-center"><span role="alert">{error}</span>{' '}<button type="button" onClick={reload} className="font-semibold underline">{t('Thử lại', 'Retry')}</button></td></tr>
             ) : orders.length === 0 ? (
-              <tr><td colSpan={6} className="p-8 text-center text-slate-500">Chưa có đơn phù hợp bộ lọc.</td></tr>
+              <tr><td colSpan={6} className="p-8 text-center text-slate-500">{t('Chưa có đơn phù hợp bộ lọc.', 'No orders match the current filters.')}</td></tr>
             ) : (
               orders.map((o) => {
                 const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
                 const isTerminal = ['delivered', 'cancelled'].includes(o.status);
                 const canCancel = !isTerminal;
                 const wp = o.workshopProgress;
+                const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
                 return (
-                  <tr key={o._id} className="hover:bg-slate-50">
-                    <td className="p-3">
-                      <div className="font-mono font-bold text-slate-900">{o.orderNumber}</div>
+                  <tr key={o._id} role="row" className="portal-record hover:bg-slate-50">
+                    <td role="cell" className="portal-record-primary p-3">
+                      <div className="font-mono font-semibold text-slate-900">{o.orderNumber}</div>
                       <div className="text-slate-500">{o.buyerName}</div>
                     </td>
-                    <td className="p-3">
-                      <div className="font-bold text-slate-900">VN → {o.destinationCountry} ({o.incoterms})</div>
+                    <td role="cell" className="p-3">
+                      <span className="portal-record-label">{t('Tuyến / Hãng vận chuyển', 'Route / Carrier')}</span>
+                      <div className="font-medium text-slate-900">VN → {o.destinationCountry} ({o.incoterms})</div>
                       <div className="text-slate-500">{o.carrierName}</div>
                     </td>
-                    <td className="p-3 font-mono text-slate-600">
-                      {o.actualWeightKg} / {o.volumetricWeightKg} / <strong>{o.chargeableWeightKg}kg</strong>
+                    <td role="cell" className="p-3 font-mono text-slate-600 tabular-nums">
+                      <span className="portal-record-label font-sans">{t('Cân thực / Quy đổi / Tính cước', 'Actual / Volumetric / Chargeable')}</span>
+                      {o.actualWeightKg} / {o.volumetricWeightKg} / <strong className="text-slate-900">{o.chargeableWeightKg}kg</strong>
                     </td>
-                    <td className="p-3 text-slate-700">
-                      Thông quan: <strong>{o.customsHours}h</strong><br />
-                      Vận chuyển: <strong>{(o.transitHours / 24).toFixed(1)} ngày</strong>
+                    <td role="cell" className="p-3 text-slate-700 tabular-nums">
+                      {t('Thông quan', 'Customs')}: <strong>{o.customsHours}h</strong><br />
+                      {t('Vận chuyển', 'Transit')}: <strong>{(o.transitHours / 24).toFixed(1)} {t('ngày', 'days')}</strong>
                     </td>
-                    <td className="p-3">
+                    <td role="cell" className="portal-record-status p-3">
                       <div className="space-y-1">
-                        <span className="inline-block px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-bold">
-                          {STATUS_LABELS[o.status] || o.status}
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${badgeCls}`}>
+                          {statusLabel(o.status)}
                         </span>
                         {wp && wp.totalWorkshops > 1 && ['paid', 'processing', 'packed'].includes(o.status) && (
-                          <div className={`text-[11px] font-semibold ${wp.allReady ? 'text-emerald-700' : 'text-amber-700'}`}>
-                            {wp.readyCount}/{wp.totalWorkshops} xưởng đã đóng gói
+                          <div className={`text-xs font-medium ${wp.allReady ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {t(`${wp.readyCount}/${wp.totalWorkshops} xưởng đã đóng gói`, `${wp.readyCount}/${wp.totalWorkshops} workshops packed`)}
                           </div>
                         )}
                       </div>
                     </td>
-                    <td className="p-3 space-x-1.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        disabled={isTerminal}
-                        title={isTerminal ? 'Đơn ở trạng thái cuối không thể cập nhật thêm' : 'Cập nhật mốc vận chuyển'}
-                        onClick={() => openDetailModal(o)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-semibold hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" /> Cập nhật
-                      </button>
-                      <a
-                        href={`/api/documents/${docNum}/pdf`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700"
-                      >
-                        <FileDown className="w-3.5 h-3.5" /> PDF
-                      </a>
-                      <Link
-                        to={`/operator/verify/${docNum}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-brand-300 text-brand-700 font-semibold hover:bg-brand-50"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" /> Xác minh
-                      </Link>
-                      {canCancel && (
+                    <td role="cell" className="portal-record-actions p-3">
+                      <div className="flex flex-wrap gap-1.5 lg:flex-nowrap lg:whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleCancelOrder(o)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold hover:bg-rose-50"
+                          disabled={isTerminal}
+                          title={isTerminal
+                            ? t('Đơn ở trạng thái cuối không thể cập nhật thêm', 'Orders in a final status cannot be updated')
+                            : t('Cập nhật mốc vận chuyển', 'Update shipment milestone')}
+                          onClick={(event) => openDetailModal(o, event.currentTarget)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                          <Ban className="w-3.5 h-3.5" /> Hủy
+                          <SlidersHorizontal className="w-3.5 h-3.5" /> {t('Cập nhật', 'Update')}
                         </button>
-                      )}
+                        <a
+                          href={`/api/documents/${docNum}/pdf`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0d5c66] text-white font-medium hover:bg-[#094750]"
+                        >
+                          <FileDown className="w-3.5 h-3.5" /> PDF
+                        </a>
+                        <Link
+                          to={`/operator/verify/${docNum}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#0d5c66]/35 text-[#0d5c66] font-medium hover:bg-[#dff0f1]/60"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" /> {t('Xác minh', 'Verify')}
+                        </Link>
+                        {canCancel && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelOrder(o)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-medium hover:bg-rose-50"
+                          >
+                            <Ban className="w-3.5 h-3.5" /> {t('Hủy', 'Cancel')}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -238,32 +283,44 @@ export default function OperatorPortalPage({ customsOnly = false }) {
           </tbody>
         </table>
       </div>
+      <OrderQueuePagination pagination={pagination} loading={loading || Boolean(error)} setPage={setPage} />
 
       {activeOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={handleDetailSubmit} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 text-sm">
+        <ModalDialog onClose={closeDetail} returnFocusRef={detailTrigger} aria-labelledby="shipment-dialog-title"
+          className="portal-modal max-w-lg">
+          <form onSubmit={handleDetailSubmit} className="space-y-4 p-4 text-sm sm:p-6">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900">Cập nhật hành trình đơn</h2>
+                <h2 id="shipment-dialog-title" className="text-lg font-semibold text-slate-900">{t('Cập nhật hành trình đơn', 'Update shipment milestone')}</h2>
                 <p className="font-mono text-xs text-slate-500">{activeOrder.orderNumber} · {activeOrder.buyerName}</p>
               </div>
-              <button type="button" onClick={() => setActiveOrder(null)} className="p-1 text-slate-500 hover:text-slate-800">
-                <X size={18} />
+              <button type="button" data-initial-focus aria-label={t('Đóng cập nhật hành trình', 'Close shipment update')} disabled={saving} onClick={closeDetail} className="shrink-0 rounded-lg p-2 text-slate-500 hover:text-slate-800">
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold mb-1">Trạng thái mới</label>
+                <label htmlFor="shipment-status" className="block text-xs font-bold mb-1">{t('Trạng thái mới', 'New status')}</label>
                 {activeOrder.workshopProgress?.totalWorkshops > 1 &&
                   ['paid', 'processing'].includes(activeOrder.status) &&
                   !activeOrder.workshopProgress.allReady && (
                     <p className="mb-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
-                      Đơn gồm <strong>{activeOrder.workshopProgress.totalWorkshops} xưởng</strong> (mới{' '}
-                      <strong>{activeOrder.workshopProgress.readyCount}/{activeOrder.workshopProgress.totalWorkshops}</strong> bàn giao).
-                      Chỉ mở các mốc từ “Đã đóng gói” trở đi khi đủ tất cả xưởng xác nhận.
+                      {lang === 'vi' ? (
+                        <>
+                          Đơn gồm <strong>{activeOrder.workshopProgress.totalWorkshops} xưởng</strong> (mới{' '}
+                          <strong>{activeOrder.workshopProgress.readyCount}/{activeOrder.workshopProgress.totalWorkshops}</strong> bàn giao).
+                          Chỉ mở các mốc từ “Đã đóng gói” trở đi khi đủ tất cả xưởng xác nhận.
+                        </>
+                      ) : (
+                        <>
+                          This order spans <strong>{activeOrder.workshopProgress.totalWorkshops} workshops</strong> (
+                          <strong>{activeOrder.workshopProgress.readyCount}/{activeOrder.workshopProgress.totalWorkshops}</strong> handed over).
+                          Statuses from “Packed” onward unlock once all workshops confirm handover.
+                        </>
+                      )}
                     </p>
                   )}
-                <select value={detailForm.status} onChange={(e) => setDetailForm({ ...detailForm, status: e.target.value })} className="w-full border rounded-xl px-3 py-2">
+                <select id="shipment-status" value={detailForm.status} onChange={(e) => setDetailForm({ ...detailForm, status: e.target.value })} className="w-full border rounded-xl px-3 py-2">
                   {STATUSES.map((s) => {
                     const blockedByWorkshops =
                       activeOrder.workshopProgress?.totalWorkshops > 1 &&
@@ -272,35 +329,38 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                       POST_PACKED_STATUSES.includes(s);
                     return (
                       <option key={s} value={s} disabled={blockedByWorkshops}>
-                        {STATUS_LABELS[s]}{blockedByWorkshops ? ' (chờ đủ xưởng bàn giao)' : ''}
+                        {statusLabel(s)}{blockedByWorkshops ? t(' (chờ đủ xưởng bàn giao)', ' (awaiting workshop handovers)') : ''}
                       </option>
                     );
                   })}
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold mb-1">Vị trí hiện tại</label>
-                <input value={detailForm.location} onChange={(e) => setDetailForm({ ...detailForm, location: e.target.value })} placeholder="VD: Tan Son Nhat Customs / Narita Hub" className="w-full border rounded-xl px-3 py-2" />
+                <label htmlFor="shipment-location" className="block text-xs font-bold mb-1">{t('Vị trí hiện tại', 'Current location')}</label>
+                <input id="shipment-location" value={detailForm.location} onChange={(e) => setDetailForm({ ...detailForm, location: e.target.value })} placeholder={t('VD: Tan Son Nhat Customs / Narita Hub', 'e.g. Tan Son Nhat Customs / Narita Hub')} className="w-full border rounded-xl px-3 py-2" />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold mb-1">Ghi chú vận hành</label>
-                <input value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder="VD: Đã niêm phong kiện hàng và thông quan xuất khẩu" className="w-full border rounded-xl px-3 py-2" />
+                <label htmlFor="shipment-note" className="block text-xs font-bold mb-1">{t('Ghi chú vận hành', 'Operational note')}</label>
+                <input id="shipment-note" value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder={t('VD: Đã niêm phong kiện hàng và thông quan xuất khẩu', 'e.g. Shipment sealed and cleared for export')} className="w-full border rounded-xl px-3 py-2" />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">Số giờ thông quan</label>
-                <input type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                <label htmlFor="shipment-customs-hours" className="block text-xs font-bold mb-1">{t('Số giờ thông quan', 'Customs hours')}</label>
+                <input id="shipment-customs-hours" type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">Số giờ vận chuyển</label>
-                <input type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                <label htmlFor="shipment-transit-hours" className="block text-xs font-medium mb-1">
+                  {t('Số giờ vận chuyển', 'Transit hours')} {detailForm.transitHours !== '' && Number.isFinite(Number(detailForm.transitHours)) ? `(≈ ${(Number(detailForm.transitHours) / 24).toFixed(1)} ${t('ngày', 'days')})` : ''}
+                </label>
+                <input id="shipment-transit-hours" type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
               </div>
             </div>
+            {detailError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{detailError}</p>}
             <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setActiveOrder(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-semibold">Đóng</button>
-              <button type="submit" className="px-5 py-2 rounded-xl portal-primary">Lưu cập nhật</button>
+              <button type="button" disabled={saving} onClick={closeDetail} className="px-4 py-2 rounded-xl bg-slate-100 font-semibold">{t('Đóng', 'Close')}</button>
+              <button type="submit" disabled={saving} className="px-5 py-2 rounded-xl portal-primary disabled:opacity-60">{saving ? t('Đang lưu…', 'Saving…') : t('Lưu cập nhật', 'Save update')}</button>
             </div>
           </form>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Banknote, CheckCircle2, Clock, Eye, RefreshCw, Search, Wallet, X, XCircle } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { usePortalLang } from '../../context/PortalLangContext.jsx';
+import ModalDialog from '../../components/ModalDialog.jsx';
 
 const PAYOUT_STATUS_META = {
-  pending: { label: 'Chờ duyệt', cls: 'bg-amber-100 text-amber-800' },
-  approved: { label: 'Đã duyệt chi', cls: 'bg-sky-100 text-sky-800' },
-  paid: { label: 'Đã chuyển khoản', cls: 'bg-emerald-100 text-emerald-800' },
-  rejected: { label: 'Từ chối', cls: 'bg-rose-100 text-rose-800' }
+  pending: { labelVi: 'Chờ duyệt', labelEn: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
+  approved: { labelVi: 'Đã duyệt chi', labelEn: 'Approved', cls: 'bg-sky-100 text-sky-800' },
+  paid: { labelVi: 'Đã chuyển khoản', labelEn: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
+  rejected: { labelVi: 'Từ chối', labelEn: 'Rejected', cls: 'bg-rose-100 text-rose-800' }
 };
 
 const fmtUSD = (val) =>
@@ -15,6 +17,7 @@ const fmtUSD = (val) =>
 
 export default function AdminPayoutsPanel() {
   const showToast = useNotice();
+  const { locale, t } = usePortalLang();
   const [payouts, setPayouts] = useState([]);
   const [summary, setSummary] = useState({
     pendingCount: 0,
@@ -35,6 +38,11 @@ export default function AdminPayoutsPanel() {
   const [busyId, setBusyId] = useState('');
   const [detailPayout, setDetailPayout] = useState(null);
 
+  const statusLabel = (status) => {
+    const meta = PAYOUT_STATUS_META[status];
+    return meta ? t(meta.labelVi, meta.labelEn) : status;
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -47,7 +55,7 @@ export default function AdminPayoutsPanel() {
       if (res.summary) setSummary(res.summary);
       if (res.pagination) setPagination(res.pagination);
     } catch (err) {
-      setError(err.message || 'Không tải được danh sách yêu cầu rút tiền.');
+      setError(err.message || '__LOAD_ERROR__');
       showToast(err.message, 'error');
     } finally {
       setLoading(false);
@@ -67,8 +75,13 @@ export default function AdminPayoutsPanel() {
         method: 'PATCH',
         body: { status: nextStatus, resolutionNote: noteText }
       });
-      const label = PAYOUT_STATUS_META[nextStatus]?.label || nextStatus;
-      showToast(`Đã cập nhật yêu cầu rút tiền của ${payout.sellerName} sang "${label}".`);
+      const label = statusLabel(nextStatus);
+      showToast(
+        t(
+          `Đã cập nhật yêu cầu rút tiền của ${payout.sellerName} sang "${label}".`,
+          `Updated payout request for ${payout.sellerName} to "${label}".`
+        )
+      );
       setNotes((prev) => ({ ...prev, [payout._id]: '' }));
       if (detailPayout?._id === payout._id && res?.payout) {
         setDetailPayout({ ...detailPayout, ...res.payout });
@@ -86,31 +99,31 @@ export default function AdminPayoutsPanel() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <Clock size={14} className="text-amber-600" /> Chờ duyệt
+            <Clock size={14} className="text-amber-600" /> {t('Chờ duyệt', 'Pending review')}
           </div>
-          <div className="text-2xl font-extrabold text-amber-700 tabular-nums">{summary.pendingCount}</div>
-          <div className="text-[11px] text-slate-500">Yêu cầu đang chờ kiểm tra</div>
+          <div className="text-2xl font-semibold text-amber-700 tabular-nums">{summary.pendingCount}</div>
+          <div className="text-[11px] text-slate-500">{t('Yêu cầu đang chờ kiểm tra', 'Requests awaiting verification')}</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <CheckCircle2 size={14} className="text-sky-600" /> Đã duyệt chi
+            <CheckCircle2 size={14} className="text-sky-600" /> {t('Đã duyệt chi', 'Approved')}
           </div>
-          <div className="text-2xl font-extrabold text-sky-700 tabular-nums">{summary.approvedCount}</div>
-          <div className="text-[11px] text-slate-500">Chờ xác nhận chuyển khoản</div>
+          <div className="text-2xl font-semibold text-sky-700 tabular-nums">{summary.approvedCount}</div>
+          <div className="text-[11px] text-slate-500">{t('Chờ xác nhận chuyển khoản', 'Awaiting transfer confirmation')}</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <Wallet size={14} className="text-emerald-600" /> Đã chuyển khoản
+            <Wallet size={14} className="text-emerald-600" /> {t('Đã chuyển khoản', 'Paid')}
           </div>
-          <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">{summary.paidCount}</div>
-          <div className="text-[11px] text-slate-500">Tổng đã chi: {fmtUSD(summary.paidTotalUSD)}</div>
+          <div className="text-2xl font-semibold text-emerald-700 tabular-nums">{summary.paidCount}</div>
+          <div className="text-[11px] text-slate-500">{t('Tổng đã chi:', 'Total disbursed:')} {fmtUSD(summary.paidTotalUSD)}</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <Banknote size={14} className="text-indigo-600" /> Tổng tiền đang chờ chi
+            <Banknote size={14} className="text-[#1d4d3a]" /> {t('Tổng tiền đang chờ chi', 'Total pending disbursement')}
           </div>
-          <div className="text-2xl font-extrabold text-indigo-700 tabular-nums">{fmtUSD(summary.pendingHoldAmountUSD)}</div>
-          <div className="text-[11px] text-slate-500">Gồm Chờ duyệt + Đã duyệt chi</div>
+          <div className="text-2xl font-semibold text-[#1d4d3a] tabular-nums">{fmtUSD(summary.pendingHoldAmountUSD)}</div>
+          <div className="text-[11px] text-slate-500">{t('Gồm Chờ duyệt + Đã duyệt chi', 'Includes Pending + Approved')}</div>
         </div>
       </div>
 
@@ -125,14 +138,15 @@ export default function AdminPayoutsPanel() {
         >
           <Search size={14} className="text-slate-400" />
           <input
+            aria-label={t('Tìm theo tên xưởng, ngân hàng hoặc chủ tài khoản', 'Search by workshop, bank, or account holder')}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm theo tên xưởng, ngân hàng, chủ tài khoản…"
+            placeholder={t('Tìm theo tên xưởng, ngân hàng, chủ tài khoản…', 'Search by workshop, bank, or account holder…')}
             className="w-full px-2 py-1.5 outline-none"
           />
         </form>
         <select
-          aria-label="Lọc trạng thái rút tiền"
+          aria-label={t('Lọc trạng thái rút tiền', 'Filter payout status')}
           value={statusFilter}
           onChange={(e) => {
             setPage(1);
@@ -140,17 +154,17 @@ export default function AdminPayoutsPanel() {
           }}
           className="border border-slate-300 rounded-xl px-3 py-1.5 font-bold bg-white"
         >
-          <option value="all">Tất cả trạng thái</option>
-          <option value="pending">Chờ duyệt</option>
-          <option value="approved">Đã duyệt chi</option>
-          <option value="paid">Đã chuyển khoản</option>
-          <option value="rejected">Từ chối</option>
+          <option value="all">{t('Tất cả trạng thái', 'All statuses')}</option>
+          <option value="pending">{t('Chờ duyệt', 'Pending review')}</option>
+          <option value="approved">{t('Đã duyệt chi', 'Approved')}</option>
+          <option value="paid">{t('Đã chuyển khoản', 'Paid')}</option>
+          <option value="rejected">{t('Từ chối', 'Rejected')}</option>
         </select>
         <button
           type="button"
           onClick={load}
           className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50"
-          aria-label="Tải lại yêu cầu rút tiền"
+          aria-label={t('Tải lại yêu cầu rút tiền', 'Reload payout requests')}
         >
           <RefreshCw size={14} />
         </button>
@@ -158,9 +172,9 @@ export default function AdminPayoutsPanel() {
 
       {error && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 flex items-center justify-between gap-3">
-          <span>{error}</span>
+          <span>{error === '__LOAD_ERROR__' ? t('Không tải được danh sách yêu cầu rút tiền.', 'Failed to load payout requests.') : error}</span>
           <button type="button" onClick={load} className="rounded-lg bg-rose-700 px-3 py-1 font-bold text-white">
-            Thử lại
+            {t('Thử lại', 'Retry')}
           </button>
         </div>
       )}
@@ -169,59 +183,59 @@ export default function AdminPayoutsPanel() {
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
             <tr>
-              <th className="p-3">Xưởng / Ngày tạo</th>
-              <th className="p-3">Tài khoản nhận</th>
-              <th className="p-3 text-right">Số tiền (USD)</th>
-              <th className="p-3">Trạng thái</th>
-              <th className="p-3">Ghi chú & Thao tác đối soát</th>
+              <th className="p-3">{t('Xưởng / Ngày tạo', 'Workshop / Created')}</th>
+              <th className="p-3">{t('Tài khoản nhận', 'Receiving account')}</th>
+              <th className="p-3 text-right">{t('Số tiền (USD)', 'Amount (USD)')}</th>
+              <th className="p-3">{t('Trạng thái', 'Status')}</th>
+              <th className="p-3">{t('Ghi chú & Thao tác đối soát', 'Notes & Settlement Actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              <tr><td colSpan={5} className="p-6 text-center text-slate-500">Đang tải danh sách yêu cầu rút tiền…</td></tr>
+              <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Đang tải danh sách yêu cầu rút tiền…', 'Loading payout requests…')}</td></tr>
             ) : payouts.length === 0 ? (
-              <tr><td colSpan={5} className="p-6 text-center text-slate-500">Chưa có yêu cầu rút tiền nào phù hợp bộ lọc.</td></tr>
+              <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Chưa có yêu cầu rút tiền nào phù hợp bộ lọc.', 'No payout requests match the current filter.')}</td></tr>
             ) : (
               payouts.map((p) => {
-                const meta = PAYOUT_STATUS_META[p.status] || { label: p.status, cls: 'bg-slate-100 text-slate-700' };
+                const meta = PAYOUT_STATUS_META[p.status] || { cls: 'bg-slate-100 text-slate-700' };
                 const isBusy = busyId === p._id;
                 return (
                   <tr key={p._id} className="hover:bg-slate-50 align-top">
                     <td className="p-3 whitespace-nowrap">
                       <div className="font-bold text-slate-900">{p.sellerName}</div>
-                      <div className="text-[11px] text-slate-500">{new Date(p.createdAt).toLocaleString('vi-VN')}</div>
+                      <div className="text-[11px] text-slate-500">{new Date(p.createdAt).toLocaleString(locale)}</div>
                     </td>
                     <td className="p-3">
                       <div className="font-semibold text-slate-900">
                         {p.bankName} · <span className="font-mono">{p.accountNoMasked || '****'}</span>
                       </div>
                       <div className="text-[11px] text-slate-500">{p.accountHolder}</div>
-                      {p.note && <div className="text-[11px] text-slate-600 mt-0.5">Ghi chú xưởng: {p.note}</div>}
+                      {p.note && <div className="text-[11px] text-slate-600 mt-0.5">{t('Ghi chú xưởng:', 'Workshop note:')} {p.note}</div>}
                     </td>
-                    <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">
+                    <td className="p-3 text-right font-semibold text-[#1d4d3a] tabular-nums whitespace-nowrap">
                       {fmtUSD(p.amountUSD)}
                     </td>
                     <td className="p-3 whitespace-nowrap">
                       <span className={`inline-block px-2.5 py-0.5 rounded-full font-bold ${meta.cls}`}>
-                        {meta.label}
+                        {statusLabel(p.status)}
                       </span>
                       {p.resolvedByName && (
                         <div className="text-[10px] text-slate-500 mt-1">
-                          {p.resolvedByName} · {p.resolvedAt ? new Date(p.resolvedAt).toLocaleDateString('vi-VN') : ''}
+                          {p.resolvedByName} · {p.resolvedAt ? new Date(p.resolvedAt).toLocaleDateString(locale) : ''}
                         </div>
                       )}
                     </td>
                     <td className="p-3 space-y-2 min-w-[260px]">
                       {p.resolutionNote && (
                         <div className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
-                          Ghi chú duyệt: {p.resolutionNote}
+                          {t('Ghi chú duyệt:', 'Review note:')} {p.resolutionNote}
                         </div>
                       )}
                       {['pending', 'approved'].includes(p.status) && (
                         <input
                           value={notes[p._id] || ''}
                           onChange={(e) => setNotes((prev) => ({ ...prev, [p._id]: e.target.value }))}
-                          placeholder="Nhập ghi chú đối soát / mã giao dịch mô phỏng…"
+                          placeholder={t('Nhập ghi chú đối soát / mã giao dịch mô phỏng…', 'Enter settlement note or simulated transfer ref…')}
                           disabled={isBusy}
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
                         />
@@ -232,7 +246,7 @@ export default function AdminPayoutsPanel() {
                           onClick={() => setDetailPayout(p)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold hover:bg-slate-100"
                         >
-                          <Eye size={12} /> Chi tiết
+                          <Eye size={12} /> {t('Chi tiết', 'Details')}
                         </button>
                         {p.status === 'pending' && (
                           <button
@@ -241,7 +255,7 @@ export default function AdminPayoutsPanel() {
                             onClick={() => handleResolve(p, 'approved')}
                             className="inline-flex items-center gap-1 rounded-lg bg-sky-700 px-2.5 py-1 font-bold text-white hover:bg-sky-800 disabled:opacity-50"
                           >
-                            <CheckCircle2 size={12} /> {isBusy ? 'Đang xử lý…' : 'Duyệt chi'}
+                            <CheckCircle2 size={12} /> {isBusy ? t('Đang xử lý…', 'Processing…') : t('Duyệt chi', 'Approve')}
                           </button>
                         )}
                         {p.status === 'approved' && (
@@ -251,7 +265,7 @@ export default function AdminPayoutsPanel() {
                             onClick={() => handleResolve(p, 'paid')}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                           >
-                            <Banknote size={12} /> {isBusy ? 'Đang xử lý…' : 'Đã chuyển khoản'}
+                            <Banknote size={12} /> {isBusy ? t('Đang xử lý…', 'Processing…') : t('Đã chuyển khoản', 'Mark as paid')}
                           </button>
                         )}
                         {['pending', 'approved'].includes(p.status) && (
@@ -261,7 +275,7 @@ export default function AdminPayoutsPanel() {
                             onClick={() => handleResolve(p, 'rejected')}
                             className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                           >
-                            <XCircle size={12} /> Từ chối
+                            <XCircle size={12} /> {t('Từ chối', 'Reject')}
                           </button>
                         )}
                       </div>
@@ -276,7 +290,12 @@ export default function AdminPayoutsPanel() {
 
       {pagination.totalPages > 1 && (
         <div className="flex items-center justify-between text-xs text-slate-600 px-1">
-          <span>Hiển thị {payouts.length} / {pagination.total} yêu cầu</span>
+          <span>
+            {t(
+              `Hiển thị ${payouts.length} / ${pagination.total} yêu cầu`,
+              `Showing ${payouts.length} of ${pagination.total} requests`
+            )}
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -284,81 +303,89 @@ export default function AdminPayoutsPanel() {
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
             >
-              ← Trước
+              {t('← Trước', '← Prev')}
             </button>
-            <span className="font-bold">Trang {pagination.page} / {pagination.totalPages}</span>
+            <span className="font-bold">
+              {t(
+                `Trang ${pagination.page} / ${pagination.totalPages}`,
+                `Page ${pagination.page} of ${pagination.totalPages}`
+              )}
+            </span>
             <button
               type="button"
               disabled={page >= pagination.totalPages}
               onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
             >
-              Sau →
+              {t('Sau →', 'Next →')}
             </button>
           </div>
         </div>
       )}
 
       {detailPayout && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 text-xs">
+        <ModalDialog onClose={() => setDetailPayout(null)} aria-labelledby="payout-detail-title" className="portal-modal max-w-md">
+          <div className="space-y-4 p-4 text-xs sm:p-6">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">Chi tiết đối soát rút tiền</h2>
+                <h2 id="payout-detail-title" className="text-base font-semibold text-slate-900">{t('Chi tiết đối soát rút tiền', 'Payout Settlement Details')}</h2>
                 <p className="text-slate-500">{detailPayout.sellerName}</p>
               </div>
-              <button type="button" aria-label="Đóng" onClick={() => setDetailPayout(null)} className="p-1 text-slate-500 hover:text-slate-800">
+              <button type="button" data-initial-focus aria-label={t('Đóng', 'Close')} onClick={() => setDetailPayout(null)} className="rounded-lg p-2 text-slate-500 hover:text-slate-800">
                 <X size={18} />
               </button>
             </div>
             <dl className="space-y-2">
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Số tiền yêu cầu</dt>
-                <dd className="font-extrabold text-emerald-700 tabular-nums">{fmtUSD(detailPayout.amountUSD)}</dd>
+                <dt className="text-slate-500">{t('Số tiền yêu cầu', 'Requested amount')}</dt>
+                <dd className="font-semibold text-[#1d4d3a] tabular-nums">{fmtUSD(detailPayout.amountUSD)}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Trạng thái</dt>
-                <dd className="font-bold">{PAYOUT_STATUS_META[detailPayout.status]?.label || detailPayout.status}</dd>
+                <dt className="text-slate-500">{t('Trạng thái', 'Status')}</dt>
+                <dd className="font-bold">{statusLabel(detailPayout.status)}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Ngân hàng</dt>
+                <dt className="text-slate-500">{t('Ngân hàng', 'Bank')}</dt>
                 <dd className="font-semibold">{detailPayout.bankName}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Số tài khoản đầy đủ</dt>
+                <dt className="text-slate-500">{t('Số tài khoản đầy đủ', 'Full account number')}</dt>
                 <dd className="font-mono font-bold">{detailPayout.accountNo}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Chủ tài khoản</dt>
+                <dt className="text-slate-500">{t('Chủ tài khoản', 'Account holder')}</dt>
                 <dd className="font-semibold uppercase">{detailPayout.accountHolder}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Ngày tạo</dt>
-                <dd>{new Date(detailPayout.createdAt).toLocaleString('vi-VN')}</dd>
+                <dt className="text-slate-500">{t('Ngày tạo', 'Created at')}</dt>
+                <dd>{new Date(detailPayout.createdAt).toLocaleString(locale)}</dd>
               </div>
               {detailPayout.note && (
                 <div>
-                  <dt className="text-slate-500 mb-0.5">Ghi chú của xưởng</dt>
+                  <dt className="text-slate-500 mb-0.5">{t('Ghi chú của xưởng', 'Workshop note')}</dt>
                   <dd className="rounded-lg bg-slate-50 p-2">{detailPayout.note}</dd>
                 </div>
               )}
               {detailPayout.resolutionNote && (
                 <div>
-                  <dt className="text-slate-500 mb-0.5">Ghi chú quyết toán ({detailPayout.resolvedByName})</dt>
+                  <dt className="text-slate-500 mb-0.5">{t('Ghi chú quyết toán', 'Settlement note')} ({detailPayout.resolvedByName})</dt>
                   <dd className="rounded-lg bg-slate-50 p-2">{detailPayout.resolutionNote}</dd>
                 </div>
               )}
             </dl>
             <p className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
-              Lưu ý đồ án: Chuyển khoản ngân hàng được mô phỏng trên sổ đối soát nội bộ, không thực hiện trích nợ tài khoản thật.
+              {t(
+                'Lưu ý đồ án: Chuyển khoản ngân hàng được mô phỏng trên sổ đối soát nội bộ, không thực hiện trích nợ tài khoản thật.',
+                'Demo notice: Bank transfers are simulated in the internal settlement ledger; no real bank debits occur.'
+              )}
             </p>
             <div className="flex justify-end">
               <button type="button" onClick={() => setDetailPayout(null)} className="rounded-xl bg-slate-100 px-4 py-2 font-semibold">
-                Đóng
+                {t('Đóng', 'Close')}
               </button>
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

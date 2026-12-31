@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, Tag } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { usePortalLang } from '../../context/PortalLangContext.jsx';
 
 export default function VoucherManagerPanel() {
   const showToast = useNotice();
+  const { locale, t } = usePortalLang();
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({
@@ -56,7 +58,7 @@ export default function VoucherManagerPanel() {
           expiresAt: form.expiresAt || undefined
         }
       });
-      showToast(`Đã tạo mã ưu đãi ${form.code.toUpperCase()}`);
+      showToast(t(`Đã tạo mã ưu đãi ${form.code.toUpperCase()}`, `Created voucher ${form.code.toUpperCase()}`));
       setForm({
         code: '',
         descriptionVi: '',
@@ -79,7 +81,12 @@ export default function VoucherManagerPanel() {
         method: 'PATCH',
         body: { isActive: !v.isActive }
       });
-      showToast(`Đã ${v.isActive ? 'tắt' : 'bật'} mã ${v.code}`);
+      showToast(
+        t(
+          `Đã ${v.isActive ? 'tắt' : 'bật'} mã ${v.code}`,
+          `${v.isActive ? 'Disabled' : 'Enabled'} voucher ${v.code}`
+        )
+      );
       await loadVouchers();
     } catch (err) {
       showToast(err.message, 'error');
@@ -89,83 +96,85 @@ export default function VoucherManagerPanel() {
   return (
     <div className="card-glass p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-          <Tag className="w-4 h-4 text-brand-600" /> Quản lý mã ưu đãi (Voucher theo quốc gia)
+        <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <Tag className="w-4 h-4 text-[#1d4d3a]" /> {t('Quản lý mã ưu đãi (Voucher theo quốc gia)', 'Voucher Management (By Country)')}
         </h3>
-        <span className="text-xs text-slate-500">{vouchers.length} mã</span>
+        <span className="text-xs text-slate-500">{t(`${vouchers.length} mã`, `${vouchers.length} codes`)}</span>
       </div>
 
       <form onSubmit={handleCreate} className="grid gap-2.5 sm:grid-cols-6 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200 items-end">
         <label className="space-y-1 font-semibold">
-          <span>Mã voucher</span>
-          <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="VD: EU15" className="w-full border rounded-lg px-2.5 py-1.5 bg-white font-mono uppercase" />
+          <span>{t('Mã voucher', 'Voucher code')}</span>
+          <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder={t('VD: EU15', 'e.g. EU15')} className="w-full border rounded-lg px-2.5 py-1.5 bg-white font-mono uppercase" />
         </label>
         <label className="space-y-1 font-semibold">
-          <span>Mô tả ngắn</span>
-          <input value={form.descriptionVi} onChange={(e) => setForm({ ...form, descriptionVi: e.target.value })} placeholder="Giảm 15% đơn EU" className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+          <span>{t('Mô tả ngắn', 'Short description')}</span>
+          <input value={form.descriptionVi} onChange={(e) => setForm({ ...form, descriptionVi: e.target.value })} placeholder={t('Giảm 15% đơn EU', '15% off EU orders')} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
         </label>
         <label className="space-y-1 font-semibold">
-          <span>Loại ưu đãi</span>
+          <span>{t('Loại ưu đãi', 'Discount type')}</span>
           <select value={form.discountType} onChange={(e) => setForm({ ...form, discountType: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white">
-            <option value="percent">Giảm %</option>
-            <option value="fixed_usd">Giảm USD</option>
-            <option value="free_shipping">Miễn phí ship</option>
+            <option value="percent">{t('Giảm %', 'Percentage off')}</option>
+            <option value="fixed_usd">{t('Giảm USD', 'Fixed USD off')}</option>
+            <option value="free_shipping">{t('Miễn phí ship', 'Free shipping')}</option>
           </select>
         </label>
         <label className="space-y-1 font-semibold">
-          <span>Giá trị (% / USD)</span>
+          <span>{t('Giá trị (% / USD)', 'Value (% / USD)')}</span>
           <input type="number" min="0" step="1" value={form.discountValue} onChange={(e) => setForm({ ...form, discountValue: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
         </label>
         <label className="space-y-1 font-semibold">
-          <span>Đơn tối thiểu ($)</span>
+          <span>{t('Đơn tối thiểu ($)', 'Min order ($)')}</span>
           <input type="number" min="0" step="1" value={form.minOrderUSD} onChange={(e) => setForm({ ...form, minOrderUSD: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
         </label>
         <button type="submit" className="portal-primary !py-2 !px-3 text-xs justify-center">
-          <Plus size={14} /> Tạo mã
+          <Plus size={14} /> {t('Tạo mã', 'Create code')}
         </button>
         <label className="sm:col-span-4 space-y-1 font-semibold">
-          <span>Quốc gia áp dụng (phân cách bằng dấu phẩy; để trống = toàn cầu)</span>
+          <span>{t('Quốc gia áp dụng (phân cách bằng dấu phẩy; để trống = toàn cầu)', 'Applicable countries (comma-separated; blank = global)')}</span>
           <input value={form.applicableCountries} onChange={(e) => setForm({ ...form, applicableCountries: e.target.value })} placeholder="US,DE,JP" className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
         </label>
         <label className="sm:col-span-2 space-y-1 font-semibold">
-          <span>Ngày hết hạn</span>
+          <span>{t('Ngày hết hạn', 'Expiry date')}</span>
           <input type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
         </label>
       </form>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+        <table className="w-full min-w-[680px] text-left text-xs">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
             <tr>
-              <th className="p-2.5">Mã</th>
-              <th className="p-2.5">Loại / Giá trị</th>
-              <th className="p-2.5">Tối thiểu</th>
-              <th className="p-2.5">Thị trường</th>
-              <th className="p-2.5">Đã dùng</th>
-              <th className="p-2.5">Hết hạn</th>
-              <th className="p-2.5">Trạng thái</th>
+              <th className="p-2.5">{t('Mã', 'Code')}</th>
+              <th className="p-2.5">{t('Loại / Giá trị', 'Type / Value')}</th>
+              <th className="p-2.5">{t('Tối thiểu', 'Min order')}</th>
+              <th className="p-2.5">{t('Thị trường', 'Markets')}</th>
+              <th className="p-2.5">{t('Đã dùng', 'Used')}</th>
+              <th className="p-2.5">{t('Hết hạn', 'Expires')}</th>
+              <th className="p-2.5">{t('Trạng thái', 'Status')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              <tr><td colSpan={7} className="p-4 text-center text-slate-500">Đang tải danh sách voucher…</td></tr>
+              <tr><td colSpan={7} className="p-4 text-center text-slate-500">{t('Đang tải danh sách voucher…', 'Loading vouchers…')}</td></tr>
+            ) : vouchers.length === 0 ? (
+              <tr><td colSpan={7} className="p-4 text-center text-slate-500">{t('Chưa có mã ưu đãi nào.', 'No vouchers yet.')}</td></tr>
             ) : vouchers.map((v) => (
               <tr key={v._id} className="hover:bg-slate-50">
                 <td className="p-2.5 font-mono font-bold text-slate-900">{v.code}</td>
                 <td className="p-2.5">
-                  {v.discountType === 'percent' ? `${v.discountValue}%` : v.discountType === 'fixed_usd' ? `$${v.discountValue}` : 'Freeship'}
+                  {v.discountType === 'percent' ? `${v.discountValue}%` : v.discountType === 'fixed_usd' ? `$${v.discountValue}` : t('Miễn phí ship', 'Free shipping')}
                 </td>
                 <td className="p-2.5">${v.minOrderUSD}</td>
-                <td className="p-2.5">{v.applicableCountries?.length ? v.applicableCountries.join(', ') : 'Toàn cầu'}</td>
+                <td className="p-2.5">{v.applicableCountries?.length ? v.applicableCountries.join(', ') : t('Toàn cầu', 'Global')}</td>
                 <td className="p-2.5">{v.usedCount} / {v.maxUses}</td>
-                <td className="p-2.5">{new Date(v.expiresAt).toLocaleDateString('vi-VN')}</td>
+                <td className="p-2.5">{new Date(v.expiresAt).toLocaleDateString(locale)}</td>
                 <td className="p-2.5">
                   <button
                     type="button"
                     onClick={() => toggleActive(v)}
                     className={`px-2.5 py-0.5 rounded-full font-bold ${v.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}
                   >
-                    {v.isActive ? 'Đang bật' : 'Đã tắt'}
+                    {v.isActive ? t('Đang bật', 'Active') : t('Đã tắt', 'Inactive')}
                   </button>
                 </td>
               </tr>

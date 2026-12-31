@@ -10,17 +10,23 @@ export default function EChartBox({ option, height = 340, onChartClick, classNam
   const instanceRef = useRef(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    const chart = init(containerRef.current);
+    const container = containerRef.current;
+    if (!container) return;
+    const chart = init(container);
     instanceRef.current = chart;
 
-    const resizeObserver = new ResizeObserver(([entry]) => {
-      const { clientWidth, clientHeight } = entry.target;
-      if (clientWidth !== chart.getWidth() || clientHeight !== chart.getHeight()) chart.resize();
-    });
-    resizeObserver.observe(containerRef.current);
+    const resize = () => {
+      const { clientWidth: width, clientHeight: height } = container;
+      if (width > 0 && height > 0 && (width !== chart.getWidth() || height !== chart.getHeight())) {
+        chart.resize({ width, height });
+      }
+    };
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(container);
+    window.addEventListener('resize', resize);
 
     return () => {
+      window.removeEventListener('resize', resize);
       resizeObserver.disconnect();
       chart.dispose();
       instanceRef.current = null;
@@ -42,5 +48,5 @@ export default function EChartBox({ option, height = 340, onChartClick, classNam
     };
   }, [onChartClick]);
 
-  return <div ref={containerRef} style={{ height }} className={`w-full ${className}`} />;
+  return <div ref={containerRef} style={{ height }} className={`min-w-0 w-full ${className}`} />;
 }

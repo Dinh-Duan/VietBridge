@@ -75,7 +75,7 @@ export default function TrackOrderPage() {
         </div>
         <div>
           <label htmlFor="track-ver" className="block text-xs font-bold mb-1">{vi ? 'Email hoặc Mã bưu chính' : 'Email or Postal code'}</label>
-          <input id="track-ver" required value={emailOrPostal} onChange={(e) => setEmailOrPostal(e.target.value)} placeholder="buyer@vietbridge.com / 10013" className="shop-field" />
+          <input id="track-ver" required value={emailOrPostal} onChange={(e) => setEmailOrPostal(e.target.value)} placeholder="you@example.com / 10013" className="shop-field" />
         </div>
         <button type="submit" disabled={loading} className="shop-button">
           <Search size={16} /> {loading ? (vi ? 'Đang tra…' : 'Searching…') : (vi ? 'Tra cứu' : 'Track')}
@@ -89,7 +89,7 @@ export default function TrackOrderPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
             <div>
               <div className="text-xs text-slate-500">{vi ? 'Vận đơn xuất khẩu' : 'Export shipment'}</div>
-              <h2 className="font-mono text-2xl font-extrabold text-slate-900">{shipment.orderNumber}</h2>
+              <h2 className="font-mono text-2xl font-semibold text-slate-900">{shipment.orderNumber}</h2>
             </div>
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
               {statusText(shipment.status)}
@@ -116,7 +116,7 @@ export default function TrackOrderPage() {
           )}
 
           <div>
-            <h3 className="text-xs font-bold uppercase text-slate-700 mb-3 flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-1.5">
               <MapPin size={15} className="text-brand-700" /> {vi ? 'Hành trình chi tiết' : 'Tracking timeline'}
             </h3>
             <div className="space-y-3 border-l-2 border-brand-200 pl-4 ml-1 text-xs">

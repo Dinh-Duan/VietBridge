@@ -6,10 +6,10 @@ import { apiRequest } from '../../../utils/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 
 const categoryImages = {
-  handicrafts: 'https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=600&q=80',
-  ceramics: 'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?auto=format&fit=crop&w=600&q=80',
-  coffee_tea: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=600&q=80',
-  silk_textiles: 'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=600&q=80'
+  handicrafts: '/images/products/handicrafts-lamp.jpg',
+  ceramics: '/images/products/ceramics-vase.jpg',
+  coffee_tea: '/images/products/coffee-phin.jpg',
+  silk_textiles: '/images/products/silk-scarf.jpg'
 };
 
 export default function HomePage() {
@@ -55,7 +55,7 @@ export default function HomePage() {
       <section className="shop-container pt-5 sm:pt-8">
         <div className="grid overflow-hidden rounded-2xl bg-[#e7ecdf] md:grid-cols-[1fr_1.05fr]">
           <div className="flex flex-col items-start justify-center px-6 py-10 sm:p-12 lg:p-16">
-            <h1 className="shop-title max-w-lg text-[clamp(2.75rem,5.2vw,5.2rem)]">
+            <h1 className="shop-title max-w-xl text-[clamp(2.25rem,4.3vw,4.25rem)]">
               {vi ? 'Chọn hàng Việt từ làng nghề' : 'Vietnamese craft, made to travel'}
             </h1>
             <p className="mt-5 max-w-md text-sm leading-relaxed text-[#465548] sm:text-base">
@@ -67,7 +67,7 @@ export default function HomePage() {
           </div>
           <Link to={`${prefix}/catalog?category=ceramics`} className="group relative block min-h-56 overflow-hidden bg-[#bd9d82] md:min-h-[27rem]">
             <img
-              src="https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=1200&q=80"
+              src="/images/products/ceramics-teapot.jpg"
               alt={vi ? 'Gốm sứ thủ công Bát Tràng xuất khẩu' : 'Vietnamese artisan ceramics for export'}
               onError={(e) => {
                 e.currentTarget.onerror = null;

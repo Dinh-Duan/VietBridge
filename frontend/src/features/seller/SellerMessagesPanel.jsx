@@ -4,11 +4,13 @@ import { io } from 'socket.io-client';
 import { MessageCircle, RefreshCw, Send } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../utils/api.js';
 
 export default function SellerMessagesPanel() {
   const { user } = useAuth();
   const showToast = useNotice();
+  const { lang, locale, t } = usePortalLang();
   const [searchParams, setSearchParams] = useSearchParams();
   const targetConvId = searchParams.get('conversationId') || '';
 
@@ -125,12 +127,12 @@ export default function SellerMessagesPanel() {
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
-            <MessageCircle className="text-amber-700" /> Tin nhắn trực tiếp với khách hàng
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
+            <MessageCircle className="text-[#944320]" /> {t('Tin nhắn trực tiếp với khách hàng', 'Direct Buyer Messages')}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            {socketConnected ? 'Đang kết nối Socket.IO thời gian thực' : 'Đang đồng bộ hội thoại…'}
-            {totalUnread > 0 ? ` · ${totalUnread} tin nhắn chưa đọc` : ''}
+            {socketConnected ? t('Trực tuyến · Tin nhắn đồng bộ tức thì', 'Online · Messages sync in real time') : t('Đang đồng bộ hội thoại…', 'Syncing conversations…')}
+            {totalUnread > 0 ? ` · ${totalUnread} ${t('tin nhắn chưa đọc', totalUnread === 1 ? 'unread message' : 'unread messages')}` : ''}
           </p>
         </div>
         <button
@@ -138,21 +140,24 @@ export default function SellerMessagesPanel() {
           onClick={() => { loadConversations(); if (activeConvId) loadThread(activeConvId); }}
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50"
         >
-          <RefreshCw size={14} /> Làm mới
+          <RefreshCw size={14} /> {t('Làm mới', 'Refresh')}
         </button>
       </header>
 
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] items-stretch">
         <aside className="card-glass flex flex-col overflow-hidden max-h-[36rem]">
-          <div className="border-b border-slate-200 px-4 py-3 text-xs font-extrabold uppercase tracking-wide text-slate-600">
-            Hội thoại khách mua ({conversations.length})
+          <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-800">
+            {t('Hội thoại khách mua', 'Buyer Conversations')} ({conversations.length})
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {loadingList ? (
-              <p className="p-4 text-xs text-slate-500">Đang tải danh sách…</p>
+              <p className="p-4 text-xs text-slate-500">{t('Đang tải danh sách…', 'Loading conversations…')}</p>
             ) : conversations.length === 0 ? (
               <p className="p-5 text-xs text-slate-500">
-                Chưa có khách hàng nào nhắn tin trực tiếp cho xưởng. Khi khách nhắn từ trang sản phẩm hoặc trang xưởng, hội thoại sẽ hiển thị ngay tại đây.
+                {t(
+                  'Chưa có khách hàng nào nhắn tin trực tiếp cho xưởng. Khi khách nhắn từ trang sản phẩm hoặc trang xưởng, hội thoại sẽ hiển thị ngay tại đây.',
+                  'No direct buyer messages yet. When a buyer messages you from a product or workshop page, the conversation will appear here.'
+                )}
               </p>
             ) : (
               conversations.map((c) => {
@@ -174,7 +179,7 @@ export default function SellerMessagesPanel() {
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-500">Thị trường: {c.partnerSubtitle}</div>
+                    <div className="text-[11px] text-slate-500">{t('Thị trường', 'Market')}: {c.partnerSubtitle}</div>
                     {c.lastMessageText && (
                       <p className="mt-1 truncate text-xs text-slate-600">{c.lastMessageText}</p>
                     )}
@@ -188,22 +193,22 @@ export default function SellerMessagesPanel() {
         <section className="card-glass flex flex-col overflow-hidden min-h-[28rem] max-h-[36rem]">
           {!activeConv ? (
             <div className="grid flex-1 place-items-center p-8 text-center text-sm text-slate-500">
-              Chọn một cuộc trò chuyện bên trái để trả lời khách hàng.
+              {t('Chọn một cuộc trò chuyện bên trái để trả lời khách hàng.', 'Select a conversation on the left to reply to a buyer.')}
             </div>
           ) : (
             <>
               <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-amber-50/40 px-5 py-3">
                 <div>
                   <div className="font-bold text-slate-900">{activeConv.partnerName}</div>
-                  <div className="text-xs text-slate-500">Khách quốc tế · {activeConv.partnerSubtitle}</div>
+                  <div className="text-xs text-slate-500">{t('Khách quốc tế', 'International Buyer')} · {activeConv.partnerSubtitle}</div>
                 </div>
               </header>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/60">
                 {loadingThread ? (
-                  <p className="py-6 text-center text-xs text-slate-500">Đang tải lịch sử tin nhắn…</p>
+                  <p className="py-6 text-center text-xs text-slate-500">{t('Đang tải lịch sử tin nhắn…', 'Loading message history…')}</p>
                 ) : messages.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-slate-500">Chưa có tin nhắn nào trong hội thoại này.</p>
+                  <p className="py-6 text-center text-xs text-slate-500">{t('Chưa có tin nhắn nào trong hội thoại này.', 'No messages in this conversation yet.')}</p>
                 ) : (
                   messages.map((m) => {
                     const isMine = String(m.senderId) === String(user?.id || user?._id);
@@ -218,7 +223,7 @@ export default function SellerMessagesPanel() {
                         >
                           {m.productRef?.slug && (
                             <Link
-                              to={`/vi/products/${m.productRef.slug}`}
+                              to={`/${lang}/products/${m.productRef.slug}`}
                               className={`mb-2 flex items-center gap-2.5 rounded-xl p-2 text-xs ${
                                 isMine ? 'bg-white/15 text-white' : 'bg-amber-50 text-slate-900 hover:bg-amber-100'
                               }`}
@@ -229,7 +234,11 @@ export default function SellerMessagesPanel() {
                                 className="h-10 w-10 rounded-md object-cover shrink-0"
                               />
                               <div className="min-w-0">
-                                <div className="truncate font-bold">{m.productRef.nameVi || m.productRef.nameEn}</div>
+                                <div className="truncate font-bold">
+                                  {lang === 'vi'
+                                    ? (m.productRef.nameVi || m.productRef.nameEn)
+                                    : (m.productRef.nameEn || m.productRef.nameVi)}
+                                </div>
                                 <div className="opacity-85">${Number(m.productRef.priceUSD || 0).toFixed(2)} USD</div>
                               </div>
                             </Link>
@@ -237,7 +246,7 @@ export default function SellerMessagesPanel() {
                           <p className="whitespace-pre-wrap break-words leading-relaxed">{m.body}</p>
                         </div>
                         <span className="mt-1 text-[10px] text-slate-400">
-                          {m.senderName} · {new Date(m.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                          {m.senderName} · {new Date(m.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
                     );
@@ -250,12 +259,12 @@ export default function SellerMessagesPanel() {
                 <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Nhập tin nhắn phản hồi khách hàng…"
+                  placeholder={t('Nhập tin nhắn phản hồi khách hàng…', 'Type a reply to the buyer…')}
                   className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-amber-700"
                   maxLength={2000}
                 />
                 <button type="submit" disabled={sending || !draft.trim()} className="portal-primary !py-2 shrink-0">
-                  <Send size={15} /> Gửi
+                  <Send size={15} /> {t('Gửi', 'Send')}
                 </button>
               </form>
             </>

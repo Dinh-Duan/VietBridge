@@ -11,12 +11,12 @@ const VN_HUB_COORDS = [106.66, 10.82]; // Tan Son Nhat / HCMC Export Hub
 export default function RouteMap({ destinationName = 'United States', destinationCoords = [-98.5, 39.8], hubName = 'Destination Customs', carrier = 'DHL Express', height = 260 }) {
   const option = useMemo(() => {
     return {
-      backgroundColor: '#0f172a',
+      backgroundColor: '#f3f5ef',
       tooltip: {
         trigger: 'item',
-        backgroundColor: '#1e293b',
-        borderColor: '#334155',
-        textStyle: { color: '#f8fafc', fontSize: 12 }
+        backgroundColor: '#ffffff',
+        borderColor: '#d9e0d5',
+        textStyle: { color: '#1d3026', fontSize: 12 }
       },
       geo: {
         map: 'world',
@@ -24,11 +24,11 @@ export default function RouteMap({ destinationName = 'United States', destinatio
         zoom: 1.35,
         center: [(VN_HUB_COORDS[0] + destinationCoords[0]) / 2, Math.max(10, (VN_HUB_COORDS[1] + destinationCoords[1]) / 2)],
         itemStyle: {
-          areaColor: '#1e293b',
-          borderColor: '#334155'
+          areaColor: '#dde4d7',
+          borderColor: '#c4cfbc'
         },
         emphasis: {
-          itemStyle: { areaColor: '#125f47' },
+          itemStyle: { areaColor: '#b9ccb3' },
           label: { show: false }
         }
       },
@@ -40,21 +40,21 @@ export default function RouteMap({ destinationName = 'United States', destinatio
           zlevel: 2,
           effect: {
             show: true,
-            period: 4,
-            trailLength: 0.2,
+            period: 5,
+            trailLength: 0.15,
             symbol: 'arrow',
-            symbolSize: 8,
-            color: '#34d399'
+            symbolSize: 7,
+            color: '#1d4d3a'
           },
           lineStyle: {
-            color: '#34d399',
-            width: 2.2,
+            color: '#1d4d3a',
+            width: 2,
             opacity: 0.85,
             curveness: 0.25
           },
           data: [
             {
-              fromName: 'VietBridge Export Hub (HCMC, VN)',
+              fromName: 'TP.HCM (VN)',
               toName: `${destinationName} (${hubName})`,
               coords: [VN_HUB_COORDS, destinationCoords]
             }
@@ -65,19 +65,24 @@ export default function RouteMap({ destinationName = 'United States', destinatio
           type: 'effectScatter',
           coordinateSystem: 'geo',
           zlevel: 3,
-          rippleEffect: { brushType: 'stroke', scale: 4 },
+          rippleEffect: { brushType: 'stroke', scale: 3 },
           label: {
             show: true,
             position: 'right',
             formatter: '{b}',
-            color: '#e2e8f0',
+            color: '#1d3026',
+            backgroundColor: 'rgba(255,255,255,0.88)',
+            borderColor: '#d9e0d5',
+            borderWidth: 1,
+            borderRadius: 4,
+            padding: [2, 6],
             fontSize: 11,
-            fontWeight: 'bold'
+            fontWeight: 600
           },
-          symbolSize: 9,
-          itemStyle: { color: '#fbbf24' },
+          symbolSize: 8,
+          itemStyle: { color: '#c88a1e' },
           data: [
-            { name: 'HCMC Export Hub (VN)', value: [...VN_HUB_COORDS, 10] },
+            { name: 'TP.HCM (VN)', value: [...VN_HUB_COORDS, 10] },
             { name: `${destinationName} (${carrier})`, value: [...destinationCoords, 10] }
           ]
         }
@@ -86,7 +91,7 @@ export default function RouteMap({ destinationName = 'United States', destinatio
   }, [destinationName, destinationCoords, hubName, carrier]);
 
   return (
-    <div className="rounded-xl overflow-hidden border border-slate-700">
+    <div className="rounded-xl overflow-hidden border border-[#d9e0d5]">
       <EChartBox option={option} height={height} />
     </div>
   );

@@ -171,7 +171,7 @@ export default function ProfilePage() {
         }
       });
       setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      showToast(vi ? 'Đã đổi mật khẩu thành công!' : 'Password changed successfully!');
+      showToast(vi ? 'Đã đổi mật khẩu thành công.' : 'Password changed successfully.');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -276,7 +276,7 @@ export default function ProfilePage() {
 
       {/* Multi-Address Book */}
       <section className="shop-panel p-6 space-y-4">
-        <h2 className="text-lg font-extrabold text-slate-900">{vi ? 'Sổ địa chỉ nhận hàng' : 'Saved address book'}</h2>
+        <h2 className="text-lg font-semibold text-slate-900">{vi ? 'Sổ địa chỉ nhận hàng' : 'Saved address book'}</h2>
         {savedAddresses.length === 0 ? (
           <p className="text-xs text-slate-500">{vi ? 'Chưa có địa chỉ nào được lưu.' : 'No saved addresses yet.'}</p>
         ) : (
@@ -317,7 +317,7 @@ export default function ProfilePage() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Store size={18} className="text-brand-800" />
-            <h2 className="text-lg font-extrabold text-slate-900">
+            <h2 className="text-lg font-semibold text-slate-900">
               {vi ? `Xưởng & làng nghề đang theo dõi (${followedWorkshops.length})` : `Followed workshops (${followedWorkshops.length})`}
             </h2>
           </div>
@@ -357,7 +357,7 @@ export default function ProfilePage() {
       <section className="shop-panel p-6 space-y-4">
         <div className="flex items-center gap-2">
           <KeyRound size={18} className="text-brand-800" />
-          <h2 className="text-lg font-extrabold text-slate-900">{vi ? 'Đổi mật khẩu tài khoản' : 'Change password'}</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{vi ? 'Đổi mật khẩu tài khoản' : 'Change password'}</h2>
         </div>
         <form onSubmit={handleChangePassword} className="grid gap-3 sm:grid-cols-3 text-sm">
           <div>

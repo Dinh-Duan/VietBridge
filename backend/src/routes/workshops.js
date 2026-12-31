@@ -30,7 +30,16 @@ router.get('/', optionalAuth, async (req, res) => {
           $group: {
             _id: '$sellerId',
             productCount: { $sum: 1 },
-            avgRating: { $avg: '$rating' },
+            weightedRatingSum: {
+              $sum: {
+                $cond: [
+                  { $gt: ['$reviewCount', 0] },
+                  { $multiply: ['$rating', '$reviewCount'] },
+                  0
+                ]
+              }
+            },
+            reviewCount: { $sum: { $ifNull: ['$reviewCount', 0] } },
             minPriceUSD: { $min: '$priceUSD' },
             categories: { $addToSet: '$category' },
             coverImage: { $first: { $arrayElemAt: ['$images', 0] } }
@@ -55,7 +64,8 @@ router.get('/', optionalAuth, async (req, res) => {
         workshopLogo: s.workshopLogo || '',
         moqPolicy: s.moqPolicy || { vi: '', en: '' },
         productCount: st?.productCount || 0,
-        avgRating: st ? Number(st.avgRating.toFixed(1)) : 4.8,
+        reviewCount: st?.reviewCount || 0,
+        avgRating: st && st.reviewCount > 0 ? Number((st.weightedRatingSum / st.reviewCount).toFixed(1)) : null,
         minPriceUSD: st?.minPriceUSD || 0,
         categories: st?.categories || [],
         coverImage: s.workshopBanner || st?.coverImage || '',
@@ -80,7 +90,7 @@ router.get('/following/mine', requireAuth, async (req, res) => {
 
     const [sellers, statsAgg, followerMap] = await Promise.all([
       User.find({ _id: { $in: followedIds }, role: 'seller', isActive: true })
-        .select('name shopName originProvince workshopBio createdAt')
+        .select('name shopName originProvince workshopBio workshopBanner workshopLogo createdAt')
         .lean(),
       Product.aggregate([
         { $match: { sellerId: { $in: followedIds }, isActive: true } },
@@ -88,7 +98,16 @@ router.get('/following/mine', requireAuth, async (req, res) => {
           $group: {
             _id: '$sellerId',
             productCount: { $sum: 1 },
-            avgRating: { $avg: '$rating' },
+            weightedRatingSum: {
+              $sum: {
+                $cond: [
+                  { $gt: ['$reviewCount', 0] },
+                  { $multiply: ['$rating', '$reviewCount'] },
+                  0
+                ]
+              }
+            },
+            reviewCount: { $sum: { $ifNull: ['$reviewCount', 0] } },
             coverImage: { $first: { $arrayElemAt: ['$images', 0] } }
           }
         }
@@ -106,9 +125,12 @@ router.get('/following/mine', requireAuth, async (req, res) => {
         ownerName: s.name,
         originProvince: s.originProvince || 'Vietnam',
         workshopBio: s.workshopBio || { vi: '', en: '' },
+        workshopBanner: s.workshopBanner || '',
+        workshopLogo: s.workshopLogo || '',
         productCount: st?.productCount || 0,
-        avgRating: st ? Number(st.avgRating.toFixed(1)) : 4.8,
-        coverImage: st?.coverImage || '',
+        reviewCount: st?.reviewCount || 0,
+        avgRating: st && st.reviewCount > 0 ? Number((st.weightedRatingSum / st.reviewCount).toFixed(1)) : null,
+        coverImage: s.workshopBanner || st?.coverImage || '',
         followerCount: followerMap.get(idStr) || 0,
         isFollowing: true
       };
@@ -207,14 +229,19 @@ router.get('/:sellerId', optionalAuth, async (req, res) => {
     ]);
 
     const productIds = products.map((p) => p._id);
-    const recentReviews = await Review.find({ productId: { $in: productIds } })
-      .sort({ createdAt: -1 })
-      .limit(12)
-      .lean();
+    const [recentReviews, reviewStats] = await Promise.all([
+      Review.find({ productId: { $in: productIds } })
+        .sort({ createdAt: -1 })
+        .limit(12)
+        .lean(),
+      Review.aggregate([
+        { $match: { productId: { $in: productIds } } },
+        { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }
+      ])
+    ]);
 
-    const avgRating = products.length
-      ? Number((products.reduce((sum, p) => sum + (p.rating || 4.8), 0) / products.length).toFixed(1))
-      : 4.8;
+    const reviewCount = reviewStats[0]?.count || 0;
+    const avgRating = reviewCount > 0 ? Number(reviewStats[0].avg.toFixed(1)) : null;
 
     const isFollowing = Boolean(
       req.user && (req.user.followedWorkshops || []).some((id) => String(id) === String(seller._id))
@@ -231,6 +258,7 @@ router.get('/:sellerId', optionalAuth, async (req, res) => {
         workshopLogo: seller.workshopLogo || '',
         moqPolicy: seller.moqPolicy || { vi: '', en: '' },
         productCount: products.length,
+        reviewCount,
         avgRating,
         followerCount,
         isFollowing,

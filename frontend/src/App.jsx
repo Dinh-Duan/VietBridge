@@ -3,6 +3,7 @@ import { Link, BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useP
 import { StorefrontProvider, useStorefront } from './features/storefront/StorefrontContext.jsx';
 import { AuthProvider, useAuth } from './features/auth/AuthContext.jsx';
 import { NoticeProvider } from './context/NoticeContext.jsx';
+import { PortalLangProvider, usePortalLang } from './context/PortalLangContext.jsx';
 import Navbar from './features/storefront/components/Navbar.jsx';
 import Footer from './features/storefront/components/Footer.jsx';
 import PortalLayout from './layouts/PortalLayout.jsx';
@@ -34,7 +35,6 @@ const AuthPage = lazy(() => import('./features/auth/AuthPage.jsx'));
 
 const SellerPortalPage = lazy(() => import('./features/seller/SellerPortalPage.jsx'));
 const SellerInquiriesPanel = lazy(() => import('./features/seller/SellerInquiriesPanel.jsx'));
-const SellerQAPanel = lazy(() => import('./features/seller/SellerQAPanel.jsx'));
 const SellerMessagesPanel = lazy(() => import('./features/seller/SellerMessagesPanel.jsx'));
 const SellerReviewsPanel = lazy(() => import('./features/seller/SellerReviewsPanel.jsx'));
 const SellerFinancePanel = lazy(() => import('./features/seller/SellerFinancePanel.jsx'));
@@ -66,9 +66,10 @@ function StorefrontLayout({ locale }) {
 function StorefrontGate() {
   const { locale } = useParams();
   const { pathname } = useLocation();
-  const { user, authLoading } = useAuth();
+  const { user, authLoading, sessionError, refreshSession } = useAuth();
   if (!['en', 'vi'].includes(locale)) return <Navigate to="/en" replace />;
-  if (authLoading) return <SessionLoading />;
+  if (authLoading) return <SessionLoading lang={locale} />;
+  if (!user && sessionError) return <SessionLoading lang={locale} onRetry={refreshSession} />;
   const isSellerPreview =
     user?.role === 'seller' &&
     /^\/(vi|en)\/(workshops\/[^/]+|products\/[^/]+)\/?$/.test(pathname);
@@ -79,8 +80,10 @@ function StorefrontGate() {
     <StorefrontProvider>
       {isSellerPreview && (
         <div className="bg-amber-900 px-4 py-1.5 text-center text-xs font-semibold text-amber-50">
-          Chế độ xem trước cửa hàng dành cho xưởng ·{' '}
-          <Link to="/seller" className="underline hover:text-white">Quay lại Kênh người bán</Link>
+          {locale === 'vi' ? 'Chế độ xem trước cửa hàng dành cho xưởng · ' : 'Workshop storefront preview mode · '}
+          <Link to="/seller" className="underline hover:text-white">
+            {locale === 'vi' ? 'Quay lại Kênh người bán' : 'Back to Seller Portal'}
+          </Link>
         </div>
       )}
       <StorefrontLayout locale={locale} />
@@ -95,22 +98,25 @@ function BuyerAuth() {
 
 function VerifyPage({ prefix = '/verify', standalone = false }) {
   const { locale } = useParams();
-  const lang = locale === 'vi' || prefix.startsWith('/operator') ? 'vi' : 'en';
+  const portalLang = usePortalLang();
+  const lang = locale ? (locale === 'vi' ? 'vi' : 'en') : (prefix.startsWith('/operator') ? portalLang.lang : 'en');
   const page = <DocumentVerification lang={lang} t={translations[lang]} basePath={locale ? `/${locale}/verify` : prefix} />;
   return standalone ? <main className="min-h-screen">{page}</main> : page;
 }
 
 function IndexRedirect() {
-  const { user, authLoading } = useAuth();
-  if (authLoading) return <SessionLoading />;
+  const { user, authLoading, sessionError, refreshSession } = useAuth();
+  if (authLoading) return <SessionLoading lang="en" />;
+  if (!user && sessionError) return <SessionLoading lang="en" onRetry={refreshSession} />;
   return <Navigate to={user && portals[user.role] ? roleHome(user.role) : '/en'} replace />;
 }
 
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <NoticeProvider>
+      <PortalLangProvider>
+        <AuthProvider>
+          <NoticeProvider>
           <Suspense fallback={<SessionLoading />}>
             <Routes>
               <Route index element={<IndexRedirect />} />
@@ -156,7 +162,6 @@ export default function App() {
                     <Route path="products" element={<SellerPortalPage section="products" />} />
                     <Route path="orders" element={<SellerPortalPage section="orders" />} />
                     <Route path="inquiries" element={<SellerInquiriesPanel />} />
-                    <Route path="qa" element={<SellerQAPanel />} />
                     <Route path="reviews" element={<SellerReviewsPanel />} />
                     <Route path="messages" element={<SellerMessagesPanel />} />
                     <Route path="finance" element={<SellerFinancePanel />} />
@@ -179,8 +184,9 @@ export default function App() {
               <Route path="*" element={<IndexRedirect />} />
             </Routes>
           </Suspense>
-        </NoticeProvider>
-      </AuthProvider>
+          </NoticeProvider>
+        </AuthProvider>
+      </PortalLangProvider>
     </BrowserRouter>
   );
 }

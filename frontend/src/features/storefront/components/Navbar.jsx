@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Globe2, Heart, LogOut, MessageCircle, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, Globe2, Heart, LogOut, MessageCircle, Package, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
 import { BrandLogo } from '../../../components/BrandLogo.jsx';
+import useRevealActiveLink from '../../../components/useRevealActiveLink.js';
 import NotificationBell from './NotificationBell.jsx';
 
 export default function Navbar() {
@@ -29,11 +30,17 @@ export default function Navbar() {
   const [suggestions, setSuggestions] = useState([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [accountOpen, setAccountOpen] = useState(false);
   const searchBoxRef = useRef(null);
+  const accountButton = useRef(null);
+  const accountPanel = useRef(null);
+  const navigation = useRef(null);
+  const accountId = useId();
   const navigate = useNavigate();
   const prefix = `/${lang}`;
   const vi = lang === 'vi';
   const currencies = fx?.currencies || [{ code: currency }];
+  useRevealActiveLink(navigation, pathname);
 
   useEffect(() => {
     const q = keyword.trim();
@@ -69,6 +76,31 @@ export default function Navbar() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
+  useEffect(() => {
+    setAccountOpen(false);
+  }, [pathname, search]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const outside = (event) => {
+      if (!accountButton.current?.contains(event.target) && !accountPanel.current?.contains(event.target)) {
+        setAccountOpen(false);
+      }
+    };
+    const escape = (event) => {
+      if (event.key === 'Escape') {
+        setAccountOpen(false);
+        accountButton.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [accountOpen]);
+
   const submitSearch = (event) => {
     event.preventDefault();
     const term = keyword.trim();
@@ -86,10 +118,10 @@ export default function Navbar() {
         <div className="shop-container flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 text-xs">
           <span className="hidden sm:block">{vi ? 'Từ làng nghề Việt Nam đến nhà bạn' : 'From Vietnamese makers to your door'}</span>
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
-            <label className="inline-flex items-center gap-1">
-              <Globe2 size={14} aria-hidden="true" />
-              <span>{t.common.shipTo}</span>
-              <select aria-label={t.common.shipTo} value={country} onChange={(e) => setCountry(e.target.value)} className="max-w-32 bg-[#234332] py-0.5 font-semibold">
+            <label className="inline-flex min-w-0 items-center gap-1.5">
+              <Globe2 size={14} className="shrink-0" aria-hidden="true" />
+              <span>{t.common.shipTo}:</span>
+              <select aria-label={t.common.shipTo} value={country} onChange={(e) => setCountry(e.target.value)} className="min-w-0 max-w-36 bg-[#234332] py-0.5 font-semibold">
                 {countries.length === 0 && <option value={country}>{country}</option>}
                 {countries.map((market) => <option key={market.code} value={market.code}>{market.name[lang]}</option>)}
               </select>
@@ -108,12 +140,12 @@ export default function Navbar() {
         </div>
       </div>
 
-      <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-3.5 md:grid-cols-[auto_1fr_auto] md:gap-5">
+      <div className="shop-container relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2.5 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-4 lg:py-3.5">
         <Link to={prefix} className="inline-flex w-fit items-center" aria-label="VietBridge Export">
-          <BrandLogo size={38} stacked />
+          <BrandLogo size={32} stacked />
         </Link>
 
-        <div ref={searchBoxRef} className="relative order-last col-span-2 md:order-none md:col-span-1">
+        <div ref={searchBoxRef} className="relative order-last col-span-2 min-w-0 lg:order-none lg:col-span-1">
           <form
             onSubmit={submitSearch}
             className="flex min-w-0 items-center overflow-hidden rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] transition focus-within:border-brand-700 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-700/20"
@@ -159,58 +191,76 @@ export default function Navbar() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 text-sm font-semibold">
+        <div className="flex min-w-0 items-center gap-1 text-sm font-semibold lg:gap-2">
           {user && <NotificationBell lang={lang} />}
-          {user && (
-            <Link to={`${prefix}/messages`} aria-label={vi ? 'Tin nhắn xưởng' : 'Messages'} className="relative p-1.5 hover:text-brand-700" title={vi ? 'Tin nhắn xưởng' : 'Messages'}>
-              <MessageCircle size={19} aria-hidden="true" />
-              {unreadMessages > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#234332] px-1 text-[10px] font-bold text-white tabular-nums">
-                  {unreadMessages}
+          <button
+            type="button"
+            ref={accountButton}
+            aria-label={vi ? 'Tài khoản' : 'Account'}
+            aria-expanded={accountOpen}
+            aria-controls={accountId}
+            onClick={() => setAccountOpen((open) => !open)}
+            className="inline-grid size-10 shrink-0 place-items-center rounded-lg hover:bg-brand-50 lg:hidden"
+          >
+            <UserRound size={20} aria-hidden="true" />
+          </button>
+          <div ref={accountPanel} id={accountId} data-open={accountOpen} className="shop-account-actions">
+            {user && (
+              <Link to={`${prefix}/messages`} aria-label={vi ? 'Tin nhắn xưởng' : 'Messages'} className="shop-account-action" title={vi ? 'Tin nhắn xưởng' : 'Messages'}>
+                <MessageCircle size={19} aria-hidden="true" />
+                <span className="lg:hidden">{vi ? 'Tin nhắn xưởng' : 'Messages'}</span>
+                {unreadMessages > 0 && (
+                  <span className="shop-account-count bg-[#234332]">
+                    {unreadMessages}
+                  </span>
+                )}
+              </Link>
+            )}
+            <Link to={`${prefix}/wishlist`} aria-label={vi ? 'Yêu thích' : 'Wishlist'} className="shop-account-action" title={vi ? 'Yêu thích' : 'Wishlist'}>
+              <Heart size={19} aria-hidden="true" />
+              <span className="lg:hidden">{vi ? 'Yêu thích' : 'Wishlist'}</span>
+              {wishlistIds.length > 0 && (
+                <span className="shop-account-count bg-rose-600">
+                  {wishlistIds.length}
                 </span>
               )}
             </Link>
-          )}
-          <Link to={`${prefix}/wishlist`} aria-label={vi ? 'Yêu thích' : 'Wishlist'} className="relative p-1.5 hover:text-rose-600" title={vi ? 'Yêu thích' : 'Wishlist'}>
-            <Heart size={19} aria-hidden="true" />
-            {wishlistIds.length > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white tabular-nums">
-                {wishlistIds.length}
-              </span>
+            {compareItems.length > 0 && (
+              <Link to={`${prefix}/compare`} aria-label={vi ? 'So sánh' : 'Compare'} className="shop-account-action" title={vi ? 'So sánh' : 'Compare'}>
+                <Scale size={19} aria-hidden="true" />
+                <span className="lg:hidden">{vi ? 'So sánh' : 'Compare'}</span>
+                <span className="shop-account-count bg-[#234332]">
+                  {compareItems.length}
+                </span>
+              </Link>
             )}
-          </Link>
-          {compareItems.length > 0 && (
-            <Link to={`${prefix}/compare`} aria-label={vi ? 'So sánh' : 'Compare'} className="relative p-1.5 hover:text-brand-700" title={vi ? 'So sánh' : 'Compare'}>
-              <Scale size={19} aria-hidden="true" />
-              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#234332] px-1 text-[10px] font-bold text-white tabular-nums">
-                {compareItems.length}
-              </span>
-            </Link>
-          )}
-          {user ? (
-            <>
-              <Link to={`${prefix}/orders`} aria-label={t.nav.orders} className="flex items-center gap-1 hover:text-brand-700">
-                <UserRound size={19} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.orders}</span>
+            {user ? (
+              <>
+                <Link to={`${prefix}/orders`} aria-label={t.nav.orders} className="shop-account-action" title={t.nav.orders}>
+                  <Package size={18} strokeWidth={1.6} aria-hidden="true" /><span className="lg:hidden xl:inline">{t.nav.orders}</span>
+                </Link>
+                <Link to={`${prefix}/profile`} aria-label={vi ? 'Hồ sơ' : 'Profile'} className="shop-account-action" title={vi ? 'Hồ sơ' : 'Profile'}>
+                  <UserRound size={18} strokeWidth={1.6} aria-hidden="true" /><span className="lg:hidden xl:inline">{vi ? 'Hồ sơ' : 'Profile'}</span>
+                </Link>
+                <button type="button" aria-label={t.nav.logout} onClick={() => logout().catch((err) => showToast(err.message, 'error'))} className="shop-account-action">
+                  <LogOut size={18} strokeWidth={1.6} aria-hidden="true" /><span className="lg:hidden">{t.nav.logout}</span>
+                </button>
+              </>
+            ) : (
+              <Link to={`${prefix}/auth`} aria-label={t.nav.login} className="shop-account-action">
+                <UserRound size={18} strokeWidth={1.6} aria-hidden="true" /><span>{t.nav.login}</span>
               </Link>
-              <Link to={`${prefix}/profile`} aria-label={vi ? 'Hồ sơ' : 'Profile'} className="hidden xl:inline text-xs font-bold text-brand-800 hover:underline">
-                {vi ? 'Hồ sơ' : 'Profile'}
-              </Link>
-              <button type="button" aria-label={t.nav.logout} onClick={() => logout().catch((err) => showToast(err.message, 'error'))} className="p-1 hover:text-brand-700"><LogOut size={18} /></button>
-            </>
-          ) : (
-            <Link to={`${prefix}/auth`} aria-label={t.nav.login} className="flex items-center gap-1 hover:text-brand-700">
-              <UserRound size={19} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.login}</span>
-            </Link>
-          )}
-          <Link to={`${prefix}/cart`} aria-label={`${t.nav.cart} (${cartCount})`} className="flex items-center gap-1 hover:text-brand-700">
+            )}
+          </div>
+          <Link to={`${prefix}/cart`} aria-label={`${t.nav.cart} (${cartCount})`} className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-1.5 hover:bg-brand-50">
             <ShoppingBag size={19} aria-hidden="true" />
             <span className="rounded-full bg-[#e9efe5] px-1.5 py-0.5 text-xs tabular-nums">{cartCount}</span>
           </Link>
         </div>
       </div>
 
-      <nav aria-label={vi ? 'Điều hướng cửa hàng' : 'Shop navigation'} className="border-t border-[#e9ede4] overflow-x-auto">
-        <div className="shop-container flex gap-4 sm:gap-6">
+      <nav ref={navigation} aria-label={vi ? 'Điều hướng cửa hàng' : 'Shop navigation'} className="overflow-x-auto border-t border-[#e9ede4] [scrollbar-width:thin]">
+        <div className="shop-container flex gap-4 sm:gap-6 pr-4">
           <NavLink to={prefix} end className={navClass}>{t.nav.home}</NavLink>
           <NavLink to={`${prefix}/catalog`} end className={navClass}>{vi ? 'Tất cả sản phẩm' : 'All products'}</NavLink>
           <NavLink to={`${prefix}/workshops`} className={navClass}>{vi ? 'Xưởng & Làng nghề' : 'Workshops'}</NavLink>
