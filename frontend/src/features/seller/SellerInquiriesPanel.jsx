@@ -7,6 +7,8 @@ import { usePortalLang } from '../../context/PortalLangContext.jsx';
 const statusMeta = {
   open: { vi: 'Chờ báo giá', en: 'Pending quote', cls: 'bg-amber-100 text-amber-800' },
   quoted: { vi: 'Đã báo giá', en: 'Quoted', cls: 'bg-sky-100 text-sky-800' },
+  expired: {vi:'Hết hạn',en:'Expired',cls:'bg-stone-100 text-stone-700'},
+  converted: { vi:'Đã đặt hàng', en:'Ordered', cls:'bg-emerald-100 text-emerald-800' },
   accepted: { vi: 'Đã chốt', en: 'Accepted', cls: 'bg-emerald-100 text-emerald-800' },
   declined: { vi: 'Đã từ chối', en: 'Declined', cls: 'bg-rose-100 text-rose-800' }
 };
@@ -144,6 +146,7 @@ export default function SellerInquiriesPanel() {
                 </div>
                 {inq.notes && <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">{t('Ghi chú khách', 'Buyer note')}: {inq.notes}</p>}
 
+                {inq.expiresAt && <p className="text-xs">{t('Hết hạn','Expires')} · {new Date(inq.expiresAt).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US')}</p>}
                 {inq.status === 'quoted' && (
                   <p className="rounded-lg bg-sky-50 p-2.5 text-sky-900">
                     {t('Đã báo giá', 'Quoted')}: <strong>${inq.quotedUnitPriceUSD}/{t('sp', 'unit')}</strong> ({t('tổng', 'total')}{' '}

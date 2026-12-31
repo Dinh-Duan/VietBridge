@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import OrderQueuePagination from './OrderQueuePagination.jsx';
+import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { RefreshCw, RotateCcw } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 
 const REASON_LABELS = {
+  shipment_issue: { vi:'Sự cố vận chuyển', en:'Shipping issue' },
   damaged_in_transit: { vi: 'Hư hỏng khi vận chuyển', en: 'Damaged in transit' },
   wrong_item: { vi: 'Giao sai sản phẩm', en: 'Wrong item delivered' },
   not_as_described: { vi: 'Không đúng mô tả', en: 'Not as described' },
@@ -24,6 +26,9 @@ export default function OperatorReturnsPanel({ embedded = false }) {
   const { lang, t } = usePortalLang();
   const statusLabel = (s) => STATUS_META[s]?.label?.[lang] || s;
   const reasonLabel = (r) => REASON_LABELS[r]?.[lang] || r;
+  const [page,setPage] = useState(1);
+  const [pagination,setPagination] = useState(null);
+  const latest = useRef(0);
   const [claims, setClaims] = useState([]);
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -32,9 +37,13 @@ export default function OperatorReturnsPanel({ embedded = false }) {
   const [busyId, setBusyId] = useState('');
 
   const load = useCallback(async () => {
+    const id = ++latest.current;
     setLoading(true);
     try {
-      const d = await apiRequest(`/api/returns?status=${filter}`);
+      const d = await apiRequest(`/api/returns?status=${filter}&page=${page}`);
+      if (id !== latest.current) return;
+      setPagination(d.pagination);
+      setPage(d.pagination.page);
       const list = d.returns || [];
       setClaims(list);
       setRefundInputs((prev) => {
@@ -47,11 +56,11 @@ export default function OperatorReturnsPanel({ embedded = false }) {
         return next;
       });
     } catch (err) {
-      showToast(err.message, 'error');
+      if (id === latest.current) { setClaims([]); showToast(err.message, 'error'); }
     } finally {
-      setLoading(false);
+      if (id === latest.current) setLoading(false);
     }
-  }, [filter, showToast]);
+  }, [filter, showToast, page]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -92,11 +101,11 @@ export default function OperatorReturnsPanel({ embedded = false }) {
           </h1>
         ) : (
           <h2 className="text-base font-semibold text-slate-900">
-            {t(`Hàng đợi xử lý đổi trả (${claims.length})`, `Returns queue (${claims.length})`)}
+            {t(`Hàng đợi xử lý đổi trả (${pagination?.total ?? claims.length})`, `Returns queue (${pagination?.total ?? claims.length})`)}
           </h2>
         )}
         <div className="flex items-center gap-2">
-          <select aria-label={t('Lọc trạng thái đổi trả', 'Filter return status')} value={filter} onChange={(e) => setFilter(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white">
+          <select aria-label={t('Lọc trạng thái đổi trả', 'Filter return status')} value={filter} onChange={(e) => { setPage(1); setFilter(e.target.value); }} className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white">
             <option value="all">{t('Tất cả', 'All')}</option>
             <option value="pending">{t('Chờ duyệt', 'Pending review')}</option>
             <option value="approved">{t('Đã duyệt', 'Approved')}</option>
@@ -194,6 +203,7 @@ export default function OperatorReturnsPanel({ embedded = false }) {
           })
         )}
       </div>
+      {pagination && <OrderQueuePagination pagination={pagination} loading={loading} setPage={setPage} />}
     </div>
   );
 }
