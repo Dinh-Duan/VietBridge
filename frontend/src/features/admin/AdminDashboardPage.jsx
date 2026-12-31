@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState, useMemo, useCallback } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import {
   Globe,
@@ -14,23 +14,31 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { apiRequest } from '../../utils/api.js';
+import ModalDialog from '../../components/ModalDialog.jsx';
 import VoucherManagerPanel from './VoucherManagerPanel.jsx';
 import AffiliateManagerPanel from './AffiliateManagerPanel.jsx';
 
 const EChartBox = lazy(() => import('./AdminChart.jsx'));
 const BiExtraCharts = lazy(() => import('./BiExtraCharts.jsx'));
 
-const pageTitles = {
-  bi: 'Tổng quan kinh doanh',
-  emails: 'Tiếp thị, Voucher & Affiliate',
-  seo_ops: 'Cấu hình hệ thống'
-};
-
 export default function AdminDashboardPage({ activeTab }) {
   const { user, refreshSession } = useAuth();
   const showToast = useNotice();
+  const { lang, vi, locale, t } = usePortalLang();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [fx, setFx] = useState(null);
+
+  const pageTitles = {
+    bi: t('Tổng quan kinh doanh', 'Business Intelligence Overview'),
+    emails: t('Tiếp thị, Voucher & Affiliate', 'Marketing, Vouchers & Affiliates'),
+    seo_ops: t('Cấu hình hệ thống', 'System Settings')
+  };
+
+  const countryName = useCallback((row) => (vi ? (row.nameVi || row.name) : (row.name || row.nameVi)), [vi]);
+  const cfgCountryName = (c) => (vi ? (c.name?.vi || c.name?.en) : (c.name?.en || c.name?.vi));
 
   const [filters, setFilters] = useState({ days: 180, country: 'all', category: 'all', utmSource: 'all' });
   const [data, setData] = useState(null);
@@ -94,7 +102,12 @@ export default function AdminDashboardPage({ activeTab }) {
 
     socket.on('order:created', (payload) => {
       setLiveFeed((prev) => [{ type: 'order', ...payload }, ...prev.slice(0, 5)]);
-      showToast(`ĐƠN MỚI: ${payload.orderNumber} → ${payload.destinationCountry} ($${payload.totalUSD})`);
+      showToast(
+        tRef.current(
+          `ĐƠN MỚI: ${payload.orderNumber} → ${payload.destinationCountry} ($${payload.totalUSD})`,
+          `NEW ORDER: ${payload.orderNumber} → ${payload.destinationCountry} ($${payload.totalUSD})`
+        )
+      );
       loadDashboard();
     });
 
@@ -160,7 +173,7 @@ export default function AdminDashboardPage({ activeTab }) {
     };
   }, [activeTab, seoQuery, showToast]);
 
-  const openDrilldown = async (overrideFilters = filters, label = 'Đơn hàng theo bộ lọc') => {
+  const openDrilldown = async (overrideFilters = filters, label = t('Đơn hàng theo bộ lọc', 'Filtered orders')) => {
     setDrilldown({ open: true, loading: true, orders: [], label });
     try {
       const qs = new URLSearchParams({
@@ -173,43 +186,54 @@ export default function AdminDashboardPage({ activeTab }) {
       setDrilldown({ open: true, loading: false, orders: res.orders || [], label });
     } catch (err) {
       setDrilldown({ open: false, loading: false, orders: [], label: '' });
-      showToast(err.message || 'Không tải được danh sách đơn.', 'error');
+      showToast(err.message || t('Không tải được danh sách đơn.', 'Failed to load orders.'), 'error');
     }
   };
 
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setPreviewEmail(null);
-        setDrilldown((prev) => ({ ...prev, open: false }));
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   const exportBiCsv = () => {
     if (!data) return;
-    const fmtNullable = (v, suffix = '') => (v === null || v === undefined ? 'Chưa có mẫu' : `${v}${suffix}`);
+    const fmtNullable = (v, suffix = '') => (v === null || v === undefined ? t('Chưa có mẫu', 'No sample') : `${v}${suffix}`);
+    const dayUnit = t(' ngày', ' days');
     const rows = [
-      ['Báo cáo BI VietBridge Export'],
-      ['Khoảng ngày', data.filters.days, 'Quốc gia', data.filters.country, 'Danh mục', data.filters.category, 'Nguồn UTM', data.filters.utmSource, 'Cửa sổ bỏ giỏ (phút)', data.filters.abandonWindowMinutes ?? 30],
+      [t('Báo cáo BI VietBridge Export', 'VietBridge Export BI Report')],
+      [
+        t('Khoảng ngày', 'Date range (days)'),
+        data.filters.days,
+        t('Quốc gia', 'Country'),
+        data.filters.country,
+        t('Danh mục', 'Category'),
+        data.filters.category,
+        t('Nguồn UTM', 'UTM source'),
+        data.filters.utmSource,
+        t('Cửa sổ bỏ giỏ (phút)', 'Abandonment window (min)'),
+        data.filters.abandonWindowMinutes ?? 30
+      ],
       [],
-      ['Chỉ số KPI', 'Giá trị', 'Cỡ mẫu / Ghi chú'],
-      ['Doanh thu xuất khẩu (USD)', data.kpis.totalRevenueUSD, `${data.kpis.totalOrders} đơn hợp lệ`],
-      ['Số đơn xuất khẩu', data.kpis.totalOrders, 'Không tính đơn hủy'],
-      ['Giá trị đơn TB (USD)', data.kpis.avgOrderValueUSD, 'AOV'],
-      ['Thông quan thực đo (giờ)', fmtNullable(data.kpis.actualCustomsHours, 'h'), `n = ${data.kpis.measuredCustomsOrders ?? 0} đơn đủ mốc customs_clearance → cleared`],
-      ['Thông quan ước tính báo giá (giờ)', `${data.kpis.estimatedCustomsHours ?? data.kpis.avgCustomsHours}h`, 'Ước tính lúc đặt'],
-      ['Vận chuyển thực đo (ngày)', fmtNullable(data.kpis.actualTransitDays, ' ngày'), `n = ${data.kpis.measuredTransitOrders ?? 0} đơn đủ mốc in_transit → delivered`],
-      ['Vận chuyển ước tính báo giá (ngày)', `${data.kpis.estimatedTransitDays ?? data.kpis.avgDeliveryDays} ngày`, 'Ước tính hãng vận chuyển'],
-      ['Tỷ lệ bỏ giỏ theo phiên (%)', fmtNullable(data.kpis.abandonmentRatePct, '%'), `n = ${data.kpis.abandonmentSampleSize ?? 0} phiên chốt (loại ${data.kpis.activeCartSessionsExcluded ?? 0} phiên đang hoạt động)`],
-      ['Tỷ lệ cước/đơn TB trên cùng tập phiên (%)', fmtNullable(data.kpis.avgShippingRatioPct, '%'), `n = ${data.kpis.shippingQuoteSampleSize ?? 0} phiên có báo giá`],
+      [t('Chỉ số KPI', 'KPI Metric'), t('Giá trị', 'Value'), t('Cỡ mẫu / Ghi chú', 'Sample Size / Notes')],
+      [t('Doanh thu xuất khẩu (USD)', 'Export revenue (USD)'), data.kpis.totalRevenueUSD, t(`${data.kpis.totalOrders} đơn hợp lệ`, `${data.kpis.totalOrders} valid orders`)],
+      [t('Số đơn xuất khẩu', 'Export orders'), data.kpis.totalOrders, t('Không tính đơn hủy', 'Excludes cancelled orders')],
+      [t('Giá trị đơn TB (USD)', 'Avg order value (USD)'), data.kpis.avgOrderValueUSD, 'AOV'],
+      [t('Thông quan thực đo (giờ)', 'Actual customs clearance (hrs)'), fmtNullable(data.kpis.actualCustomsHours, 'h'), t(`n = ${data.kpis.measuredCustomsOrders ?? 0} đơn đủ mốc customs_clearance → cleared`, `n = ${data.kpis.measuredCustomsOrders ?? 0} orders with customs_clearance → cleared timestamps`)],
+      [t('Thông quan ước tính báo giá (giờ)', 'Quoted customs estimate (hrs)'), `${data.kpis.estimatedCustomsHours ?? data.kpis.avgCustomsHours}h`, t('Ước tính lúc đặt', 'Estimated at checkout')],
+      [t('Vận chuyển thực đo (ngày)', 'Actual transit time (days)'), fmtNullable(data.kpis.actualTransitDays, dayUnit), t(`n = ${data.kpis.measuredTransitOrders ?? 0} đơn đủ mốc in_transit → delivered`, `n = ${data.kpis.measuredTransitOrders ?? 0} orders with in_transit → delivered timestamps`)],
+      [t('Vận chuyển ước tính báo giá (ngày)', 'Quoted transit estimate (days)'), `${data.kpis.estimatedTransitDays ?? data.kpis.avgDeliveryDays}${dayUnit}`, t('Ước tính hãng vận chuyển', 'Carrier estimate')],
+      [t('Tỷ lệ bỏ giỏ theo phiên (%)', 'Session cart abandonment rate (%)'), fmtNullable(data.kpis.abandonmentRatePct, '%'), t(`n = ${data.kpis.abandonmentSampleSize ?? 0} phiên chốt (loại ${data.kpis.activeCartSessionsExcluded ?? 0} phiên đang hoạt động)`, `n = ${data.kpis.abandonmentSampleSize ?? 0} closed sessions (excluding ${data.kpis.activeCartSessionsExcluded ?? 0} active)`)],
+      [t('Tỷ lệ cước/đơn TB trên cùng tập phiên (%)', 'Avg shipping-to-order ratio on same sessions (%)'), fmtNullable(data.kpis.avgShippingRatioPct, '%'), t(`n = ${data.kpis.shippingQuoteSampleSize ?? 0} phiên có báo giá`, `n = ${data.kpis.shippingQuoteSampleSize ?? 0} quoted sessions`)],
       [],
-      ['Mã QG', 'Quốc gia', 'Doanh thu (USD)', 'Số đơn', 'Thông quan thực đo (h)', 'Thông quan ước tính (h)', 'Số đơn đủ mốc TQ', 'Tỷ lệ bỏ giỏ (%)', 'Cỡ mẫu phiên bỏ giỏ'],
+      [
+        t('Mã QG', 'Country Code'),
+        t('Quốc gia', 'Country'),
+        t('Doanh thu (USD)', 'Revenue (USD)'),
+        t('Số đơn', 'Orders'),
+        t('Thông quan thực đo (h)', 'Actual Customs (h)'),
+        t('Thông quan ước tính (h)', 'Estimated Customs (h)'),
+        t('Số đơn đủ mốc TQ', 'Measured Customs Orders'),
+        t('Tỷ lệ bỏ giỏ (%)', 'Abandonment Rate (%)'),
+        t('Cỡ mẫu phiên bỏ giỏ', 'Abandonment Sample Size')
+      ],
       ...(data.worldMap || []).map((c) => [
         c.code,
-        c.nameVi || c.name,
+        countryName(c),
         c.revenueUSD,
         c.orders,
         fmtNullable(c.actualCustomsHours),
@@ -227,7 +251,7 @@ export default function AdminDashboardPage({ activeTab }) {
     a.download = `vietbridge-bi-report-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Đã xuất báo cáo BI ra file CSV.');
+    showToast(t('Đã xuất báo cáo BI ra file CSV.', 'Exported BI report to CSV.'));
   };
 
   // ==================== 5 APACHE ECHARTS OPTIONS ====================
@@ -244,20 +268,20 @@ export default function AdminDashboardPage({ activeTab }) {
         textStyle: { color: '#f8fafc', fontSize: 12 },
         formatter: (params) => {
           const row = params.data;
-          if (!row) return `${params.name}: Chưa có đơn xuất khẩu`;
+          if (!row) return `${params.name}: ${t('Chưa có đơn xuất khẩu', 'No export orders yet')}`;
           const customsText = row.actualCustomsHours !== null && row.actualCustomsHours !== undefined
-            ? `<b>${row.actualCustomsHours}h</b> (thực đo, n=${row.measuredCustomsOrders})`
-            : `<b>${row.estimatedCustomsHours ?? row.avgCustomsHours ?? 0}h</b> (ước tính)`;
+            ? `<b>${row.actualCustomsHours}h</b> (${t('thực đo', 'actual')}, n=${row.measuredCustomsOrders})`
+            : `<b>${row.estimatedCustomsHours ?? row.avgCustomsHours ?? 0}h</b> (${t('ước tính', 'estimated')})`;
           const abandonText = row.abandonmentRatePct === null || row.abandonmentRatePct === undefined
-            ? 'Chưa có mẫu'
+            ? t('Chưa có mẫu', 'No sample')
             : `<b style="color:#fbbf24">${row.abandonmentRatePct}%</b> (n=${row.abandonmentSampleSize || 0})`;
           return `
-            <div style="font-weight:bold;margin-bottom:4px">${row.nameVi || row.name} (${row.code})</div>
-            <div>Doanh thu (USD): <b style="color:#34d399">$${Number(row.revenueUSD || 0).toLocaleString()}</b></div>
-            <div>Nội tệ: <b>${row.currencySymbol || ''}${Number(row.revenueLocal || 0).toLocaleString()} (${row.currency || ''})</b></div>
-            <div>Số đơn: <b>${row.orders || 0}</b> | Thông quan: ${customsText}</div>
-            <div>Tỷ lệ bỏ giỏ: ${abandonText}</div>
-            <div style="margin-top:4px;font-size:11px;color:#94a3b8">Nhấp vào quốc gia để lọc chéo toàn bộ biểu đồ</div>
+            <div style="font-weight:bold;margin-bottom:4px">${countryName(row)} (${row.code})</div>
+            <div>${t('Doanh thu (USD)', 'Revenue (USD)')}: <b style="color:#34d399">$${Number(row.revenueUSD || 0).toLocaleString(locale)}</b></div>
+            <div>${t('Nội tệ', 'Local currency')}: <b>${row.currencySymbol || ''}${Number(row.revenueLocal || 0).toLocaleString(locale)} (${row.currency || ''})</b></div>
+            <div>${t('Số đơn', 'Orders')}: <b>${row.orders || 0}</b> | ${t('Thông quan', 'Customs')}: ${customsText}</div>
+            <div>${t('Tỷ lệ bỏ giỏ', 'Abandonment rate')}: ${abandonText}</div>
+            <div style="margin-top:4px;font-size:11px;color:#94a3b8">${t('Nhấp vào quốc gia để lọc chéo toàn bộ biểu đồ', 'Click a country to cross-filter all charts')}</div>
           `;
         }
       },
@@ -266,13 +290,13 @@ export default function AdminDashboardPage({ activeTab }) {
         max: maxRev,
         left: 16,
         bottom: 16,
-        text: ['Doanh thu cao', 'Thấp'],
+        text: [t('Doanh thu cao', 'High revenue'), t('Thấp', 'Low')],
         calculable: true,
         inRange: { color: ['#d5f1e3', '#45b28b', '#167758', '#0f3f31'] }
       },
       series: [
         {
-          name: 'Doanh thu xuất khẩu (USD)',
+          name: t('Doanh thu xuất khẩu (USD)', 'Export revenue (USD)'),
           type: 'map',
           map: 'world',
           roam: true,
@@ -289,7 +313,7 @@ export default function AdminDashboardPage({ activeTab }) {
         }
       ]
     };
-  }, [data, filters.country]);
+  }, [data, filters.country, lang, locale, t, countryName]);
 
   // 2. Shipping Fee Impact vs Cart Abandonment by Country (Combo Bar + Line)
   const abandonmentOption = useMemo(() => {
@@ -303,12 +327,12 @@ export default function AdminDashboardPage({ activeTab }) {
           const r = rows[idx];
           if (!r) return '';
           const shipTxt = r.avgShippingRatioPct === null || r.avgShippingRatioPct === undefined
-            ? 'Chưa có báo giá'
-            : `<b>${r.avgShippingRatioPct}%</b> (n=${r.shippingQuoteSessions ?? 0} phiên có báo giá)`;
+            ? t('Chưa có báo giá', 'No quote')
+            : `<b>${r.avgShippingRatioPct}%</b> (n=${r.shippingQuoteSessions ?? 0} ${t('phiên có báo giá', 'quoted sessions')})`;
           const abTxt = r.abandonmentRatePct === null || r.abandonmentRatePct === undefined
-            ? 'Chưa có mẫu'
-            : `<b>${r.abandonmentRatePct}%</b> (${r.abandoned}/${r.sampleSize} phiên chốt)`;
-          return `<b>${r.nameVi || r.name} (${r.code})</b><br/>Tỷ lệ cước/đơn TB: ${shipTxt}<br/>Tỷ lệ bỏ giỏ (cửa sổ ${data?.kpis?.abandonmentWindowMinutes ?? 30}p): ${abTxt}`;
+            ? t('Chưa có mẫu', 'No sample')
+            : `<b>${r.abandonmentRatePct}%</b> (${r.abandoned}/${r.sampleSize} ${t('phiên chốt', 'closed sessions')})`;
+          return `<b>${countryName(r)} (${r.code})</b><br/>${t('Tỷ lệ cước/đơn TB', 'Avg shipping/order ratio')}: ${shipTxt}<br/>${t('Tỷ lệ bỏ giỏ', 'Abandonment rate')} (${t('cửa sổ', 'window')} ${data?.kpis?.abandonmentWindowMinutes ?? 30}${t('p', 'm')}): ${abTxt}`;
         }
       },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
@@ -317,15 +341,15 @@ export default function AdminDashboardPage({ activeTab }) {
       yAxis: [
         {
           type: 'value',
-          name: 'Ship/Đơn %',
+          name: t('Ship/Đơn %', 'Ship/Order %'),
           max: Math.max(60, Math.ceil(Math.max(50, ...rows.map((r) => r.avgShippingRatioPct || 0)) / 10) * 10 + 10),
           axisLabel: { formatter: '{value}%' }
         },
-        { type: 'value', name: 'Bỏ giỏ %', max: 100, axisLabel: { formatter: '{value}%' } }
+        { type: 'value', name: t('Bỏ giỏ %', 'Abandon %'), max: 100, axisLabel: { formatter: '{value}%' } }
       ],
       series: [
         {
-          name: 'Tỷ lệ cước / đơn TB (%)',
+          name: t('Tỷ lệ cước / đơn TB (%)', 'Avg shipping / order (%)'),
           type: 'bar',
           itemStyle: { color: '#475569', borderRadius: [5, 5, 0, 0] },
           data: rows.map((r) => ({
@@ -338,7 +362,7 @@ export default function AdminDashboardPage({ activeTab }) {
           }))
         },
         {
-          name: 'Tỷ lệ bỏ giỏ theo phiên (%)',
+          name: t('Tỷ lệ bỏ giỏ theo phiên (%)', 'Session abandonment rate (%)'),
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -349,7 +373,7 @@ export default function AdminDashboardPage({ activeTab }) {
         }
       ]
     };
-  }, [data, filters.country]);
+  }, [data, filters.country, lang, t, countryName]);
 
   // 3. Customs Clearance & Delivery Lead Time (Country vs Carrier Toggle)
   const customsOption = useMemo(() => {
@@ -363,19 +387,19 @@ export default function AdminDashboardPage({ activeTab }) {
           const idx = params?.[0]?.dataIndex ?? 0;
           const r = rows[idx];
           if (!r) return '';
-          const title = customsMode === 'country' ? `${r.nameVi || r.name} (${r.code})` : `${r.carrierName} (${r.carrier})`;
+          const title = customsMode === 'country' ? `${countryName(r)} (${r.code})` : `${r.carrierName} (${r.carrier})`;
           const actC = r.actualCustomsHours !== null && r.actualCustomsHours !== undefined
-            ? `<b>${r.actualCustomsHours}h</b> (n=${r.measuredCustomsOrders} đơn đủ mốc)`
-            : 'Chưa có đơn đủ mốc customs_clearance → cleared';
+            ? `<b>${r.actualCustomsHours}h</b> (n=${r.measuredCustomsOrders} ${t('đơn đủ mốc', 'measured orders')})`
+            : t('Chưa có đơn đủ mốc customs_clearance → cleared', 'No orders with customs_clearance → cleared timestamps');
           const actT = r.actualTransitDays !== null && r.actualTransitDays !== undefined
-            ? `<b>${r.actualTransitDays} ngày</b> (n=${r.measuredTransitOrders} đơn đủ mốc)`
-            : 'Chưa có đơn đủ mốc in_transit → delivered';
+            ? `<b>${r.actualTransitDays} ${t('ngày', 'days')}</b> (n=${r.measuredTransitOrders} ${t('đơn đủ mốc', 'measured orders')})`
+            : t('Chưa có đơn đủ mốc in_transit → delivered', 'No orders with in_transit → delivered timestamps');
           return [
             `<b>${title}</b>`,
-            `Thông quan thực đo: ${actC}`,
-            `Thông quan ước tính báo giá: <b>${r.estimatedCustomsHours}h</b>${customsMode === 'country' ? ` · SLA: <b>${r.slaCustomsHours}h</b>` : ''}`,
-            `Vận chuyển thực đo: ${actT}`,
-            `Vận chuyển ước tính: <b>${r.estimatedTransitDays} ngày</b> (${r.orders} đơn)`
+            `${t('Thông quan thực đo', 'Actual customs')}: ${actC}`,
+            `${t('Thông quan ước tính báo giá', 'Quoted customs estimate')}: <b>${r.estimatedCustomsHours}h</b>${customsMode === 'country' ? ` · SLA: <b>${r.slaCustomsHours}h</b>` : ''}`,
+            `${t('Vận chuyển thực đo', 'Actual transit')}: ${actT}`,
+            `${t('Vận chuyển ước tính', 'Estimated transit')}: <b>${r.estimatedTransitDays} ${t('ngày', 'days')}</b> (${r.orders} ${t('đơn', 'orders')})`
           ].join('<br/>');
         }
       },
@@ -387,18 +411,18 @@ export default function AdminDashboardPage({ activeTab }) {
         axisLabel: { interval: 0, margin: 10 }
       },
       yAxis: [
-        { type: 'value', name: 'Thông quan (giờ)' },
-        { type: 'value', name: 'Vận chuyển (ngày)' }
+        { type: 'value', name: t('Thông quan (giờ)', 'Customs (hrs)') },
+        { type: 'value', name: t('Vận chuyển (ngày)', 'Transit (days)') }
       ],
       series: [
         {
-          name: 'Thông quan thực đo (giờ)',
+          name: t('Thông quan thực đo (giờ)', 'Actual customs (hrs)'),
           type: 'bar',
           data: rows.map((r) => r.actualCustomsHours),
           itemStyle: { color: '#167758', borderRadius: [5, 5, 0, 0] }
         },
         {
-          name: 'Thông quan ước tính (giờ)',
+          name: t('Thông quan ước tính (giờ)', 'Estimated customs (hrs)'),
           type: 'bar',
           data: rows.map((r) => r.estimatedCustomsHours),
           itemStyle: { color: '#94a3b8', borderRadius: [5, 5, 0, 0] }
@@ -406,7 +430,7 @@ export default function AdminDashboardPage({ activeTab }) {
         ...(customsMode === 'country'
           ? [
               {
-                name: 'Mục tiêu SLA (giờ)',
+                name: t('Mục tiêu SLA (giờ)', 'SLA target (hrs)'),
                 type: 'line',
                 data: rows.map((r) => r.slaCustomsHours ?? 24),
                 lineStyle: { width: 2, type: 'dashed', color: '#475569' },
@@ -415,7 +439,7 @@ export default function AdminDashboardPage({ activeTab }) {
             ]
           : []),
         {
-          name: 'Vận chuyển thực đo / ước tính (ngày)',
+          name: t('Vận chuyển thực đo / ước tính (ngày)', 'Actual / est. transit (days)'),
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -425,7 +449,7 @@ export default function AdminDashboardPage({ activeTab }) {
         }
       ]
     };
-  }, [data, customsMode]);
+  }, [data, customsMode, lang, t, countryName]);
 
   // 4. 6-Month Export Revenue & Orders Trend (Time-series)
   const trendOption = useMemo(() => {
@@ -438,19 +462,19 @@ export default function AdminDashboardPage({ activeTab }) {
           const idx = params?.[0]?.dataIndex ?? 0;
           const r = rows[idx];
           if (!r) return '';
-          return `<b>Kỳ ${r.period}</b><br/>Doanh thu: <b>$${Number(r.revenueUSD || 0).toLocaleString()}</b><br/>Số đơn: <b>${r.orders || 0}</b><br/>AOV: <b>$${Number(r.aovUSD || 0).toLocaleString()}</b>`;
+          return `<b>${t('Kỳ', 'Period')} ${r.period}</b><br/>${t('Doanh thu', 'Revenue')}: <b>$${Number(r.revenueUSD || 0).toLocaleString(locale)}</b><br/>${t('Số đơn', 'Orders')}: <b>${r.orders || 0}</b><br/>AOV: <b>$${Number(r.aovUSD || 0).toLocaleString(locale)}</b>`;
         }
       },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
       grid: { left: 68, right: 52, top: 38, bottom: 48 },
       xAxis: { type: 'category', data: rows.map((r) => r.period) },
       yAxis: [
-        { type: 'value', name: 'Doanh thu ($)', axisLabel: { formatter: '${value}' } },
-        { type: 'value', name: 'Số đơn' }
+        { type: 'value', name: t('Doanh thu ($)', 'Revenue ($)'), axisLabel: { formatter: '${value}' } },
+        { type: 'value', name: t('Số đơn', 'Orders') }
       ],
       series: [
         {
-          name: 'Doanh thu xuất khẩu (USD)',
+          name: t('Doanh thu xuất khẩu (USD)', 'Export revenue (USD)'),
           type: 'line',
           smooth: true,
           areaStyle: { color: 'rgba(22, 119, 88, 0.16)' },
@@ -459,7 +483,7 @@ export default function AdminDashboardPage({ activeTab }) {
           data: rows.map((r) => r.revenueUSD)
         },
         {
-          name: 'Số đơn hàng',
+          name: t('Số đơn hàng', 'Orders'),
           type: 'bar',
           yAxisIndex: 1,
           barMaxWidth: 26,
@@ -468,7 +492,7 @@ export default function AdminDashboardPage({ activeTab }) {
         }
       ]
     };
-  }, [data]);
+  }, [data, lang, locale, t]);
 
   // 5. UTM Attribution & Timezone Email Performance
   const utmOption = useMemo(() => {
@@ -483,7 +507,7 @@ export default function AdminDashboardPage({ activeTab }) {
           const idx = params?.[0]?.dataIndex ?? 0;
           const r = ordered[idx];
           if (!r) return '';
-          return `<b>${r.source}</b><br/>Doanh thu: <b>$${Number(r.revenueUSD || 0).toLocaleString()}</b><br/>Số đơn: <b>${r.orders || 0}</b><br/>Tỷ lệ chuyển đổi: <b>${r.conversionRatePct || 0}%</b>`;
+          return `<b>${r.source}</b><br/>${t('Doanh thu', 'Revenue')}: <b>$${Number(r.revenueUSD || 0).toLocaleString(locale)}</b><br/>${t('Số đơn', 'Orders')}: <b>${r.orders || 0}</b><br/>${t('Tỷ lệ chuyển đổi', 'Conversion rate')}: <b>${r.conversionRatePct || 0}%</b>`;
         }
       },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
@@ -492,7 +516,7 @@ export default function AdminDashboardPage({ activeTab }) {
       yAxis: { type: 'category', data: rows.map((r) => r.source).reverse() },
       series: [
         {
-          name: 'Doanh thu theo UTM (USD)',
+          name: t('Doanh thu theo UTM (USD)', 'Revenue by UTM (USD)'),
           type: 'bar',
           itemStyle: { color: '#1d4d3a', borderRadius: [0, 5, 5, 0] },
           data: rows
@@ -508,7 +532,7 @@ export default function AdminDashboardPage({ activeTab }) {
         }
       ]
     };
-  }, [data, filters.utmSource]);
+  }, [data, filters.utmSource, lang, locale, t]);
 
   const handleMapClick = (params) => {
     const code = params.data?.code;
@@ -537,7 +561,12 @@ export default function AdminDashboardPage({ activeTab }) {
         method: 'POST',
         body: emailForm
       });
-      showToast(`Đã lên lịch ${res.createdCount} email theo múi giờ địa phương.`);
+      showToast(
+        t(
+          `Đã lên lịch ${res.createdCount} email theo múi giờ địa phương.`,
+          `Scheduled ${res.createdCount} timezone-aware emails.`
+        )
+      );
       loadEmails();
     } catch (err) {
       showToast(err.message, 'error');
@@ -554,14 +583,14 @@ export default function AdminDashboardPage({ activeTab }) {
       method: 'PUT',
       body: { [field]: Number(val) }
     });
-    showToast(`Đã cập nhật cấu hình ${c.code} (${field})`);
+    showToast(t(`Đã cập nhật cấu hình ${c.code} (${field})`, `Updated ${c.code} configuration (${field})`));
     setCountriesConfig((rows) => rows.map((row) => row.code === country.code ? country : row));
   };
 
   const refreshFx = async () => {
     try {
       setFx(await apiRequest('/api/pricing/exchange-rates?force=true'));
-      showToast('Đã cập nhật tỷ giá.');
+      showToast(t('Đã cập nhật tỷ giá.', 'Exchange rates refreshed.'));
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -570,7 +599,7 @@ export default function AdminDashboardPage({ activeTab }) {
   const handleUnlockOrRole = async (u, payload) => {
     try {
       await apiRequest(`/api/auth/users/${u._id}`, { method: 'PATCH', body: payload });
-      showToast(`Đã cập nhật ${u.email}`);
+      showToast(t(`Đã cập nhật ${u.email}`, `Updated ${u.email}`));
       if (u._id === user._id && (payload.role || payload.isActive !== undefined)) {
         await refreshSession();
       } else {
@@ -588,7 +617,7 @@ export default function AdminDashboardPage({ activeTab }) {
         {activeTab === 'bi' && (
           <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
             <span className={`h-2 w-2 rounded-full ${liveStatus === 'connected' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-            {liveStatus === 'connected' ? 'Dữ liệu trực tiếp' : 'Chờ kết nối trực tiếp'}
+            {liveStatus === 'connected' ? t('Dữ liệu trực tiếp', 'Live data') : t('Chờ kết nối trực tiếp', 'Waiting for live connection')}
           </span>
         )}
       </header>
@@ -596,12 +625,12 @@ export default function AdminDashboardPage({ activeTab }) {
       {/* Live Incoming WebSocket Feed Banner */}
       {activeTab === 'bi' && liveFeed.length > 0 && (
         <div className="p-3 rounded-xl bg-slate-900 text-slate-100 text-xs flex flex-wrap items-center gap-3">
-          <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-semibold">Trực tiếp</span>
+          <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-semibold">{t('Trực tiếp', 'Live')}</span>
           {liveFeed.slice(0, 2).map((ev, i) => (
             <span key={i} className="font-mono text-slate-300">
               {ev.type === 'order'
-                ? `Đơn mới ${ev.orderNumber} (${ev.destinationCountry}) $${ev.totalUSD}`
-                : `AN TOÀN [${ev.severity}]: ${ev.action} (${ev.actorEmail})`}
+                ? t(`Đơn mới ${ev.orderNumber} (${ev.destinationCountry}) $${ev.totalUSD}`, `New order ${ev.orderNumber} (${ev.destinationCountry}) $${ev.totalUSD}`)
+                : t(`AN TOÀN [${ev.severity}]: ${ev.action} (${ev.actorEmail})`, `SECURITY [${ev.severity}]: ${ev.action} (${ev.actorEmail})`)}
             </span>
           ))}
         </div>
@@ -613,51 +642,51 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Dynamic Global Filter Bar */}
           <div className="card-glass p-4 flex flex-wrap items-center gap-3 text-xs">
             <span className="font-bold text-slate-700 inline-flex items-center gap-1">
-              <Filter className="w-4 h-4 text-brand-600" /> Bộ lọc:
+              <Filter className="w-4 h-4 text-brand-600" /> {t('Bộ lọc:', 'Filters:')}
             </span>
             <select
-              aria-label="Khoảng thời gian"
+              aria-label={t('Khoảng thời gian', 'Date range')}
               value={filters.days}
               onChange={(e) => setFilters({ ...filters, days: Number(e.target.value) })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value={30}>30 ngày gần nhất</option>
-              <option value={90}>90 ngày gần nhất</option>
-              <option value={180}>6 tháng gần nhất</option>
+              <option value={30}>{t('30 ngày gần nhất', 'Last 30 days')}</option>
+              <option value={90}>{t('90 ngày gần nhất', 'Last 90 days')}</option>
+              <option value={180}>{t('6 tháng gần nhất', 'Last 6 months')}</option>
             </select>
 
             <select
-              aria-label="Lọc theo quốc gia"
+              aria-label={t('Lọc theo quốc gia', 'Filter by country')}
               value={filters.country}
               onChange={(e) => setFilters({ ...filters, country: e.target.value })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value="all">Tất cả 12 thị trường</option>
+              <option value="all">{t(`Tất cả ${data?.worldMap?.length || ''} thị trường`, `All ${data?.worldMap?.length || ''} markets`)}</option>
               {data?.worldMap?.map((c) => (
-                <option key={c.code} value={c.code}>{c.code} — {c.nameVi || c.name}</option>
+                <option key={c.code} value={c.code}>{c.code} — {countryName(c)}</option>
               ))}
             </select>
 
             <select
-              aria-label="Lọc theo danh mục"
+              aria-label={t('Lọc theo danh mục', 'Filter by category')}
               value={filters.category}
               onChange={(e) => setFilters({ ...filters, category: e.target.value })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value="all">Tất cả danh mục</option>
-              <option value="handicrafts">Mây tre & Thủ công</option>
-              <option value="ceramics">Gốm sứ mỹ nghệ</option>
-              <option value="coffee_tea">Cà phê & Trà đặc sản</option>
-              <option value="silk_textiles">Lụa & Thổ cẩm</option>
+              <option value="all">{t('Tất cả danh mục', 'All categories')}</option>
+              <option value="handicrafts">{t('Mây tre & Thủ công', 'Rattan & Handicrafts')}</option>
+              <option value="ceramics">{t('Gốm sứ mỹ nghệ', 'Fine Ceramics')}</option>
+              <option value="coffee_tea">{t('Cà phê & Trà đặc sản', 'Specialty Coffee & Tea')}</option>
+              <option value="silk_textiles">{t('Lụa & Thổ cẩm', 'Silk & Textiles')}</option>
             </select>
 
             <select
-              aria-label="Lọc theo kênh UTM"
+              aria-label={t('Lọc theo kênh UTM', 'Filter by UTM source')}
               value={filters.utmSource}
               onChange={(e) => setFilters({ ...filters, utmSource: e.target.value })}
               className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold bg-white"
             >
-              <option value="all">Tất cả kênh UTM</option>
+              <option value="all">{t('Tất cả kênh UTM', 'All UTM sources')}</option>
               <option value="google_ads">google_ads</option>
               <option value="organic_seo">organic_seo</option>
               <option value="email_timezone">email_timezone</option>
@@ -671,7 +700,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 onClick={() => setFilters({ days: filters.days, country: 'all', category: 'all', utmSource: 'all' })}
                 className="px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-900 font-bold inline-flex items-center gap-1"
               >
-                <X className="w-3.5 h-3.5" /> Xóa lọc chéo
+                <X className="w-3.5 h-3.5" /> {t('Xóa lọc chéo', 'Clear filters')}
               </button>
             )}
 
@@ -679,39 +708,47 @@ export default function AdminDashboardPage({ activeTab }) {
               onClick={exportBiCsv}
               className="ml-auto px-3 py-1.5 rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50 font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <FileDown className="w-3.5 h-3.5" /> Xuất CSV
+              <FileDown className="w-3.5 h-3.5" /> {t('Xuất CSV', 'Export CSV')}
             </button>
             <button
-              onClick={() => openDrilldown(filters, `Đơn hàng (${filters.country} / ${filters.category} / ${filters.utmSource})`)}
+              onClick={() =>
+                openDrilldown(
+                  filters,
+                  t(
+                    `Đơn hàng (${filters.country} / ${filters.category} / ${filters.utmSource})`,
+                    `Orders (${filters.country} / ${filters.category} / ${filters.utmSource})`
+                  )
+                )
+              }
               className="portal-primary !min-h-8 !py-1.5 !px-3.5 !text-xs whitespace-nowrap"
             >
-              <Eye className="w-3.5 h-3.5" /> Xem đơn hàng
+              <Eye className="w-3.5 h-3.5" /> {t('Xem đơn hàng', 'View orders')}
             </button>
-            <button onClick={loadDashboard} aria-label="Tải lại dữ liệu BI" className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100">
+            <button onClick={loadDashboard} aria-label={t('Tải lại dữ liệu BI', 'Reload BI data')} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100">
               <RefreshCw className={`w-4 h-4 text-slate-600 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
           {data && (
-            <Suspense fallback={<p role="status">Đang tải biểu đồ…</p>}>
+            <Suspense fallback={<p role="status">{t('Đang tải biểu đồ…', 'Loading charts…')}</p>}>
               {/* 6 KPI Cards */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
                 <div className="card-glass p-4">
-                  <div className="text-xs font-medium text-slate-500">Doanh thu xuất khẩu</div>
+                  <div className="text-xs font-medium text-slate-500">{t('Doanh thu xuất khẩu', 'Export revenue')}</div>
                   <div className="text-xl font-semibold text-[#1d4d3a] mt-1.5 tabular-nums">
-                    ${Number(data.kpis.totalRevenueUSD || 0).toLocaleString()}
+                    ${Number(data.kpis.totalRevenueUSD || 0).toLocaleString(locale)}
                   </div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-xs font-medium text-slate-500">Đơn xuất khẩu</div>
+                  <div className="text-xs font-medium text-slate-500">{t('Đơn xuất khẩu', 'Export orders')}</div>
                   <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">{data.kpis.totalOrders}</div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-xs font-medium text-slate-500">Giá trị đơn TB (AOV)</div>
+                  <div className="text-xs font-medium text-slate-500">{t('Giá trị đơn TB (AOV)', 'Avg order value (AOV)')}</div>
                   <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">${data.kpis.avgOrderValueUSD}</div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-xs font-medium text-slate-500">Thông quan TB</div>
+                  <div className="text-xs font-medium text-slate-500">{t('Thông quan TB', 'Avg customs time')}</div>
                   <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">
                     {data.kpis.actualCustomsHours !== null && data.kpis.actualCustomsHours !== undefined
                       ? `${data.kpis.actualCustomsHours}h`
@@ -719,32 +756,43 @@ export default function AdminDashboardPage({ activeTab }) {
                   </div>
                   <div className="text-xs text-slate-500 mt-1">
                     {data.kpis.measuredCustomsOrders > 0
-                      ? `Thực đo (n=${data.kpis.measuredCustomsOrders}) · Ước tính ${data.kpis.estimatedCustomsHours}h`
-                      : 'Ước tính báo giá'}
+                      ? t(
+                          `Thực đo (n=${data.kpis.measuredCustomsOrders}) · Ước tính ${data.kpis.estimatedCustomsHours}h`,
+                          `Actual (n=${data.kpis.measuredCustomsOrders}) · Est. ${data.kpis.estimatedCustomsHours}h`
+                        )
+                      : t('Ước tính báo giá', 'Quoted estimate')}
                   </div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-xs font-medium text-slate-500">Vận chuyển TB</div>
+                  <div className="text-xs font-medium text-slate-500">{t('Vận chuyển TB', 'Avg transit time')}</div>
                   <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">
                     {data.kpis.actualTransitDays !== null && data.kpis.actualTransitDays !== undefined
-                      ? `${data.kpis.actualTransitDays} ngày`
-                      : `${data.kpis.estimatedTransitDays ?? data.kpis.avgDeliveryDays} ngày`}
+                      ? `${data.kpis.actualTransitDays} ${t('ngày', 'days')}`
+                      : `${data.kpis.estimatedTransitDays ?? data.kpis.avgDeliveryDays} ${t('ngày', 'days')}`}
                   </div>
                   <div className="text-xs text-slate-500 mt-1">
                     {data.kpis.measuredTransitOrders > 0
-                      ? `Thực đo (n=${data.kpis.measuredTransitOrders}) · Ước tính ${data.kpis.estimatedTransitDays} ngày`
-                      : 'Ước tính hãng vận chuyển'}
+                      ? t(
+                          `Thực đo (n=${data.kpis.measuredTransitOrders}) · Ước tính ${data.kpis.estimatedTransitDays} ngày`,
+                          `Actual (n=${data.kpis.measuredTransitOrders}) · Est. ${data.kpis.estimatedTransitDays} days`
+                        )
+                      : t('Ước tính hãng vận chuyển', 'Carrier estimate')}
                   </div>
                 </div>
                 <div className="card-glass p-4">
-                  <div className="text-xs font-medium text-slate-500">Tỷ lệ bỏ giỏ ({data.kpis.abandonmentWindowMinutes ?? 30}p)</div>
+                  <div className="text-xs font-medium text-slate-500">
+                    {t(
+                      `Tỷ lệ bỏ giỏ (${data.kpis.abandonmentWindowMinutes ?? 30}p)`,
+                      `Abandonment (${data.kpis.abandonmentWindowMinutes ?? 30}m)`
+                    )}
+                  </div>
                   <div className="text-xl font-semibold text-rose-700 mt-1.5 tabular-nums">
                     {data.kpis.abandonmentRatePct === null || data.kpis.abandonmentRatePct === undefined
-                      ? 'Chưa có mẫu'
+                      ? t('Chưa có mẫu', 'No sample')
                       : `${data.kpis.abandonmentRatePct}%`}
                   </div>
                   <div className="text-xs text-slate-500 mt-1 tabular-nums">
-                    {data.kpis.abandonmentSampleSize ?? 0} phiên · Cước/đơn:{' '}
+                    {data.kpis.abandonmentSampleSize ?? 0} {t('phiên', 'sessions')} · {t('Cước/đơn:', 'Ship/order:')}{' '}
                     {data.kpis.avgShippingRatioPct === null || data.kpis.avgShippingRatioPct === undefined
                       ? '—'
                       : `${data.kpis.avgShippingRatioPct}%${
@@ -762,15 +810,18 @@ export default function AdminDashboardPage({ activeTab }) {
                   <div>
                     <h2 className="font-semibold text-slate-900 flex items-center gap-2">
                       <Globe className="w-4 h-4 text-[#1d4d3a] shrink-0" />
-                      1. Bản đồ doanh thu xuất khẩu theo quốc gia & nội tệ
+                      {t('1. Bản đồ doanh thu xuất khẩu theo quốc gia & nội tệ', '1. Export Revenue Map by Country & Local Currency')}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Di chuột để xem doanh thu USD và nội tệ; nhấp bất kỳ thị trường nào để lọc chéo toàn bộ biểu đồ.
+                      {t(
+                        'Di chuột để xem doanh thu USD và nội tệ; nhấp bất kỳ thị trường nào để lọc chéo toàn bộ biểu đồ.',
+                        'Hover to view USD and local revenue; click any market to cross-filter all charts.'
+                      )}
                     </p>
                   </div>
                   {filters.country !== 'all' && (
                     <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-medium">
-                      Đang lọc thị trường: {filters.country}
+                      {t(`Đang lọc thị trường: ${filters.country}`, `Filtered market: ${filters.country}`)}
                     </span>
                   )}
                 </div>
@@ -781,10 +832,13 @@ export default function AdminDashboardPage({ activeTab }) {
               <div className="grid lg:grid-cols-2 gap-6 min-w-0">
                 <div className="card-glass p-5 min-w-0 overflow-hidden">
                   <h2 className="font-semibold text-slate-900 text-sm mb-1">
-                    2. Tác động của phí vận chuyển quốc tế tới tỷ lệ bỏ giỏ theo quốc gia
+                    {t('2. Tác động của phí vận chuyển quốc tế tới tỷ lệ bỏ giỏ theo quốc gia', '2. Shipping Cost Impact on Cart Abandonment by Country')}
                   </h2>
                   <p className="text-xs text-slate-500 mb-3">
-                    Đo theo phiên chốt (cửa sổ {data.kpis.abandonmentWindowMinutes ?? 30} phút, loại phiên đang hoạt động) — nhấp vào cột để lọc.
+                    {t(
+                      `Đo theo phiên chốt (cửa sổ ${data.kpis.abandonmentWindowMinutes ?? 30} phút, loại phiên đang hoạt động) — nhấp vào cột để lọc.`,
+                      `Measured on closed sessions (${data.kpis.abandonmentWindowMinutes ?? 30}-min window, excluding active carts) — click a bar to filter.`
+                    )}
                   </p>
                   <EChartBox option={abandonmentOption} height={300} onChartClick={handleAbandonClick} />
                 </div>
@@ -792,25 +846,28 @@ export default function AdminDashboardPage({ activeTab }) {
                 <div className="card-glass p-5 min-w-0 overflow-hidden">
                   <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
                     <h2 className="font-semibold text-slate-900 text-sm">
-                      3. Thời gian thông quan (giờ) & vận chuyển (ngày)
+                      {t('3. Thời gian thông quan (giờ) & vận chuyển (ngày)', '3. Customs Clearance (hrs) & Transit Time (days)')}
                     </h2>
                     <div className="inline-flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
                       <button
                         onClick={() => setCustomsMode('country')}
                         className={`px-2.5 py-1 rounded-md whitespace-nowrap ${customsMode === 'country' ? 'bg-white shadow-xs text-[#1d4d3a] font-semibold' : 'text-slate-600'}`}
                       >
-                        Theo quốc gia
+                        {t('Theo quốc gia', 'By country')}
                       </button>
                       <button
                         onClick={() => setCustomsMode('carrier')}
                         className={`px-2.5 py-1 rounded-md whitespace-nowrap ${customsMode === 'carrier' ? 'bg-white shadow-xs text-[#1d4d3a] font-semibold' : 'text-slate-600'}`}
                       >
-                        Theo hãng
+                        {t('Theo hãng', 'By carrier')}
                       </button>
                     </div>
                   </div>
                   <p className="text-xs text-slate-500 mb-3">
-                    Tách rõ thời gian thực đo từ mốc timeline (thông quan và vận chuyển), ước tính báo giá và mục tiêu SLA.
+                    {t(
+                      'Tách rõ thời gian thực đo từ mốc timeline (thông quan và vận chuyển), ước tính báo giá và mục tiêu SLA.',
+                      'Separates actual timeline measurements (customs and transit) from quoted estimates and SLA targets.'
+                    )}
                   </p>
                   <EChartBox option={customsOption} height={300} />
                 </div>
@@ -820,9 +877,11 @@ export default function AdminDashboardPage({ activeTab }) {
               <div className="grid lg:grid-cols-2 gap-6 min-w-0">
                 <div className="card-glass p-5 min-w-0 overflow-hidden flex flex-col">
                   <h2 className="font-semibold text-slate-900 text-sm mb-1">
-                    4. Xu hướng doanh thu & sản lượng đơn xuất khẩu theo thời gian
+                    {t('4. Xu hướng doanh thu & sản lượng đơn xuất khẩu theo thời gian', '4. Export Revenue & Order Volume Trend')}
                   </h2>
-                  <p className="text-xs text-slate-500 mb-3">Biến động doanh thu (USD) và số đơn hợp lệ theo kỳ đã chọn.</p>
+                  <p className="text-xs text-slate-500 mb-3">
+                    {t('Biến động doanh thu (USD) và số đơn hợp lệ theo kỳ đã chọn.', 'Revenue (USD) and valid order volume across the selected timeframe.')}
+                  </p>
                   <div className="my-auto">
                     <EChartBox option={trendOption} height={280} />
                   </div>
@@ -831,9 +890,11 @@ export default function AdminDashboardPage({ activeTab }) {
                 <div className="card-glass p-5 min-w-0 overflow-hidden flex flex-col justify-between gap-4">
                   <div>
                     <h2 className="font-semibold text-slate-900 text-sm mb-1">
-                      5. Phân bổ kênh tiếp thị UTM & hiệu quả Email theo múi giờ
+                      {t('5. Phân bổ kênh tiếp thị UTM & hiệu quả Email theo múi giờ', '5. UTM Channel Attribution & Timezone Email Performance')}
                     </h2>
-                    <p className="text-xs text-slate-500">Nhấp vào thanh nguồn UTM để lọc chéo toàn bộ bảng điều khiển theo kênh truy cập.</p>
+                    <p className="text-xs text-slate-500">
+                      {t('Nhấp vào thanh nguồn UTM để lọc chéo toàn bộ bảng điều khiển theo kênh truy cập.', 'Click any UTM source bar to cross-filter the dashboard by acquisition channel.')}
+                    </p>
                   </div>
                   <EChartBox option={utmOption} height={215} onChartClick={handleUtmClick} />
                   <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
@@ -846,10 +907,12 @@ export default function AdminDashboardPage({ activeTab }) {
                             : 'bg-slate-50 border-slate-200 text-slate-700'
                         }`}
                       >
-                        <div className="font-semibold leading-snug">{ep.isTimezoneOptimized ? 'Tối ưu múi giờ (09:30)' : 'Gửi đồng loạt (VN)'}</div>
+                        <div className="font-semibold leading-snug">
+                          {ep.isTimezoneOptimized ? t('Tối ưu múi giờ (09:30)', 'Timezone-optimized (09:30)') : t('Gửi đồng loạt (VN)', 'Batch send (VN time)')}
+                        </div>
                         <div className="mt-1 flex justify-between tabular-nums">
-                          <span>Tỷ lệ mở: <strong>{ep.openRatePct}%</strong></span>
-                          <span>Tỷ lệ bấm: <strong>{ep.clickRatePct}%</strong></span>
+                          <span>{t('Tỷ lệ mở:', 'Open rate:')} <strong>{ep.openRatePct}%</strong></span>
+                          <span>{t('Tỷ lệ bấm:', 'Click rate:')} <strong>{ep.clickRatePct}%</strong></span>
                         </div>
                       </div>
                     ))}
@@ -865,40 +928,43 @@ export default function AdminDashboardPage({ activeTab }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-semibold text-slate-900 flex items-center gap-2">
                     <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
-                    Giám sát an toàn vận hành & chống gian lận
+                    {t('Giám sát an toàn vận hành & chống gian lận', 'Security & Anti-Fraud Operations Monitor')}
                   </h2>
                   <span className="text-xs text-slate-500">
-                    Theo dõi giả mạo thanh toán HMAC, khóa brute-force, hủy đơn bất thường & click bot
+                    {t(
+                      'Theo dõi giả mạo thanh toán HMAC, khóa brute-force, hủy đơn bất thường & click bot',
+                      'Tracks HMAC payment tampering, brute-force lockouts, anomalous cancellations, and bot clicks'
+                    )}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200/80">
-                    <div className="text-xs text-rose-800 font-medium">Chặn giả mạo HMAC</div>
+                    <div className="text-xs text-rose-800 font-medium">{t('Chặn giả mạo HMAC', 'HMAC tamper blocks')}</div>
                     <div className="text-2xl font-semibold text-rose-900 mt-1 tabular-nums">
                       {data.securityMonitor.paymentTamperAttempts}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80">
-                    <div className="text-xs text-amber-900 font-medium">Cảnh báo Auth / Brute-Force</div>
+                    <div className="text-xs text-amber-900 font-medium">{t('Cảnh báo Auth / Brute-Force', 'Auth / Brute-force alerts')}</div>
                     <div className="text-2xl font-semibold text-amber-950 mt-1 tabular-nums">
                       {data.securityMonitor.authAnomalyAlerts}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="text-xs text-slate-600 font-medium">Click Bot UTM nghi ngờ</div>
+                    <div className="text-xs text-slate-600 font-medium">{t('Click Bot UTM nghi ngờ', 'Suspicious UTM bot clicks')}</div>
                     <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
                       {data.securityMonitor.suspiciousBotClicks}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="text-xs text-slate-600 font-medium">Click ảo Affiliate</div>
+                    <div className="text-xs text-slate-600 font-medium">{t('Click ảo Affiliate', 'Affiliate click fraud')}</div>
                     <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
                       {data.securityMonitor.affiliateFraudAttempts || 0}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="text-xs text-slate-600 font-medium">Tỷ lệ hủy đơn</div>
+                    <div className="text-xs text-slate-600 font-medium">{t('Tỷ lệ hủy đơn', 'Cancellation rate')}</div>
                     <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
                       {data.securityMonitor.cancellationRatePct}% ({data.securityMonitor.cancelledOrdersCount})
                     </div>
@@ -909,12 +975,12 @@ export default function AdminDashboardPage({ activeTab }) {
                   <table className="w-full min-w-[760px] text-left text-xs">
                     <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-600 font-medium">
                       <tr>
-                        <th className="p-2.5">Mức độ</th>
-                        <th className="p-2.5">Hành động</th>
-                        <th className="p-2.5">Tác nhân</th>
-                        <th className="p-2.5">IP / Quốc gia</th>
-                        <th className="p-2.5">Tài nguyên & Chi tiết</th>
-                        <th className="p-2.5 whitespace-nowrap">Thời gian</th>
+                        <th className="p-2.5">{t('Mức độ', 'Severity')}</th>
+                        <th className="p-2.5">{t('Hành động', 'Action')}</th>
+                        <th className="p-2.5">{t('Tác nhân', 'Actor')}</th>
+                        <th className="p-2.5">{t('IP / Quốc gia', 'IP / Country')}</th>
+                        <th className="p-2.5">{t('Tài nguyên & Chi tiết', 'Resource & Details')}</th>
+                        <th className="p-2.5 whitespace-nowrap">{t('Thời gian', 'Timestamp')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -940,7 +1006,7 @@ export default function AdminDashboardPage({ activeTab }) {
                             {a.resource} — {JSON.stringify(a.details)}
                           </td>
                           <td className="p-2.5 text-slate-500 whitespace-nowrap tabular-nums">
-                            {new Date(a.createdAt).toLocaleString('vi-VN')}
+                            {new Date(a.createdAt).toLocaleString(locale)}
                           </td>
                         </tr>
                       ))}
@@ -959,12 +1025,12 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Live World Timezone Clocks */}
           <div className="card-glass p-5 space-y-3">
             <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#1d4d3a]" /> Đồng hồ địa phương các thị trường mục tiêu & khung giờ gửi 09:30 tối ưu
+              <Clock className="w-4 h-4 text-[#1d4d3a]" /> {t('Đồng hồ địa phương các thị trường mục tiêu & khung giờ gửi 09:30 tối ưu', 'Target Market Local Clocks & Optimal 09:30 Send Window')}
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {emailData.timezoneClocks?.map((c) => (
                 <div key={c.code} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                  <div className="font-bold text-slate-900">{c.code} — {c.name.vi || c.name.en}</div>
+                  <div className="font-bold text-slate-900">{c.code} — {cfgCountryName(c)}</div>
                   <div className="text-[11px] text-slate-500">{c.timezone}</div>
                   <div className="font-mono font-bold text-brand-700 mt-1">{c.currentLocalTime}</div>
                 </div>
@@ -975,27 +1041,28 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Schedule New Timezone Campaign */}
           <form onSubmit={handleScheduleEmails} className="card-glass p-5 space-y-4">
             <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-              <Send className="w-4 h-4 text-[#1d4d3a]" /> Lên lịch chiến dịch Email theo múi giờ khách hàng (mô phỏng DB)
+              <Send className="w-4 h-4 text-[#1d4d3a]" /> {t('Lên lịch chiến dịch Email theo múi giờ khách hàng (mô phỏng DB)', 'Schedule Timezone-Aware Email Campaign (DB Simulation)')}
             </h2>
             <div className="grid sm:grid-cols-4 gap-3 text-xs">
               <input
+                aria-label={t('Tên chiến dịch', 'Campaign name')}
                 value={emailForm.campaignName}
                 onChange={(e) => setEmailForm({ ...emailForm, campaignName: e.target.value })}
-                placeholder="Tên chiến dịch"
+                placeholder={t('Tên chiến dịch', 'Campaign name')}
                 className="border border-slate-300 rounded-xl px-3 py-2 sm:col-span-2"
               />
               <select
-                aria-label="Loại chiến dịch email"
+                aria-label={t('Loại chiến dịch email', 'Email campaign trigger')}
                 value={emailForm.triggerType}
                 onChange={(e) => setEmailForm({ ...emailForm, triggerType: e.target.value })}
                 className="border border-slate-300 rounded-xl px-3 py-2 font-semibold"
               >
-                <option value="cart_recovery">Nhắc giỏ hàng bị bỏ quên</option>
-                <option value="seasonal_promo">Giới thiệu sản phẩm theo mùa</option>
+                <option value="cart_recovery">{t('Nhắc giỏ hàng bị bỏ quên', 'Abandoned cart recovery')}</option>
+                <option value="seasonal_promo">{t('Giới thiệu sản phẩm theo mùa', 'Seasonal product promotion')}</option>
               </select>
               <div className="flex items-center gap-2">
                 <label className="flex items-center gap-1.5 flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
-                  <span className="text-slate-500">Giờ</span>
+                  <span className="text-slate-500">{t('Giờ', 'Hour')}</span>
                   <input
                     type="number"
                     min={0}
@@ -1003,11 +1070,11 @@ export default function AdminDashboardPage({ activeTab }) {
                     value={emailForm.targetLocalHour}
                     onChange={(e) => setEmailForm({ ...emailForm, targetLocalHour: Number(e.target.value) })}
                     className="w-full text-center font-mono outline-none"
-                    aria-label="Giờ địa phương"
+                    aria-label={t('Giờ địa phương', 'Local hour')}
                   />
                 </label>
                 <label className="flex items-center gap-1.5 flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
-                  <span className="text-slate-500">Phút</span>
+                  <span className="text-slate-500">{t('Phút', 'Min')}</span>
                   <input
                     type="number"
                     min={0}
@@ -1015,13 +1082,13 @@ export default function AdminDashboardPage({ activeTab }) {
                     value={emailForm.targetLocalMinute}
                     onChange={(e) => setEmailForm({ ...emailForm, targetLocalMinute: Number(e.target.value) })}
                     className="w-full text-center font-mono outline-none"
-                    aria-label="Phút địa phương"
+                    aria-label={t('Phút địa phương', 'Local minute')}
                   />
                 </label>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium text-slate-600">Thị trường mục tiêu:</span>
+              <span className="font-medium text-slate-600">{t('Thị trường mục tiêu:', 'Target markets:')}</span>
               {['US', 'GB', 'DE', 'FR', 'JP', 'AU', 'CA', 'SG'].map((code) => {
                 const active = emailForm.countries.includes(code);
                 return (
@@ -1043,7 +1110,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 );
               })}
               <button type="submit" className="ml-auto portal-primary !min-h-8 !py-1.5 !px-4 !text-xs">
-                Quy đổi giờ địa phương → UTC & Lên lịch
+                {t('Quy đổi giờ địa phương → UTC & Lên lịch', 'Convert local time → UTC & Schedule')}
               </button>
             </div>
           </form>
@@ -1053,11 +1120,11 @@ export default function AdminDashboardPage({ activeTab }) {
             <table className="w-full min-w-[740px] text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
-                  <th className="p-3">Người nhận / Chiến dịch</th>
-                  <th className="p-3">Múi giờ khách hàng</th>
-                  <th className="p-3">Giờ địa phương → UTC</th>
-                  <th className="p-3">Trạng thái</th>
-                  <th className="p-3">Thao tác</th>
+                  <th className="p-3">{t('Người nhận / Chiến dịch', 'Recipient / Campaign')}</th>
+                  <th className="p-3">{t('Múi giờ khách hàng', 'Recipient timezone')}</th>
+                  <th className="p-3">{t('Giờ địa phương → UTC', 'Local time → UTC')}</th>
+                  <th className="p-3">{t('Trạng thái', 'Status')}</th>
+                  <th className="p-3">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1075,11 +1142,11 @@ export default function AdminDashboardPage({ activeTab }) {
                     <td className="p-3">
                       {(() => {
                         const emailStatusMap = {
-                          scheduled: ['Đã lên lịch', 'bg-sky-100 text-sky-800'],
-                          sent: ['Đã gửi', 'bg-slate-100 text-slate-800'],
-                          opened: ['Đã mở', 'bg-amber-100 text-amber-800'],
-                          clicked: ['Đã bấm', 'bg-emerald-100 text-emerald-800'],
-                          cancelled: ['Đã hủy', 'bg-rose-100 text-rose-800']
+                          scheduled: [t('Đã lên lịch', 'Scheduled'), 'bg-sky-100 text-sky-800'],
+                          sent: [t('Đã gửi', 'Sent'), 'bg-slate-100 text-slate-800'],
+                          opened: [t('Đã mở', 'Opened'), 'bg-amber-100 text-amber-800'],
+                          clicked: [t('Đã bấm', 'Clicked'), 'bg-emerald-100 text-emerald-800'],
+                          cancelled: [t('Đã hủy', 'Cancelled'), 'bg-rose-100 text-rose-800']
                         };
                         const [lbl, cls] = emailStatusMap[em.status] || [em.status, 'bg-slate-100 text-slate-700'];
                         return <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${cls}`}>{lbl}</span>;
@@ -1087,7 +1154,7 @@ export default function AdminDashboardPage({ activeTab }) {
                     </td>
                     <td className="p-3 space-x-2 whitespace-nowrap">
                       <button type="button" onClick={() => setPreviewEmail(em)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
-                        Xem HTML
+                        {t('Xem HTML', 'Preview HTML')}
                       </button>
                       <button
                         type="button"
@@ -1095,7 +1162,11 @@ export default function AdminDashboardPage({ activeTab }) {
                         onClick={() => handleSimulateEmailStep(em._id)}
                         className="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
                       >
-                        {em.status === 'cancelled' ? 'Đã hủy' : em.status === 'clicked' ? 'Hoàn tất' : 'Chuyển bước →'}
+                        {em.status === 'cancelled'
+                          ? t('Đã hủy', 'Cancelled')
+                          : em.status === 'clicked'
+                          ? t('Hoàn tất', 'Completed')
+                          : t('Chuyển bước →', 'Advance step →')}
                       </button>
                     </td>
                   </tr>
@@ -1115,23 +1186,30 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* International SEO (hreflang + JSON-LD) Inspector */}
           <div className="card-glass p-5 space-y-3">
             <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-              <SearchCode className="w-4 h-4 text-[#1d4d3a]" /> Kiểm tra SEO quốc tế (hreflang, Open Graph, Schema JSON-LD)
+              <SearchCode className="w-4 h-4 text-[#1d4d3a]" /> {t('Kiểm tra SEO quốc tế (hreflang, Open Graph, Schema JSON-LD)', 'International SEO Inspector (hreflang, Open Graph, JSON-LD Schema)')}
             </h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input
-                aria-label="Đường dẫn kiểm tra SEO"
+                aria-label={t('Đường dẫn kiểm tra SEO', 'SEO inspection path')}
                 value={seoQuery.path}
                 onChange={(e) => setSeoQuery({ path: e.target.value, delay: 350 })}
                 className="flex-1 border border-slate-300 rounded-xl px-3 py-2 font-mono"
               />
-              <button onClick={() => setSeoQuery({ path: seoQuery.path })} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">Kiểm tra tuyến</button>
-              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Mở sitemap.xml</a>
-              <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">Mở robots.txt</a>
+              <button onClick={() => setSeoQuery({ path: seoQuery.path })} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">
+                {t('Kiểm tra tuyến', 'Inspect route')}
+              </button>
+              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">
+                {t('Mở sitemap.xml', 'Open sitemap.xml')}
+              </a>
+              <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">
+                {t('Mở robots.txt', 'Open robots.txt')}
+              </a>
             </div>
             {seoInspect && (
-              <pre className="bg-slate-900 text-emerald-300 p-4 rounded-xl text-[11px] overflow-x-auto leading-relaxed">
-                {seoInspect.headHtml.trim()}
-              </pre>
+              <details className="rounded-lg border border-slate-200">
+                <summary className="cursor-pointer p-3 text-sm font-medium">{t('Mã HTML của phần đầu trang', 'Rendered <head> HTML output')}</summary>
+                <pre className="overflow-x-auto border-t border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700">{seoInspect.headHtml.trim()}</pre>
+              </details>
             )}
           </div>
 
@@ -1139,21 +1217,23 @@ export default function AdminDashboardPage({ activeTab }) {
           <div className="grid lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 card-glass p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-slate-900 text-sm">Tỷ giá hối đoái (FX API)</h2>
+                <h2 className="font-semibold text-slate-900 text-sm">{t('Tỷ giá hối đoái (FX API)', 'Exchange Rates (FX API)')}</h2>
                 <button
                   onClick={refreshFx}
                   className="px-3 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold"
                 >
-                  Làm mới tỷ giá
+                  {t('Làm mới tỷ giá', 'Refresh rates')}
                 </button>
               </div>
-              <div className="text-xs text-slate-500">Nguồn: {fx?.source} • Cập nhật: {fx?.fetchedAt ? new Date(fx.fetchedAt).toLocaleString('vi-VN') : '-'}</div>
+              <div className="text-xs text-slate-500">
+                {t('Nguồn:', 'Source:')} {fx?.source} • {t('Cập nhật:', 'Updated:')} {fx?.fetchedAt ? new Date(fx.fetchedAt).toLocaleString(locale) : '-'}
+              </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {fx?.rates &&
                   Object.entries(fx.rates).map(([code, rate]) => (
                     <div key={code} className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex justify-between font-mono">
                       <span className="font-bold">{code}</span>
-                      <span>{Number(rate).toLocaleString()}</span>
+                      <span>{Number(rate).toLocaleString(locale)}</span>
                     </div>
                   ))}
               </div>
@@ -1161,24 +1241,30 @@ export default function AdminDashboardPage({ activeTab }) {
 
             <div className="lg:col-span-7 card-glass p-5 space-y-3 overflow-x-auto">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold text-slate-900 text-sm">Cấu hình thuế & ngưỡng De Minimis (12 thị trường)</h2>
-                <span className="text-xs text-slate-500">Tự động lưu khi rời ô nhập</span>
+                <h2 className="font-semibold text-slate-900 text-sm">
+                  {t(
+                    `Cấu hình thuế & ngưỡng De Minimis (${countriesConfig.length} thị trường)`,
+                    `Tax & De Minimis Configuration (${countriesConfig.length} markets)`
+                  )}
+                </h2>
+                <span className="text-xs text-slate-500">{t('Tự động lưu khi rời ô nhập', 'Auto-saves on blur')}</span>
               </div>
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b text-slate-500">
                   <tr>
-                    <th className="p-2">Quốc gia</th>
+                    <th className="p-2">{t('Quốc gia', 'Country')}</th>
                     <th className="p-2">De Minimis ($)</th>
                     <th className="p-2">VAT/GST (%)</th>
-                    <th className="p-2">Miễn phí ship ($)</th>
+                    <th className="p-2">{t('Miễn phí ship ($)', 'Free shipping ($)')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {countriesConfig.map((c) => (
                     <tr key={c.code}>
-                      <td className="p-2 font-bold">{c.code} — {c.name.vi || c.name.en}</td>
+                      <td className="p-2 font-bold">{c.code} — {cfgCountryName(c)}</td>
                       <td className="p-2">
                         <input
+                          aria-label={`${c.code} De Minimis ($)`}
                           type="number"
                           defaultValue={c.deMinimisUSD}
                           onBlur={(e) => handleUpdateCountryTax(c, 'deMinimisUSD', e.target.value)}
@@ -1187,6 +1273,7 @@ export default function AdminDashboardPage({ activeTab }) {
                       </td>
                       <td className="p-2">
                         <input
+                          aria-label={`${c.code} VAT/GST (%)`}
                           type="number"
                           step="0.5"
                           min="0"
@@ -1198,6 +1285,7 @@ export default function AdminDashboardPage({ activeTab }) {
                       </td>
                       <td className="p-2">
                         <input
+                          aria-label={`${c.code} ${t('Miễn phí ship ($)', 'Free shipping ($)')}`}
                           type="number"
                           defaultValue={c.freeShippingThresholdUSD}
                           onBlur={(e) => handleUpdateCountryTax(c, 'freeShippingThresholdUSD', e.target.value)}
@@ -1214,21 +1302,27 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* RBAC User Management */}
           <div className="card-glass p-5 overflow-x-auto space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold text-slate-900 text-sm">Quản lý tài khoản & Phân quyền RBAC ({usersList.length} tài khoản)</h2>
+              <h2 className="font-semibold text-slate-900 text-sm">
+                {t(
+                  `Quản lý tài khoản & Phân quyền RBAC (${usersList.length} tài khoản)`,
+                  `Account Management & RBAC (${usersList.length} accounts)`
+                )}
+              </h2>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <input
+                  aria-label={t('Tìm tài khoản theo tên hoặc email', 'Search account by name or email')}
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Tìm tên hoặc email…"
+                  placeholder={t('Tìm tên hoặc email…', 'Search name or email…')}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
                 />
                 <select
-                  aria-label="Lọc vai trò"
+                  aria-label={t('Lọc vai trò', 'Filter by role')}
                   value={userRoleFilter}
                   onChange={(e) => setUserRoleFilter(e.target.value)}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold"
                 >
-                  <option value="all">Mọi vai trò</option>
+                  <option value="all">{t('Mọi vai trò', 'All roles')}</option>
                   <option value="admin">admin</option>
                   <option value="operator">operator</option>
                   <option value="seller">seller</option>
@@ -1239,11 +1333,11 @@ export default function AdminDashboardPage({ activeTab }) {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b text-slate-500 uppercase">
                 <tr>
-                  <th className="p-2.5">Họ tên / Email</th>
-                  <th className="p-2.5">Vai trò</th>
-                  <th className="p-2.5">Quốc gia / Múi giờ</th>
-                  <th className="p-2.5">Trạng thái bảo mật</th>
-                  <th className="p-2.5">Thao tác</th>
+                  <th className="p-2.5">{t('Họ tên / Email', 'Name / Email')}</th>
+                  <th className="p-2.5">{t('Vai trò', 'Role')}</th>
+                  <th className="p-2.5">{t('Quốc gia / Múi giờ', 'Country / Timezone')}</th>
+                  <th className="p-2.5">{t('Trạng thái bảo mật', 'Security status')}</th>
+                  <th className="p-2.5">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1255,11 +1349,12 @@ export default function AdminDashboardPage({ activeTab }) {
                     return (
                       <tr key={u._id} className={u.isActive === false ? 'bg-rose-50/40' : ''}>
                         <td className="p-2.5">
-                          <div className="font-semibold text-slate-900">{u.name} {isSelf && <span className="text-xs text-[#1d4d3a]">(Bạn)</span>}</div>
+                          <div className="font-semibold text-slate-900">{u.name} {isSelf && <span className="text-xs text-[#1d4d3a]">{t('(Bạn)', '(You)')}</span>}</div>
                           <div className="text-slate-500 font-mono">{u.email}</div>
                         </td>
                         <td className="p-2.5">
                           <select
+                            aria-label={`${t('Vai trò của', 'Role for')} ${u.email}`}
                             disabled={isSelf}
                             value={u.role}
                             onChange={(e) => handleUnlockOrRole(u, { role: e.target.value })}
@@ -1274,17 +1369,17 @@ export default function AdminDashboardPage({ activeTab }) {
                         <td className="p-2.5 font-mono text-slate-600">{u.country} • {u.timezone}</td>
                         <td className="p-2.5">
                           {u.isActive === false ? (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">Đã khóa</span>
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">{t('Đã khóa', 'Suspended')}</span>
                           ) : u.failedLoginAttempts > 0 ? (
                             <button
                               type="button"
                               onClick={() => handleUnlockOrRole(u, { unlock: true })}
                               className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-bold"
                             >
-                              Mở khóa ({u.failedLoginAttempts} lỗi)
+                              {t(`Mở khóa (${u.failedLoginAttempts} lỗi)`, `Unlock (${u.failedLoginAttempts} failed)`)}
                             </button>
                           ) : (
-                            <span className="text-emerald-700 font-semibold">Bình thường</span>
+                            <span className="text-emerald-700 font-semibold">{t('Bình thường', 'Normal')}</span>
                           )}
                         </td>
                         <td className="p-2.5 whitespace-nowrap">
@@ -1298,7 +1393,7 @@ export default function AdminDashboardPage({ activeTab }) {
                                   : 'border-rose-300 text-rose-700 hover:bg-rose-50'
                               }`}
                             >
-                              {u.isActive === false ? 'Mở lại' : 'Khóa TK'}
+                              {u.isActive === false ? t('Mở lại', 'Reactivate') : t('Khóa TK', 'Suspend')}
                             </button>
                           )}
                         </td>
@@ -1313,19 +1408,22 @@ export default function AdminDashboardPage({ activeTab }) {
 
       {/* DRILL-DOWN MODAL */}
       {drilldown.open && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex justify-end">
-          <div className="bg-white w-full max-w-2xl h-full overflow-y-auto p-6 space-y-4 shadow-2xl">
+        <ModalDialog onClose={() => setDrilldown((value) => ({ ...value, open: false }))}
+          aria-labelledby="admin-order-details" className="portal-modal portal-modal-drawer max-w-2xl">
+          <div className="space-y-4 p-4 sm:p-6">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <div className="text-xs font-bold text-brand-700 uppercase">Chi tiết đơn hàng (Drill-Down)</div>
-                <h3 className="text-lg font-semibold text-slate-900">{drilldown.label}</h3>
+                <div className="text-xs font-bold text-brand-700 uppercase">{t('Chi tiết đơn hàng (Drill-Down)', 'Order Details (Drill-Down)')}</div>
+                <h2 id="admin-order-details" className="text-lg font-semibold text-slate-900">{drilldown.label}</h2>
               </div>
-              <button onClick={() => setDrilldown({ ...drilldown, open: false })} aria-label="Đóng" className="p-2 rounded-lg hover:bg-slate-100">
+              <button type="button" data-initial-focus onClick={() => setDrilldown((value) => ({ ...value, open: false }))} aria-label={t('Đóng', 'Close')} className="p-2 rounded-lg hover:bg-slate-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
             {drilldown.loading ? (
-              <div className="text-slate-500 text-sm">Đang tải danh sách đơn xuất khẩu phù hợp…</div>
+              <div className="text-slate-500 text-sm">{t('Đang tải danh sách đơn xuất khẩu phù hợp…', 'Loading matching export orders…')}</div>
+            ) : drilldown.orders.length === 0 ? (
+              <div className="text-slate-500 text-sm">{t('Không có đơn hàng nào trong bộ lọc này.', 'No orders match this filter.')}</div>
             ) : (
               <div className="space-y-2.5">
                 {drilldown.orders.map((o) => {
@@ -1337,12 +1435,12 @@ export default function AdminDashboardPage({ activeTab }) {
                           {o.orderNumber} • {o.destinationCountry} ({o.carrier})
                         </div>
                         <div className="text-slate-500">
-                          {o.buyerName} • UTM: {o.utm?.source} • Thông quan ước tính: {o.customsHours}h
+                          {o.buyerName} • UTM: {o.utm?.source} • {t('Thông quan ước tính:', 'Est. customs:')} {o.customsHours}h
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="font-semibold text-[#1d4d3a]">
-                          ${o.totalUSD.toFixed(2)} ({o.totalLocal.toLocaleString()} {o.currency})
+                          ${o.totalUSD.toFixed(2)} ({o.totalLocal.toLocaleString(locale)} {o.currency})
                         </div>
                         <a href={`/api/documents/${docNum}/pdf`} className="text-brand-600 font-bold hover:underline inline-flex items-center gap-1">
                           <FileDown className="w-3 h-3" /> {docNum}.pdf
@@ -1354,23 +1452,23 @@ export default function AdminDashboardPage({ activeTab }) {
               </div>
             )}
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {/* EMAIL HTML PREVIEW MODAL */}
       {previewEmail && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+        <ModalDialog onClose={() => setPreviewEmail(null)} aria-labelledby="admin-email-preview" className="portal-modal max-w-2xl">
+          <div className="space-y-4 p-4 sm:p-6">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <div className="text-xs font-bold text-brand-700">{previewEmail.timezone} • {previewEmail.scheduledLocalDisplay}</div>
-                <div className="font-semibold text-slate-900">{previewEmail.subject}</div>
+                <h2 id="admin-email-preview" className="font-semibold text-slate-900">{previewEmail.subject}</h2>
               </div>
-              <button onClick={() => setPreviewEmail(null)} className="p-1.5 rounded-lg hover:bg-slate-100"><X className="w-5 h-5" /></button>
+              <button type="button" data-initial-focus aria-label={t('Đóng xem trước email', 'Close email preview')} onClick={() => setPreviewEmail(null)} className="p-1.5 rounded-lg hover:bg-slate-100"><X className="w-5 h-5" aria-hidden="true" /></button>
             </div>
             <div dangerouslySetInnerHTML={{ __html: previewEmail.htmlBody }} />
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );
