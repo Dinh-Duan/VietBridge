@@ -23,6 +23,12 @@ import DirectMessage from '../models/DirectMessage.js';
 import { getExchangeRates } from '../services/exchangeRateService.js';
 import { createSignedCustomsDocument } from '../services/documentService.js';
 import { createPaymentSignature } from '../services/paymentService.js';
+import {
+  CATALOG_PRODUCTS,
+  loadProductImagesBySku,
+  loadProductCatalogStatus,
+  resolveSeedProductState
+} from './productCatalog.js';
 
 // Deterministic PRNG for reproducible realistic 6-month analytics data
 function mulberry32(seed) {
@@ -302,158 +308,6 @@ const COUNTRIES_DATA = [
   }
 ];
 
-const CATEGORY_CATALOG = {
-  handicrafts: {
-    hsCode: '4602.12',
-    images: [
-      '/images/products/handicrafts-lamp.jpg',
-      '/images/products/handicrafts-tray.jpg',
-      '/images/products/handicrafts-basket.jpg',
-      '/images/products/handicrafts-decor.jpg'
-    ],
-    items: [
-      ['Phu Vinh Handwoven Rattan Pendant Lamp', 'Đèn thả mây tre đan Phú Vinh', 48, 0.85, [42, 42, 34]],
-      ['Bamboo Serving Tray with Mother-of-Pearl Inlay', 'Khay trà tre khảm trai thủ công', 34, 0.65, [38, 28, 8]],
-      ['Woven Seagrass Storage Basket Set (3-Piece)', 'Bộ 3 giỏ cói biển đan tay xuất khẩu', 52, 1.35, [40, 40, 32]],
-      ['Artisan Rattan Round Placemat Set (6-Piece)', 'Bộ 6 lót bàn tròn mây tự nhiên', 28, 0.55, [36, 36, 6]],
-      ['Handcrafted Lacquered Bamboo Fruit Bowl', 'Tô trái cây tre sơn mài thủ công', 32, 0.52, [30, 30, 14]],
-      ['Vietnamese Conical Bamboo Wall Mirror', 'Gương treo tường khung tre thủ công', 64, 1.4, [55, 55, 10]],
-      ['Natural Rattan Tissue Box Cover', 'Hộp đựng giấy ăn mây đan tinh xảo', 22, 0.35, [25, 14, 11]],
-      ['Handwoven Water Hyacinth Picnic Basket', 'Giỏ dã ngoại lục bình đan tay', 45, 1.1, [40, 30, 26]],
-      ['Eco Bamboo Cutlery Travel Kit (4 Sets)', 'Bộ muỗng nĩa tre du lịch thân thiện môi trường', 19, 0.28, [24, 12, 5]],
-      ['Rattan Wine Bottle Holder Artisan Edition', 'Giá đựng rượu vang mây tự nhiên', 29, 0.45, [28, 16, 22]],
-      ['Hand-carved Coconut Shell Candle Holder', 'Cốc nến gáo dừa chạm khắc thủ công', 18, 0.24, [12, 12, 10]],
-      ['Woven Rattan Laptop Stand Ergonomic', 'Giá đỡ laptop mây tre đan xuất khẩu', 39, 0.72, [34, 26, 12]],
-      ['Quang Nam Bamboo Wind Chime Acoustic', 'Chuông gió tre Quảng Nam âm mộc', 24, 0.48, [45, 14, 14]],
-      ['Handwoven Rattan Crossbody Resort Bag', 'Túi đeo chéo mây đan thủ công', 36, 0.32, [22, 22, 9]],
-      ['Seagrass Floor Cushion Pouf Natural', 'Đệm ngồi bệt cói tự nhiên đan tay', 58, 1.65, [46, 46, 18]],
-      ['Mini Rattan Bread Proofing Banneton (2-Pack)', 'Bộ 2 rổ ủ bột bánh mì mây tự nhiên', 26, 0.42, [26, 26, 14]]
-    ]
-  },
-  ceramics: {
-    hsCode: '6912.00',
-    images: [
-      '/images/products/ceramics-teapot.jpg',
-      '/images/products/ceramics-vase.jpg',
-      '/images/products/ceramics-tableware.jpg'
-    ],
-    items: [
-      ['Bat Trang Celadon Crackle Glaze Teapot Set', 'Bộ ấm trà men rạn ngọc Bát Tràng', 74, 2.15, [32, 24, 18]],
-      ['Chu Dau Hand-Painted Blue Cobalt Vase', 'Bình hoa gốm Chu Đậu vẽ lam thủ công', 88, 2.6, [26, 26, 36]],
-      ['Artisan Matte Stoneware Dinnerware Set (8-Pc)', 'Bộ bát đĩa gốm đá men lì 8 món', 96, 3.8, [34, 34, 24]],
-      ['Vietnamese Ceramic Pour-Over Coffee Dripper', 'Phin lọc cà phê gốm thủ công men hỏa biến', 34, 0.62, [16, 16, 14]],
-      ['Hand-Thrown Lotus Incense Burner Ceramic', 'Lư xông trầm hoa sen gốm Bát Tràng', 27, 0.48, [14, 14, 13]],
-      ['Kiln-Changed Glaze Ramen Bowl Pair', 'Cặp tô mì men hỏa biến thủ công', 42, 1.35, [24, 24, 16]],
-      ['Bat Trang Ceramic Bonsai Planter with Tray', 'Chậu gốm trồng Bonsai kèm đĩa hứng', 49, 2.2, [28, 22, 14]],
-      ['Handcrafted Ceramic Espresso Cup Set (4-Pc)', 'Bộ 4 tách Espresso gốm men tro', 38, 0.95, [22, 22, 10]],
-      ['Traditional Dragon-Embossed Tea Caddy Jar', 'Hũ đựng trà gốm đắp nổi thủ công', 44, 0.85, [16, 16, 20]],
-      ['Minimalist White Porcelain Table Pitcher', 'Bình rót nước sứ trắng tối giản', 36, 1.05, [20, 16, 24]],
-      ['Terracotta Herb Planter Trio Handmade', 'Bộ 3 chậu gốm đất nung trồng thảo mộc', 54, 2.9, [36, 18, 18]],
-      ['Bat Trang Glazed Soy & Dipping Dish Set (6-Pc)', 'Bộ 6 chén chấm gốm men ngọc', 24, 0.58, [18, 18, 9]],
-      ['Artisan Ceramic Matcha Whisk Bowl (Chawan)', 'Bát đánh trà gốm thủ công men rạn', 31, 0.52, [16, 16, 12]],
-      ['Hand-Painted Crane Decorative Wall Plate', 'Đĩa gốm treo tường vẽ hạc thủ công', 62, 1.55, [32, 32, 8]],
-      ['Ceramic Essential Oil Diffuser Stoneware', 'Đèn xông tinh dầu gốm đá thủ công', 29, 0.64, [15, 15, 16]],
-      ['Heritage Indigo Serving Platter Oval', 'Đĩa bầu dục gốm men chàm cổ truyền', 56, 1.85, [38, 24, 8]]
-    ]
-  },
-  coffee_tea: {
-    hsCode: '0901.21',
-    images: [
-      '/images/products/coffee-beans.jpg',
-      '/images/products/coffee-phin.jpg',
-      '/images/products/tea-shantuyet.jpg',
-      '/images/products/tea-lotus.jpg'
-    ],
-    items: [
-      ['Cau Dat Single-Origin Arabica Whole Bean (500g)', 'Cà phê Arabica nguyên hạt Cầu Đất 500g', 26, 0.56, [22, 14, 9]],
-      ['Buon Ma Thuot Fine Robusta Honey Process (500g)', 'Cà phê Fine Robusta chế biến mật ong Buôn Ma Thuột', 22, 0.56, [22, 14, 9]],
-      ['Ha Giang Ancient Shan Tuyet White Tea (150g)', 'Trà trắng Shan Tuyết cổ thụ Hà Giang 150g', 39, 0.28, [16, 12, 12], '0902.10'],
-      ['West Lake Lotus-Scented Green Tea Gift Tin', 'Trà ướp sen Tây Hồ hộp thiếc cao cấp', 46, 0.32, [18, 14, 12], '0902.10'],
-      ['Vietnamese Traditional Stainless Phin + Coffee Kit', 'Bộ phin pha cà phê inox & cà phê rang mộc', 29, 0.68, [22, 16, 12]],
-      ['Da Lat Typica Micro-Lot Washed Roast (250g)', 'Cà phê Typica Đà Lạt rang mộc 250g', 19, 0.3, [18, 11, 7]],
-      ['Thai Nguyen Tan Cuong Imperial Green Tea (200g)', 'Trà Tân Cương Thái Nguyên đặc sản 200g', 25, 0.3, [18, 12, 8], '0902.10'],
-      ['Saigon Cold Brew Coffee Concentrate Sachets (12-Pack)', 'Bộ 12 túi lọc cà phê ủ lạnh Sài Gòn', 24, 0.36, [20, 14, 8]],
-      ['Organic Bao Loc Roasted Oolong Tea (250g)', 'Trà Ô Long Bảo Lộc hữu cơ 250g', 28, 0.34, [18, 12, 9], '0902.10'],
-      ['Dak Lak Espresso Blend Dark Roast (1kg Micro-Bulk)', 'Cà phê Espresso Đắk Lắk rang đậm gói 1kg', 34, 1.08, [28, 16, 11]],
-      ['Artichoke & Herbal Wellness Tea Da Lat (100g)', 'Trà hoa Atisô thảo mộc Đà Lạt 100g', 16, 0.2, [16, 11, 7], '0902.10'],
-      ['Son La Natural Process Arabica Tasting Flight (3x150g)', 'Bộ thử vị 3 dòng Arabica Sơn La', 32, 0.55, [24, 18, 8]],
-      ['Jasmine Blossom Hand-Rolled Green Tea (150g)', 'Trà xanh ướp hoa nhài tự nhiên 150g', 21, 0.24, [16, 11, 9], '0902.10'],
-      ['Vietnamese Egg Coffee Instant Artisan Box (10 Cups)', 'Hộp cà phê trứng pha nhanh vị Hà Nội', 18, 0.34, [19, 13, 8]],
-      ['Suoi Giang Wild Red Tea Aged Cake (200g)', 'Bánh hồng trà cổ thụ Suối Giàng 200g', 42, 0.29, [20, 20, 4], '0902.10'],
-      ['Single-Serve Specialty Drip Coffee Bags (10-Pack)', 'Hộp 10 túi cà phê phin giấy đặc sản Việt', 17, 0.22, [16, 13, 9]]
-    ]
-  },
-  silk_textiles: {
-    hsCode: '6214.10',
-    images: [
-      '/images/products/silk-scarf.jpg',
-      '/images/products/silk-pillow.jpg',
-      '/images/products/brocade-indigo.jpg'
-    ],
-    items: [
-      ['Van Phuc 100% Mulberry Silk Scarf Hand-Dyed', 'Khăn choàng lụa tơ tằm Vạn Phúc nhuộm thủ công', 44, 0.14, [24, 16, 3]],
-      ['Bao Loc Natural Raw Silk Pillowcase Pair', 'Cặp vỏ gối lụa tơ tằm tự nhiên Bảo Lộc', 58, 0.22, [26, 20, 4]],
-      ['Sa Pa Indigo Hmong Hand-Embroidered Cushion Cover', 'Vỏ gối thổ cẩm nhuộm chàm thêu tay Sa Pa', 36, 0.26, [25, 22, 4]],
-      ['Vietnamese Lotus Silk Luxury Necktie', 'Cà vạt lụa tơ sen cao cấp thủ công', 68, 0.12, [28, 10, 3]],
-      ['Handwoven Linen & Silk Table Runner (180cm)', 'Khăn trải bàn lanh pha lụa dệt thủ công', 49, 0.34, [28, 22, 4]],
-      ['Mulberry Silk Sleep Eye Mask Gift Set', 'Bịt mắt ngủ lụa tơ tằm kèm túi rút', 21, 0.1, [20, 11, 3]],
-      ['Hoi An Lantern Brocade Clutch Purse', 'Ví cầm tay gấm thổ cẩm Hội An', 34, 0.19, [24, 15, 4]],
-      ['Natural Indigo Hemp Throw Blanket', 'Chăn phủ sofa sợi gai nhuộm chàm tự nhiên', 84, 0.92, [34, 28, 10]],
-      ['Hand-Painted Silk Pocket Square Trio', 'Bộ 3 khăn cài túi áo vest lụa vẽ tay', 32, 0.09, [18, 14, 2]],
-      ['Silk Kimono Lounge Robe Heritage Print', 'Áo choàng lụa mặc nhà họa tiết di sản', 79, 0.31, [30, 24, 5]],
-      ['Embroidered Vietnamese Cotton Napkin Set (6-Pc)', 'Bộ 6 khăn ăn vải cotton thêu hoa sen', 29, 0.24, [22, 18, 4]],
-      ['Silk Hair Scrunchie Set Natural Botanical Dye (4-Pc)', 'Bộ 4 dây buộc tóc lụa nhuộm thảo mộc', 16, 0.08, [16, 12, 3]],
-      ['Highland Brocade Tote Bag Artisan Weave', 'Túi tote thổ cẩm Tây Nguyên dệt tay', 39, 0.32, [32, 26, 5]],
-      ['Van Phuc Jacquard Silk Shawl Emerald', 'Khăn choàng lụa gấm Vạn Phúc xanh ngọc', 54, 0.18, [26, 18, 3]],
-      ['Hand-Quilted Cotton Tea Cozy Vietnamese Motif', 'Chụp giữ ấm bình trà chần bông thêu tay', 24, 0.18, [22, 20, 5]],
-      ['Brocade Passport Holder & Luggage Tag Set', 'Bộ bọc hộ chiếu & thẻ hành lý thổ cẩm', 22, 0.12, [18, 13, 3]]
-    ]
-  }
-};
-
-function pickProductImages(catKey, nameEn, fallbackList, idx) {
-  const n = nameEn.toLowerCase();
-  let primary = fallbackList[idx % fallbackList.length];
-  if (catKey === 'handicrafts') {
-    if (n.includes('lamp') || n.includes('mirror') || n.includes('chime') || n.includes('candle')) {
-      primary = '/images/products/handicrafts-lamp.jpg';
-    } else if (n.includes('basket') || n.includes('banneton') || n.includes('cushion') || n.includes('bag')) {
-      primary = '/images/products/handicrafts-basket.jpg';
-    } else if (n.includes('tray') || n.includes('bowl') || n.includes('stand')) {
-      primary = '/images/products/handicrafts-tray.jpg';
-    } else {
-      primary = '/images/products/handicrafts-decor.jpg';
-    }
-  } else if (catKey === 'ceramics') {
-    if (n.includes('teapot') || n.includes('tea caddy') || n.includes('matcha') || n.includes('pitcher')) {
-      primary = '/images/products/ceramics-teapot.jpg';
-    } else if (n.includes('vase') || n.includes('plate') || n.includes('planter') || n.includes('incense') || n.includes('diffuser')) {
-      primary = '/images/products/ceramics-vase.jpg';
-    } else {
-      primary = '/images/products/ceramics-tableware.jpg';
-    }
-  } else if (catKey === 'coffee_tea') {
-    if (n.includes('phin') || n.includes('drip') || n.includes('cold brew') || n.includes('egg coffee')) {
-      primary = '/images/products/coffee-phin.jpg';
-    } else if (n.includes('lotus') || n.includes('jasmine') || n.includes('herbal') || n.includes('artichoke')) {
-      primary = '/images/products/tea-lotus.jpg';
-    } else if (n.includes('tea')) {
-      primary = '/images/products/tea-shantuyet.jpg';
-    } else {
-      primary = '/images/products/coffee-beans.jpg';
-    }
-  } else if (catKey === 'silk_textiles') {
-    if (n.includes('pillow') || n.includes('mask') || n.includes('scrunchie') || n.includes('napkin')) {
-      primary = '/images/products/silk-pillow.jpg';
-    } else if (n.includes('indigo') || n.includes('brocade') || n.includes('hemp') || n.includes('cushion') || n.includes('tote') || n.includes('clutch') || n.includes('passport') || n.includes('runner') || n.includes('cozy')) {
-      primary = '/images/products/brocade-indigo.jpg';
-    } else {
-      primary = '/images/products/silk-scarf.jpg';
-    }
-  }
-  return [primary];
-}
-
 function slugify(str) {
   return str
     .toLowerCase()
@@ -612,69 +466,75 @@ export async function runSeed({ force = false } = {}) {
     })
   );
 
-  // 4. 64 Bilingual Export Products
+  // 4. 64 Bilingual Export Products with explicit fixed SKUs + separated image/visibility manifests
+  const imagesMap = loadProductImagesBySku();
+  const statusMap = loadProductCatalogStatus();
   const productDocs = [];
-  let skuCounter = 1001;
-  for (const [catKey, catData] of Object.entries(CATEGORY_CATALOG)) {
-    catData.items.forEach((entry, idx) => {
-      const [nameEn, nameVi, priceUSD, weightKg, dims, customHs] = entry;
-      const lowerName = `${nameEn} ${nameVi}`.toLowerCase();
-      let seller = sellersByCategory[catKey][idx % 2];
-      if (catKey === 'coffee_tea') {
-        seller = lowerName.includes('tea') || lowerName.includes('trà') || lowerName.includes('shan tuyet') || lowerName.includes('ha giang')
-          ? sellers[5] // Ha Giang Ancient Tea Co-op
-          : sellers[4]; // Cau Dat Highland Roasters
-      } else if (catKey === 'ceramics') {
-        seller = lowerName.includes('chu dau') || lowerName.includes('chu đậu')
-          ? sellers[3]
-          : sellers[2];
-      } else if (catKey === 'handicrafts') {
-        seller = lowerName.includes('quang nam') || lowerName.includes('quảng nam') || lowerName.includes('hoi an') || lowerName.includes('hội an')
-          ? sellers[1]
-          : sellers[0];
-      } else if (catKey === 'silk_textiles') {
-        seller = lowerName.includes('sa pa') || lowerName.includes('sapa') || lowerName.includes('brocade') || lowerName.includes('thổ cẩm') || lowerName.includes('indigo')
-          ? sellers[7]
-          : sellers[6];
-      }
-      const sku = `VB-${catKey.slice(0, 3).toUpperCase()}-${skuCounter++}`;
-      const hsCode = customHs || catData.hsCode;
-      productDocs.push({
-        sku,
-        slug: slugify(nameEn),
-        name: { en: nameEn, vi: nameVi },
-        shortDesc: {
-          en: `Export-grade ${nameEn} crafted in ${seller.originProvince}, Vietnam. Ships worldwide with automated customs clearance.`,
-          vi: `${nameVi} chuẩn xuất khẩu từ ${seller.originProvince}, Việt Nam. Giao quốc tế kèm ước tính thuế & chứng từ hải quan ký số.`
-        },
-        description: {
-          en: `Handcrafted directly by ${seller.shopName} (${seller.originProvince}, Vietnam). Packed at VietBridge Export Hub in moisture-resistant double-wall export cartons. Classified under HS Code ${hsCode} for transparent international duty estimation and seamless customs declaration. Micro-B2B tier pricing available for boutiques and global resellers.`,
-          vi: `Sản phẩm được chế tác trực tiếp bởi ${seller.shopName} (${seller.originProvince}, Việt Nam), gom hàng và đóng gói chuẩn xuất khẩu tại VietBridge Export Hub. Phân loại rõ mã HS ${hsCode} giúp tự động tính thuế nhập khẩu & phát hành bộ chứng từ Commercial Invoice / Packing List có chữ ký số RSA-2048. Có giá sỉ ưu đãi cho tiểu thương quốc tế.`
-        },
-        category: catKey,
-        hsCode,
-        originProvince: seller.originProvince,
-        sellerId: seller._id,
-        sellerName: seller.shopName,
-        priceUSD,
-        tierPricing: [
-          { minQty: 5, priceUSD: Number((priceUSD * 0.92).toFixed(2)) },
-          { minQty: 15, priceUSD: Number((priceUSD * 0.84).toFixed(2)) }
-        ],
-        weightKg,
-        dimensionsCm: { length: dims[0], width: dims[1], height: dims[2] },
-        stock: 35 + Math.floor(rng() * 140),
-        images: pickProductImages(catKey, nameEn, catData.images, idx),
-        tags: ['vietnam-export', catKey, seller.originProvince.toLowerCase(), `hs-${hsCode}`],
-        rating: 0,
-        reviewCount: 0,
-        featured: idx < 3,
-        isActive: true
-      });
+  const categoryIdxCounters = {};
+
+  for (const item of CATALOG_PRODUCTS) {
+    const { sku, category: catKey, hsCode, nameEn, nameVi, priceUSD, weightKg, dims, featured } = item;
+    const idx = categoryIdxCounters[catKey] || 0;
+    categoryIdxCounters[catKey] = idx + 1;
+
+    const lowerName = `${nameEn} ${nameVi}`.toLowerCase();
+    let seller = sellersByCategory[catKey][idx % 2];
+    if (catKey === 'coffee_tea') {
+      seller = lowerName.includes('tea') || lowerName.includes('trà') || lowerName.includes('shan tuyet') || lowerName.includes('ha giang')
+        ? sellers[5] // Ha Giang Ancient Tea Co-op
+        : sellers[4]; // Cau Dat Highland Roasters
+    } else if (catKey === 'ceramics') {
+      seller = lowerName.includes('chu dau') || lowerName.includes('chu đậu')
+        ? sellers[3]
+        : sellers[2];
+    } else if (catKey === 'handicrafts') {
+      seller = lowerName.includes('quang nam') || lowerName.includes('quảng nam') || lowerName.includes('hoi an') || lowerName.includes('hội an') || lowerName.includes('bamboo')
+        ? sellers[1]
+        : sellers[0];
+    } else if (catKey === 'silk_textiles') {
+      seller = lowerName.includes('sa pa') || lowerName.includes('sapa') || lowerName.includes('brocade') || lowerName.includes('thổ cẩm') || lowerName.includes('indigo')
+        ? sellers[7]
+        : sellers[6];
+    }
+
+    const { images, isActive } = resolveSeedProductState(sku, imagesMap, statusMap);
+    productDocs.push({
+      sku,
+      slug: slugify(nameEn),
+      name: { en: nameEn, vi: nameVi },
+      shortDesc: {
+        en: `Export-grade ${nameEn} crafted in ${seller.originProvince}, Vietnam. Ships worldwide with automated customs clearance.`,
+        vi: `${nameVi} chuẩn xuất khẩu từ ${seller.originProvince}, Việt Nam. Giao quốc tế kèm ước tính thuế & chứng từ hải quan ký số.`
+      },
+      description: {
+        en: `Handcrafted directly by ${seller.shopName} (${seller.originProvince}, Vietnam). Packed at VietBridge Export Hub in moisture-resistant double-wall export cartons. Classified under HS Code ${hsCode} for transparent international duty estimation and seamless customs declaration. Micro-B2B tier pricing available for boutiques and global resellers.`,
+        vi: `Sản phẩm được chế tác trực tiếp bởi ${seller.shopName} (${seller.originProvince}, Việt Nam), gom hàng và đóng gói chuẩn xuất khẩu tại VietBridge Export Hub. Phân loại rõ mã HS ${hsCode} giúp tự động tính thuế nhập khẩu & phát hành bộ chứng từ Commercial Invoice / Packing List có chữ ký số RSA-2048. Có giá sỉ ưu đãi cho tiểu thương quốc tế.`
+      },
+      category: catKey,
+      hsCode,
+      originProvince: seller.originProvince,
+      sellerId: seller._id,
+      sellerName: seller.shopName,
+      priceUSD,
+      tierPricing: [
+        { minQty: 5, priceUSD: Number((priceUSD * 0.92).toFixed(2)) },
+        { minQty: 15, priceUSD: Number((priceUSD * 0.84).toFixed(2)) }
+      ],
+      weightKg,
+      dimensionsCm: { length: dims[0], width: dims[1], height: dims[2] },
+      stock: 40 + Math.floor(rng() * 135),
+      images,
+      tags: ['vietnam-export', catKey, seller.originProvince.toLowerCase(), `hs-${hsCode}`],
+      rating: 0,
+      reviewCount: 0,
+      featured: Boolean(featured),
+      isActive
     });
   }
 
   const products = await Product.insertMany(productDocs);
+  const activeProducts = products.filter((p) => p.isActive);
+  const orderProductPool = activeProducts.length > 0 ? activeProducts : products;
 
   // 5. Vouchers
   const nextYear = new Date(Date.now() + 365 * 24 * 3600 * 1000);
@@ -772,10 +632,10 @@ export async function runSeed({ force = false } = {}) {
     const picked = [];
     const usedIdx = new Set();
     for (let j = 0; j < numItems; j++) {
-      let pIdx = Math.floor(rng() * products.length);
-      while (usedIdx.has(pIdx)) pIdx = (pIdx + 1) % products.length;
+      let pIdx = Math.floor(rng() * orderProductPool.length);
+      while (usedIdx.has(pIdx)) pIdx = (pIdx + 1) % orderProductPool.length;
       usedIdx.add(pIdx);
-      const prod = products[pIdx];
+      const prod = orderProductPool[pIdx];
       const qty = rng() < 0.72 ? 1 : rng() < 0.9 ? 2 : 5; // occasional Micro-B2B small batch!
       const unitPriceUSD = qty >= 5 ? prod.tierPricing[0].priceUSD : prod.priceUSD;
       picked.push({
@@ -1337,8 +1197,8 @@ export async function runSeed({ force = false } = {}) {
     ]
   };
   const reviewDocs = [];
-  for (let pIdx = 0; pIdx < products.length; pIdx++) {
-    const prod = products[pIdx];
+  for (let pIdx = 0; pIdx < orderProductPool.length; pIdx++) {
+    const prod = orderProductPool[pIdx];
     const samples = reviewSamplesByCategory[prod.category] || reviewSamplesByCategory.handicrafts;
     const numReviews = (pIdx % 3) + 1; // 1 to 3 verified reviews per product so counts always match DB exactly
     for (let rIdx = 0; rIdx < numReviews; rIdx++) {
@@ -1511,8 +1371,8 @@ export async function runSeed({ force = false } = {}) {
       sellerIdsAll[(bIdx + 5) % sellerIdsAll.length]
     ];
     const wishlist = bIdx === 0
-      ? [products[0]._id, products[16]._id, products[48]._id]
-      : [products[(bIdx * 3) % products.length]._id];
+      ? orderProductPool.slice(0, 3).map((p) => p._id)
+      : [orderProductPool[(bIdx * 3) % orderProductPool.length]._id];
     await User.updateOne(
       { _id: buyers[bIdx]._id },
       { $set: { followedWorkshops: followed, wishlist } }
@@ -1521,8 +1381,8 @@ export async function runSeed({ force = false } = {}) {
 
   await WholesaleInquiry.deleteMany({});
   const demoBuyer = buyers[0];
-  const demoSeller = sellersForBio[0] || { _id: products[0].sellerId };
-  const demoSellerProd = products.find((p) => String(p.sellerId) === String(demoSeller._id)) || products[0];
+  const demoSeller = sellersForBio[0] || { _id: orderProductPool[0].sellerId };
+  const demoSellerProd = orderProductPool.find((p) => String(p.sellerId) === String(demoSeller._id)) || orderProductPool[0];
   const rfqDocs = [
     {
       productId: demoSellerProd._id,
@@ -1674,21 +1534,21 @@ export async function runSeed({ force = false } = {}) {
     {
       buyer: demoBuyer,
       seller: sellersForBio[0],
-      product: products.find((p) => String(p.sellerId) === String(sellersForBio[0]?._id)) || products[0],
+      product: orderProductPool.find((p) => String(p.sellerId) === String(sellersForBio[0]?._id)) || orderProductPool[0],
       buyerMsg: 'Hi! Are the Phu Vinh rattan lamps moisture-treated for humid coastal interiors in New York?',
       sellerReply: 'Hello Emily, yes — every rattan lampshade is kiln-dried and sealed with natural moisture protection before export packing.'
     },
     {
       buyer: demoBuyer,
       seller: sellersForBio[2],
-      product: products.find((p) => String(p.sellerId) === String(sellersForBio[2]?._id)) || products[16],
+      product: orderProductPool.find((p) => String(p.sellerId) === String(sellersForBio[2]?._id)) || orderProductPool[0],
       buyerMsg: 'Can we order 10 celadon teapot sets with custom gift sleeves for our studio clients?',
       sellerReply: 'Certainly. We pack each teapot set in molded foam and can prepare custom gift sleeves within 7–10 days.'
     },
     {
       buyer: buyers[3] || demoBuyer,
       seller: sellersForBio[0],
-      product: products.find((p) => String(p.sellerId) === String(sellersForBio[0]?._id) && p.slug !== products[0].slug) || products[1],
+      product: orderProductPool.find((p) => String(p.sellerId) === String(sellersForBio[0]?._id) && p.slug !== orderProductPool[0].slug) || orderProductPool[1] || orderProductPool[0],
       buyerMsg: 'Guten Tag! Do you include HS 4602.12 commercial invoices for EU customs clearance?',
       sellerReply: 'Yes, every order includes a signed Commercial Invoice and Packing List with HS 4602.12 and QR verification.'
     }
