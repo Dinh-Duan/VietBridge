@@ -773,6 +773,7 @@ export default function OrdersPage() {
           images={evidenceLightbox.images}
           initialIndex={evidenceLightbox.initialIndex}
           alt={evidenceLightbox.alt}
+          lang={lang}
           onClose={() => setEvidenceLightbox(null)}
         />
       )}

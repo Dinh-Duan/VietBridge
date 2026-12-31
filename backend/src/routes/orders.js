@@ -768,7 +768,7 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
 // Operations & Admin global orders queue
 router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res) => {
   try {
-    const { status, country, search, queue, limit = 60 } = req.query;
+    const { status, country, search, queue, limit = 60, page } = req.query;
     const filter = {};
     if (status && status !== 'all') filter.status = status;
     if (!filter.status && queue === 'customs') filter.status = { $in: ['customs_clearance', 'cleared'] };
@@ -777,10 +777,22 @@ router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res)
       const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [{ orderNumber: rx }, { buyerName: rx }, { buyerEmail: rx }];
     }
-    const rawOrders = await Order.find(filter)
-      .sort({ createdAt: -1 })
-      .limit(Math.min(200, Number(limit) || 60))
-      .lean();
+    const requestedLimit = Number(limit);
+    const pageSize = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 200) : 60;
+    const ordersQuery = Order.find(filter).sort({ createdAt: -1, _id: -1 }).limit(pageSize);
+    let pagination;
+    if (page !== undefined) {
+      const requestedPage = Number(page);
+      if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+        return res.status(400).json({ message: 'Page must be a positive integer.' });
+      }
+      const total = await Order.countDocuments(filter);
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const currentPage = Math.min(requestedPage, totalPages);
+      ordersQuery.skip((currentPage - 1) * pageSize);
+      pagination = { page: currentPage, pageSize, total, totalPages };
+    }
+    const rawOrders = await ordersQuery.lean();
     const orders = rawOrders.map((o) => {
       const progress = getWorkshopProgress(o);
       return {
@@ -792,7 +804,7 @@ router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res)
         }
       };
     });
-    res.json({ orders });
+    res.json({ orders, ...(pagination && { pagination }) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

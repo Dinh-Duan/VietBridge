@@ -313,7 +313,7 @@ export default function MessagesPage() {
                       <div className="text-slate-600">{formatPrice(attachedProduct.priceUSD)}</div>
                     </div>
                   </div>
-                  <button type="button" onClick={() => setAttachedProduct(null)} className="p-1 text-slate-500 hover:text-slate-800" aria-label="Remove product card">
+                  <button type="button" onClick={() => setAttachedProduct(null)} className="p-1 text-slate-500 hover:text-slate-800" aria-label={vi ? 'Bỏ sản phẩm đính kèm' : 'Remove attached product'}>
                     <X size={15} />
                   </button>
                 </div>

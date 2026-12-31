@@ -11,17 +11,19 @@ export default function CampaignLandingPage() {
   const [campaign, setCampaign] = useState(null);
   const [products, setProducts] = useState(null);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setCampaign(null);
     setProducts(null);
     setCopied(false);
-    setError(false);
+    setError('');
     apiRequest('/api/marketing/campaigns', { signal: controller.signal }).then((d) => {
+      if (controller.signal.aborted) return;
       const found = (d.campaigns || []).find((c) => c.slug === slug);
-      if (!found) { setError(true); return; }
+      if (!found) { setError('missing'); return; }
       setCampaign(found);
       setCountry(found.country, false);
       setCurrency(found.currency);
@@ -37,12 +39,12 @@ export default function CampaignLandingPage() {
         utmMedium: found.utmMedium,
         utmCampaign: found.utmCampaign
       });
-      return apiRequest(`/api/products?category=${found.category}&limit=8`, { signal: controller.signal }).then((p) =>
-        setProducts(p.products || [])
-      );
-    }).catch((err) => { if (err.name !== 'AbortError') setError(true); });
+      return apiRequest(`/api/products?category=${found.category}&limit=8`, { signal: controller.signal }).then((p) => {
+        if (!controller.signal.aborted) setProducts(p.products || []);
+      });
+    }).catch(() => { if (!controller.signal.aborted) setError('failed'); });
     return () => controller.abort();
-  }, [slug, lang, setCountry, setCurrency, syncSeoHead, trackEvent]);
+  }, [slug, lang, setCountry, setCurrency, syncSeoHead, trackEvent, attempt]);
 
   const copyCode = () => {
     if (!campaign) return;
@@ -53,7 +55,23 @@ export default function CampaignLandingPage() {
     showToast(lang === 'vi' ? `Đã lưu mã ${campaign.voucherCode} cho bước thanh toán` : `Saved ${campaign.voucherCode} for checkout`);
   };
 
-  if (!campaign) return <div role={error ? 'alert' : 'status'} className="p-12 text-center text-slate-600">{error ? (lang === 'vi' ? 'Ưu đãi không có sẵn.' : 'This offer is unavailable.') : (lang === 'vi' ? 'Đang tải ưu đãi…' : 'Loading offer…')}</div>;
+  const retry = (
+    <button type="button" onClick={() => setAttempt((value) => value + 1)} className="shop-button-outline">
+      {lang === 'vi' ? 'Thử lại' : 'Retry'}
+    </button>
+  );
+  if (!campaign) {
+    return (
+      <div className="space-y-3 p-12 text-center text-slate-600">
+        <p role={error ? 'alert' : 'status'}>
+          {error === 'missing' ? (lang === 'vi' ? 'Ưu đãi không có sẵn.' : 'This offer is unavailable.')
+            : error ? (lang === 'vi' ? 'Chưa tải được ưu đãi.' : 'This offer could not be loaded.')
+              : (lang === 'vi' ? 'Đang tải ưu đãi…' : 'Loading offer…')}
+        </p>
+        {error === 'failed' && retry}
+      </div>
+    );
+  }
 
   return (
     <div className="shop-container space-y-8 py-8">
@@ -79,7 +97,7 @@ export default function CampaignLandingPage() {
 
       <section>
         <h2 className="shop-title mb-5 text-3xl">{t.categories[campaign.category]}</h2>
-        {error ? <p role="alert">{lang === 'vi' ? 'Chưa tải được danh sách sản phẩm.' : 'Products could not be loaded.'}</p> :
+        {error ? <div className="space-y-3"><p role="alert">{lang === 'vi' ? 'Chưa tải được danh sách sản phẩm.' : 'Products could not be loaded.'}</p>{retry}</div> :
           !products ? <p role="status">{t.common.loading}</p> :
           products.length === 0 && <p>{lang === 'vi' ? 'Chưa có sản phẩm cho ưu đãi này.' : 'No products are available for this offer.'}</p>}
         <div className="shop-product-grid">

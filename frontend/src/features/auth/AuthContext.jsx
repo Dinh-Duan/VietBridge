@@ -1,34 +1,37 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { apiRequest } from '../../utils/api.js';
+import { apiRequest, refreshSessionToken } from '../../utils/api.js';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
   const revision = useRef(0);
+  const sessionKnown = useRef(false);
 
   const refreshSession = useCallback(async () => {
     const current = ++revision.current;
     try {
       const response = await apiRequest('/api/auth/session');
       if (current !== revision.current) return;
-      if (response.user) {
-        setUser(response.user);
-      } else if (response.canRefresh) {
-        try {
-          const refreshed = await apiRequest('/api/auth/refresh', { method: 'POST' });
-          if (current === revision.current) setUser(refreshed.user || null);
-        } catch {
-          if (current === revision.current) setUser(null);
+      const session = !response.user && response.canRefresh ? await refreshSessionToken() : response;
+      if (current !== revision.current) return;
+      sessionKnown.current = true;
+      setUser(session.user || null);
+      setSessionError(false);
+    } catch (err) {
+      if (current === revision.current) {
+        if (err.status === 401) {
+          sessionKnown.current = true;
+          setUser(null);
+          setSessionError(false);
+        } else {
+          setSessionError(!sessionKnown.current);
         }
-      } else {
-        setUser(null);
       }
-    } catch {
-      if (current === revision.current) setUser(null);
     } finally {
-      setAuthLoading(false);
+      if (current === revision.current) setAuthLoading(false);
     }
   }, []);
 
@@ -36,7 +39,10 @@ export function AuthProvider({ children }) {
     refreshSession();
     const clearExpiredSession = () => {
       revision.current += 1;
+      sessionKnown.current = true;
       setUser(null);
+      setSessionError(false);
+      setAuthLoading(false);
     };
     window.addEventListener('focus', refreshSession);
     window.addEventListener('vb:session-expired', clearExpiredSession);
@@ -51,18 +57,22 @@ export function AuthProvider({ children }) {
     const path = register ? '/api/auth/register' : `/api/auth/login/${portal}`;
     const response = await apiRequest(path, { method: 'POST', body: fields });
     revision.current += 1;
+    sessionKnown.current = true;
     setUser(response.user);
+    setSessionError(false);
     return response.user;
   };
 
   const logout = async () => {
     await apiRequest('/api/auth/logout', { method: 'POST' });
     revision.current += 1;
+    sessionKnown.current = true;
     setUser(null);
+    setSessionError(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, authLoading, authenticate, logout, refreshSession }}>
+    <AuthContext.Provider value={{ user, authLoading, sessionError, authenticate, logout, refreshSession }}>
       {children}
     </AuthContext.Provider>
   );

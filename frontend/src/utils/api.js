@@ -1,16 +1,10 @@
 let refreshPromise = null;
 
-async function attemptSilentRefresh() {
+export function refreshSessionToken() {
   if (!refreshPromise) {
-    refreshPromise = fetch('/api/auth/refresh', {
-      method: 'POST',
-      credentials: 'include'
-    })
-      .then((res) => res.ok)
-      .catch(() => false)
-      .finally(() => {
-        refreshPromise = null;
-      });
+    refreshPromise = apiRequest('/api/auth/refresh', { method: 'POST' }).finally(() => {
+      refreshPromise = null;
+    });
   }
   return refreshPromise;
 }
@@ -45,9 +39,11 @@ export async function apiRequest(path, options = {}, _retried = false) {
       !path.startsWith('/api/auth/logout');
 
     if (canRefresh) {
-      const refreshed = await attemptSilentRefresh();
-      if (refreshed) {
+      try {
+        await refreshSessionToken();
         return apiRequest(path, options, true);
+      } catch (err) {
+        if (err.status !== 401) throw err;
       }
     }
 
