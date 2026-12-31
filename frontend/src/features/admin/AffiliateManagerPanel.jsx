@@ -63,8 +63,8 @@ export default function AffiliateManagerPanel() {
   return (
     <div className="card-glass p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-          <Link2 className="w-4 h-4 text-brand-600" /> Đối tác Affiliate / KOL & Chống click ảo
+        <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <Link2 className="w-4 h-4 text-[#1d4d3a]" /> Đối tác Affiliate / KOL & Chống click ảo
         </h3>
         <div className="flex flex-wrap gap-3 text-xs font-semibold">
           <span>Click hợp lệ: <strong>{summary.totalClicks || 0}</strong></span>
@@ -105,8 +105,8 @@ export default function AffiliateManagerPanel() {
       </form>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+        <table className="w-full min-w-[740px] text-left text-xs">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
             <tr>
               <th className="p-2.5">Mã ref</th>
               <th className="p-2.5">Đối tác</th>
@@ -128,8 +128,8 @@ export default function AffiliateManagerPanel() {
                 <td className="p-2.5">{p.channel} · {p.country}</td>
                 <td className="p-2.5 font-bold text-emerald-700">{p.totalClicks}</td>
                 <td className="p-2.5 font-bold text-rose-700">{p.suspiciousClicks}</td>
-                <td className="p-2.5">{p.conversions} đơn · ${Number(p.revenueUSD || 0).toFixed(2)}</td>
-                <td className="p-2.5">{(p.commissionRate * 100).toFixed(0)}% (${Number(p.commissionUSD || 0).toFixed(2)})</td>
+                <td className="p-2.5 tabular-nums">{p.conversions} đơn · ${Number(p.revenueUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td className="p-2.5 tabular-nums">{(p.commissionRate * 100).toFixed(0)}% (${Number(p.commissionUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</td>
                 <td className="p-2.5">
                   <button
                     type="button"

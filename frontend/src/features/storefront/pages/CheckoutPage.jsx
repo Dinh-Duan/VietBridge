@@ -446,12 +446,22 @@ export default function CheckoutPage() {
           <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-2">
             <label htmlFor="voucher" className="text-sm font-semibold">{vi ? 'Mã ưu đãi' : 'Promo code'}</label>
             <div className="flex gap-2">
-              <input id="voucher" value={voucherInput} disabled={submitting} onChange={(e) => setVoucherInput(e.target.value)} className="shop-field uppercase" />
+              <input
+                id="voucher"
+                value={voucherInput}
+                disabled={submitting}
+                placeholder={vi ? 'VD: FREESHIP120' : 'e.g. FREESHIP120'}
+                onChange={(e) => setVoucherInput(e.target.value)}
+                className="shop-field uppercase"
+              />
               <button type="submit" disabled={submitting} className="shop-button-outline whitespace-nowrap">{t.checkout.apply}</button>
             </div>
             {(() => {
+              const subtotal = Number(quote?.pricing?.subtotalUSD || 0);
               const eligible = availableVouchers.filter(
-                (v) => !v.applicableCountries?.length || v.applicableCountries.includes(country)
+                (v) =>
+                  (!v.applicableCountries?.length || v.applicableCountries.includes(country)) &&
+                  (!v.minOrderUSD || subtotal >= v.minOrderUSD)
               );
               if (eligible.length === 0) return null;
               return (
@@ -466,10 +476,10 @@ export default function CheckoutPage() {
                         setVoucherInput(v.code);
                         setVoucherCode(v.code);
                       }}
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
                         voucherCode === v.code
-                          ? 'border-brand-700 bg-[#234c38] text-white'
-                          : 'border-[#cbd2c8] bg-[#f7f8f4] text-[#234c38] hover:border-brand-600'
+                          ? 'border-[#234c38] bg-[#234c38] text-white'
+                          : 'border-[#cbd2c8] bg-[#f7f8f4] text-[#234c38] hover:border-[#234c38]'
                       }`}
                     >
                       {v.code}

@@ -77,7 +77,7 @@ export default function WorkshopDetailPage() {
         <ChevronLeft size={16} /> {vi ? 'Tất cả làng nghề & xưởng' : 'All workshops'}
       </Link>
 
-      <header className="shop-panel overflow-hidden bg-gradient-to-br from-[#e7ecdf] via-white to-[#f7f5ee]">
+      <header className="shop-panel overflow-hidden bg-[#eff3ea]">
         {workshop.workshopBanner && (
           <div className="h-40 sm:h-52 w-full overflow-hidden bg-[#dfe6d5]">
             <img src={workshop.workshopBanner} alt="" className="h-full w-full object-cover" />

@@ -304,10 +304,10 @@ const CATEGORY_CATALOG = {
   handicrafts: {
     hsCode: '4602.12',
     images: [
-      'https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1610701596061-2ecf227e85b2?auto=format&fit=crop&w=700&q=80',
+      'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1584589167171-541ce45f1eea?auto=format&fit=crop&w=700&q=80',
-      'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80'
+      'https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=700&q=80',
+      'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=700&q=80'
     ],
     items: [
       ['Phu Vinh Handwoven Rattan Pendant Lamp', 'Đèn thả mây tre đan Phú Vinh', 48, 0.85, [42, 42, 34]],
@@ -385,9 +385,9 @@ const CATEGORY_CATALOG = {
   silk_textiles: {
     hsCode: '6214.10',
     images: [
-      'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?auto=format&fit=crop&w=700&q=80',
+      'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=700&q=80',
       'https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=700&q=80'
     ],
     items: [
@@ -1176,19 +1176,40 @@ export async function runSeed({ force = false } = {}) {
 
   // 10. Seed Sample Verified Product Reviews
   await Review.deleteMany({});
-  const reviewSamples = [
-    { rating: 5, title: 'Beautiful craftsmanship', comment: 'Packaging was double-walled and arrived intact in New York. Glaze texture looks even better in person.' },
-    { rating: 5, title: 'Authentic Vietnamese quality', comment: 'Fast DHL customs clearance and clear Commercial Invoice QR verification.' },
-    { rating: 4, title: 'Great export packaging', comment: 'Very pleased with the artisan finish. Delivery took 6 days door-to-door.' },
-    { rating: 5, title: 'Wonderful gift set', comment: 'Our boutique customers love the handmade story and consistent HS-coded documents.' }
-  ];
+  const reviewSamplesByCategory = {
+    handicrafts: [
+      { rating: 5, title: 'Fine natural weaving', comment: 'Double-walled export carton arrived intact in New York. The natural rattan weave and moisture treatment look even better in person.' },
+      { rating: 5, title: 'Authentic Vietnamese craft', comment: 'Fast DHL customs clearance and clear Commercial Invoice QR verification.' },
+      { rating: 4, title: 'Sturdy export packaging', comment: 'Very pleased with the handwoven finish and warm tone. Delivery took 6 days door-to-door.' },
+      { rating: 5, title: 'Popular in our boutique', comment: 'Our customers love the village craft story and consistent HS-coded paperwork.' }
+    ],
+    ceramics: [
+      { rating: 5, title: 'Beautiful glaze craftsmanship', comment: 'Packaging was double-walled with molded foam and arrived intact in New York. Glaze texture looks even better in person.' },
+      { rating: 5, title: 'Authentic Bat Trang quality', comment: 'Fast DHL customs clearance and clear Commercial Invoice QR verification.' },
+      { rating: 4, title: 'Safe fragile packaging', comment: 'Very pleased with the kiln-fired stoneware finish. Delivery took 6 days door-to-door.' },
+      { rating: 5, title: 'Wonderful tea gift set', comment: 'Our boutique customers love the handmade story and consistent HS-coded documents.' }
+    ],
+    coffee_tea: [
+      { rating: 5, title: 'Fresh highland aroma', comment: 'One-way valve bags kept the roast aroma intact all the way to New York. Clean, balanced cup.' },
+      { rating: 5, title: 'Smooth customs clearance', comment: 'Fast DHL customs clearance and clear Commercial Invoice QR verification.' },
+      { rating: 4, title: 'Well-sealed export tins', comment: 'Very pleased with the freshness and clear origin labeling. Delivery took 6 days door-to-door.' },
+      { rating: 5, title: 'Great specialty lot', comment: 'Our cafe guests love the single-origin story and consistent HS-coded documents.' }
+    ],
+    silk_textiles: [
+      { rating: 5, title: 'Soft natural drape', comment: 'Wrapped cleanly in acid-free tissue and arrived intact in New York. Natural dye tones look even richer in person.' },
+      { rating: 5, title: 'Authentic mulberry silk', comment: 'Fast DHL customs clearance and clear Commercial Invoice QR verification.' },
+      { rating: 4, title: 'Careful boutique packing', comment: 'Very pleased with the handwoven texture and hem stitching. Delivery took 6 days door-to-door.' },
+      { rating: 5, title: 'Standout textile gift', comment: 'Our boutique customers love the artisan weaving story and consistent HS-coded documents.' }
+    ]
+  };
   const reviewDocs = [];
   for (let pIdx = 0; pIdx < products.length; pIdx++) {
     const prod = products[pIdx];
+    const samples = reviewSamplesByCategory[prod.category] || reviewSamplesByCategory.handicrafts;
     const numReviews = (pIdx % 3) + 1; // 1 to 3 verified reviews per product so counts always match DB exactly
     for (let rIdx = 0; rIdx < numReviews; rIdx++) {
       const u = buyers[(pIdx + rIdx) % buyers.length];
-      const tpl = reviewSamples[(pIdx + rIdx) % reviewSamples.length];
+      const tpl = samples[(pIdx + rIdx) % samples.length];
       reviewDocs.push({
         productId: prod._id,
         userId: u._id,
@@ -1300,21 +1321,28 @@ export async function runSeed({ force = false } = {}) {
 
   await ProductQuestion.deleteMany({});
   const qaTemplates = [
-    { q: 'Does this ship with double-walled protective foam for air freight?', a: 'Yes, every export carton uses custom molded foam and double-walled corrugated Kraft boxes.' },
-    { q: 'Can we request custom logo tags for orders of 20+ pieces?', a: 'Absolutely! Please submit a Wholesale RFQ from the product page and our workshop will quote MOQ & lead time.' },
-    { q: 'Is the glaze food-safe and compliant with EU/US standards?', a: 'Yes, all tableware glazes are lead-free, kiln-fired above 1,200°C, and suitable for daily food use.' }
+    { q: 'Does this ship with double-walled protective packaging for air freight?', a: 'Yes, every export carton uses protective inserts and double-walled corrugated Kraft boxes.' },
+    { q: 'Can we request custom logo tags for orders of 20+ pieces?', a: 'Yes. Submit a Wholesale RFQ from the product page and our workshop will quote MOQ and lead time.' },
+    {
+      q: 'Is the material treated for overseas humidity and EU/US import standards?',
+      a: 'Yes, our workshops finish and dry each batch to export standards so it ships safely across climates.',
+      ceramicsQ: 'Is the glaze food-safe and compliant with EU/US standards?',
+      ceramicsA: 'Yes, all tableware glazes are lead-free, kiln-fired above 1,200°C, and suitable for daily food use.'
+    }
   ];
   const qaDocs = [];
   for (let i = 0; i < 12; i++) {
     const prod = products[i % products.length];
     const asker = buyers[i % buyers.length];
     const tpl = qaTemplates[i % qaTemplates.length];
+    const qText = prod.category === 'ceramics' && tpl.ceramicsQ ? tpl.ceramicsQ : tpl.q;
+    const aText = prod.category === 'ceramics' && tpl.ceramicsA ? tpl.ceramicsA : tpl.a;
     qaDocs.push({
       productId: prod._id,
       askerId: asker._id,
       askerName: asker.name,
-      question: tpl.q,
-      answer: i < 9 ? tpl.a : '',
+      question: qText,
+      answer: i < 9 ? aText : '',
       answeredByName: i < 9 ? prod.sellerName : '',
       answeredByRole: i < 9 ? 'seller' : '',
       answeredAt: i < 9 ? new Date(nowMs - (i + 1) * 86400_000) : null

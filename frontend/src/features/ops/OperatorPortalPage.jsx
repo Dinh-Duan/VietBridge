@@ -19,6 +19,20 @@ const STATUS_LABELS = {
   pending_payment: 'Chờ thanh toán'
 };
 
+const STATUS_BADGE_CLASSES = {
+  pending_payment: 'bg-slate-100 text-slate-700',
+  paid: 'bg-sky-50 text-sky-800 border border-sky-200',
+  processing: 'bg-amber-50 text-amber-800 border border-amber-200',
+  packed: 'bg-stone-100 text-stone-800 border border-stone-200',
+  customs_clearance: 'bg-amber-50 text-amber-900 border border-amber-200',
+  cleared: 'bg-teal-50 text-teal-800 border border-teal-200',
+  in_transit: 'bg-sky-50 text-sky-800 border border-sky-200',
+  delivered: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+  cancelled: 'bg-rose-50 text-rose-800 border border-rose-200'
+};
+
+const OPS_PAGE_SIZE = 15;
+
 export default function OperatorPortalPage({ customsOnly = false }) {
   const showToast = useNotice();
   const [orders, setOrders] = useState([]);
@@ -28,6 +42,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
   const [activeOrder, setActiveOrder] = useState(null);
   const [detailForm, setDetailForm] = useState({ status: 'packed', location: '', note: '', customsHours: '', transitHours: '' });
 
@@ -54,6 +69,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
   }, [customsOnly, statusFilter, countryFilter, appliedSearch, showToast]);
 
   useEffect(() => {
+    setPage(1);
     loadOrders();
   }, [loadOrders]);
 
@@ -108,11 +124,16 @@ export default function OperatorPortalPage({ customsOnly = false }) {
   return (
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-          {customsOnly ? 'Hàng chờ và đã thông quan' : 'Đơn xuất khẩu'}
-        </h1>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+            {customsOnly ? 'Hàng chờ và đã thông quan' : 'Đơn xuất khẩu'}
+          </h1>
+          {!loading && (
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{orders.length} đơn phù hợp bộ lọc</p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
-          <form onSubmit={(e) => { e.preventDefault(); setAppliedSearch(searchInput); }} className="flex items-center rounded-xl border border-slate-300 bg-white px-2.5">
+          <form onSubmit={(e) => { e.preventDefault(); setAppliedSearch(searchInput); }} className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5">
             <Search className="w-4 h-4 text-slate-400" />
             <input
               value={searchInput}
@@ -125,7 +146,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
             aria-label="Lọc theo quốc gia"
             value={countryFilter}
             onChange={(e) => setCountryFilter(e.target.value)}
-            className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+            className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white"
           >
             <option value="all">Tất cả quốc gia</option>
             {countries.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name.vi}</option>)}
@@ -134,22 +155,28 @@ export default function OperatorPortalPage({ customsOnly = false }) {
             aria-label="Lọc theo trạng thái"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+            className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white"
           >
             <option value="all">Tất cả trạng thái</option>
             {(customsOnly ? CUSTOMS_STATUSES : STATUSES).map((s) => (
               <option key={s} value={s}>{STATUS_LABELS[s]}</option>
             ))}
           </select>
-          <button type="button" onClick={loadOrders} aria-label="Tải lại danh sách" className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
+          <button type="button" onClick={loadOrders} aria-label="Tải lại danh sách" className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50">
             <RefreshCw className="w-4 h-4 text-slate-600" />
           </button>
         </div>
       </header>
 
+      {(() => {
+        const totalPages = Math.max(1, Math.ceil(orders.length / OPS_PAGE_SIZE));
+        const safePage = Math.min(page, totalPages);
+        const pagedOrders = orders.slice((safePage - 1) * OPS_PAGE_SIZE, safePage * OPS_PAGE_SIZE);
+        return (
+          <>
       <div className="card-glass overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+        <table className="w-full min-w-[820px] text-left text-xs">
+          <thead className="border-b border-slate-200 font-medium">
             <tr>
               <th className="p-3">Đơn hàng / Người mua</th>
               <th className="p-3">Tuyến / Hãng vận chuyển</th>
@@ -165,35 +192,36 @@ export default function OperatorPortalPage({ customsOnly = false }) {
             ) : orders.length === 0 ? (
               <tr><td colSpan={6} className="p-8 text-center text-slate-500">Chưa có đơn phù hợp bộ lọc.</td></tr>
             ) : (
-              orders.map((o) => {
+              pagedOrders.map((o) => {
                 const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
                 const isTerminal = ['delivered', 'cancelled'].includes(o.status);
                 const canCancel = !isTerminal;
                 const wp = o.workshopProgress;
+                const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
                 return (
                   <tr key={o._id} className="hover:bg-slate-50">
                     <td className="p-3">
-                      <div className="font-mono font-bold text-slate-900">{o.orderNumber}</div>
+                      <div className="font-mono font-semibold text-slate-900">{o.orderNumber}</div>
                       <div className="text-slate-500">{o.buyerName}</div>
                     </td>
                     <td className="p-3">
-                      <div className="font-bold text-slate-900">VN → {o.destinationCountry} ({o.incoterms})</div>
+                      <div className="font-medium text-slate-900">VN → {o.destinationCountry} ({o.incoterms})</div>
                       <div className="text-slate-500">{o.carrierName}</div>
                     </td>
-                    <td className="p-3 font-mono text-slate-600">
-                      {o.actualWeightKg} / {o.volumetricWeightKg} / <strong>{o.chargeableWeightKg}kg</strong>
+                    <td className="p-3 font-mono text-slate-600 tabular-nums">
+                      {o.actualWeightKg} / {o.volumetricWeightKg} / <strong className="text-slate-900">{o.chargeableWeightKg}kg</strong>
                     </td>
-                    <td className="p-3 text-slate-700">
+                    <td className="p-3 text-slate-700 tabular-nums">
                       Thông quan: <strong>{o.customsHours}h</strong><br />
                       Vận chuyển: <strong>{(o.transitHours / 24).toFixed(1)} ngày</strong>
                     </td>
                     <td className="p-3">
                       <div className="space-y-1">
-                        <span className="inline-block px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-bold">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${badgeCls}`}>
                           {STATUS_LABELS[o.status] || o.status}
                         </span>
                         {wp && wp.totalWorkshops > 1 && ['paid', 'processing', 'packed'].includes(o.status) && (
-                          <div className={`text-[11px] font-semibold ${wp.allReady ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          <div className={`text-xs font-medium ${wp.allReady ? 'text-emerald-700' : 'text-amber-700'}`}>
                             {wp.readyCount}/{wp.totalWorkshops} xưởng đã đóng gói
                           </div>
                         )}
@@ -205,19 +233,19 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                         disabled={isTerminal}
                         title={isTerminal ? 'Đơn ở trạng thái cuối không thể cập nhật thêm' : 'Cập nhật mốc vận chuyển'}
                         onClick={() => openDetailModal(o)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-semibold hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" /> Cập nhật
                       </button>
                       <a
                         href={`/api/documents/${docNum}/pdf`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0d5c66] text-white font-medium hover:bg-[#094750]"
                       >
                         <FileDown className="w-3.5 h-3.5" /> PDF
                       </a>
                       <Link
                         to={`/operator/verify/${docNum}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-brand-300 text-brand-700 font-semibold hover:bg-brand-50"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#0d5c66]/35 text-[#0d5c66] font-medium hover:bg-[#dff0f1]/60"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" /> Xác minh
                       </Link>
@@ -225,7 +253,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                         <button
                           type="button"
                           onClick={() => handleCancelOrder(o)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold hover:bg-rose-50"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-medium hover:bg-rose-50"
                         >
                           <Ban className="w-3.5 h-3.5" /> Hủy
                         </button>
@@ -238,6 +266,35 @@ export default function OperatorPortalPage({ customsOnly = false }) {
           </tbody>
         </table>
       </div>
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-xs text-slate-600 px-1">
+          <span className="tabular-nums">
+            Hiển thị {(safePage - 1) * OPS_PAGE_SIZE + 1}–{Math.min(safePage * OPS_PAGE_SIZE, orders.length)} / {orders.length} đơn
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-medium disabled:opacity-40"
+            >
+              Trước
+            </button>
+            <span className="font-medium tabular-nums">Trang {safePage} / {totalPages}</span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-medium disabled:opacity-40"
+            >
+              Sau
+            </button>
+          </div>
+        </div>
+      )}
+          </>
+        );
+      })()}
 
       {activeOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
@@ -291,8 +348,10 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                 <input type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">Số giờ vận chuyển</label>
-                <input type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                <label className="block text-xs font-medium mb-1">
+                  Số giờ vận chuyển {detailForm.transitHours !== '' && Number.isFinite(Number(detailForm.transitHours)) ? `(≈ ${(Number(detailForm.transitHours) / 24).toFixed(1)} ngày)` : ''}
+                </label>
+                <input type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">

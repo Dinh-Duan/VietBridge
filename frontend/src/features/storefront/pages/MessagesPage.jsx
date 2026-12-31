@@ -176,7 +176,7 @@ export default function MessagesPage() {
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             {socketConnected
-              ? (vi ? 'Kết nối thời gian thực (Socket.IO) đã sẵn sàng.' : 'Real-time Socket.IO connection active.')
+              ? (vi ? 'Trực tuyến · Tin nhắn đồng bộ tức thì' : 'Online · Messages sync live')
               : (vi ? 'Đang đồng bộ hội thoại…' : 'Syncing conversations…')}
           </p>
         </div>
@@ -188,7 +188,7 @@ export default function MessagesPage() {
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] items-stretch">
         {/* Conversation List */}
         <aside className="shop-panel flex flex-col overflow-hidden max-h-[36rem]">
-          <div className="border-b border-[#e3e4d9] px-4 py-3 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+          <div className="border-b border-[#e3e4d9] px-4 py-3 text-sm font-semibold text-slate-800">
             {vi ? `Hội thoại (${conversations.length})` : `Conversations (${conversations.length})`}
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-[#eceee4]">

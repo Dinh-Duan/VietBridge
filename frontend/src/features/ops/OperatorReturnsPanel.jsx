@@ -18,7 +18,7 @@ const STATUS_META = {
   rejected: { label: 'Từ chối', cls: 'bg-rose-100 text-rose-800' }
 };
 
-export default function OperatorReturnsPanel() {
+export default function OperatorReturnsPanel({ embedded = false }) {
   const showToast = useNotice();
   const [claims, setClaims] = useState([]);
   const [filter, setFilter] = useState('all');
@@ -77,21 +77,25 @@ export default function OperatorReturnsPanel() {
   };
 
   return (
-    <div className="portal-content space-y-5">
+    <div className={embedded ? 'space-y-4' : 'portal-content space-y-5'}>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
-          <RotateCcw className="text-cyan-700" /> Đổi trả & Hoàn tiền
-        </h1>
+        {!embedded ? (
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl flex items-center gap-2">
+            <RotateCcw className="text-[var(--portal-accent)]" /> Đổi trả & Hoàn tiền
+          </h1>
+        ) : (
+          <h2 className="text-base font-semibold text-slate-900">Hàng đợi xử lý đổi trả ({claims.length})</h2>
+        )}
         <div className="flex items-center gap-2">
-          <select aria-label="Lọc trạng thái đổi trả" value={filter} onChange={(e) => setFilter(e.target.value)} className="border rounded-xl px-3 py-2 text-xs font-bold bg-white">
+          <select aria-label="Lọc trạng thái đổi trả" value={filter} onChange={(e) => setFilter(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium bg-white">
             <option value="all">Tất cả</option>
             <option value="pending">Chờ duyệt</option>
             <option value="approved">Đã duyệt</option>
             <option value="refunded">Đã hoàn tiền</option>
             <option value="rejected">Từ chối</option>
           </select>
-          <button type="button" onClick={load} aria-label="Tải lại" className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
-            <RefreshCw size={16} />
+          <button type="button" onClick={load} aria-label="Tải lại" className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50">
+            <RefreshCw size={15} />
           </button>
         </div>
       </header>
@@ -109,16 +113,16 @@ export default function OperatorReturnsPanel() {
             return (
               <article key={c._id} className="card-glass p-5 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-sm font-extrabold text-slate-900">{c.orderNumber}</span>
+                  <div className="min-w-0">
+                    <span className="font-mono text-sm font-semibold text-slate-900">{c.orderNumber}</span>
                     <span className="ml-2 text-slate-600">{REASON_LABELS[c.reason] || c.reason}</span>
                   </div>
-                  <span className={`px-2.5 py-0.5 rounded-full font-bold ${sm.cls}`}>
+                  <span className={`px-2.5 py-0.5 rounded-full font-medium shrink-0 ${sm.cls}`}>
                     {sm.label}
                   </span>
                 </div>
                 <p className="text-slate-700">{c.description}</p>
-                <div className="flex flex-wrap gap-4 font-bold text-brand-800">
+                <div className="flex flex-wrap gap-4 font-semibold text-slate-900 tabular-nums">
                   <span>Khách đề nghị hoàn: ${Number(c.requestedRefundUSD || 0).toFixed(2)}</span>
                   {c.status === 'refunded' && (
                     <span className="text-emerald-700">
@@ -128,15 +132,15 @@ export default function OperatorReturnsPanel() {
                 </div>
                 {c.resolutionNote && <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">Ghi chú xử lý ({c.resolvedByName}): {c.resolutionNote}</p>}
                 {['pending', 'approved'].includes(c.status) && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
+                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
                     <input
                       value={notes[c._id] || ''}
                       onChange={(e) => setNotes((prev) => ({ ...prev, [c._id]: e.target.value }))}
                       placeholder="Ghi chú quyết định xử lý…"
                       disabled={isBusy}
-                      className="flex-1 min-w-44 border rounded-lg px-2.5 py-1.5"
+                      className="flex-1 min-w-44 border border-slate-300 rounded-lg px-2.5 py-1.5"
                     />
-                    <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                    <label className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                       <span>Thực hoàn (USD):</span>
                       <input
                         type="number"
@@ -146,18 +150,27 @@ export default function OperatorReturnsPanel() {
                         disabled={isBusy}
                         value={refundInputs[c._id] ?? String(c.requestedRefundUSD)}
                         onChange={(e) => setRefundInputs((prev) => ({ ...prev, [c._id]: e.target.value }))}
-                        className="w-24 border rounded-lg px-2 py-1.5 font-mono"
+                        className="w-24 border border-slate-300 rounded-lg px-2 py-1.5 font-mono tabular-nums"
                       />
                     </label>
                     {c.status === 'pending' && (
-                      <button type="button" disabled={isBusy} onClick={() => resolve(c, 'approved')} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50">
+                      <button type="button" disabled={isBusy} onClick={() => resolve(c, 'approved')} className="portal-primary !min-h-8 !py-1.5 !px-3 !text-xs disabled:opacity-50">
                         Duyệt hoàn
                       </button>
                     )}
-                    <button type="button" disabled={isBusy} onClick={() => resolve(c, 'refunded')} className="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold disabled:opacity-50">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => resolve(c, 'refunded')}
+                      className={
+                        c.status === 'approved'
+                          ? 'portal-primary !min-h-8 !py-1.5 !px-3 !text-xs disabled:opacity-50'
+                          : 'px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 font-medium hover:bg-slate-50 disabled:opacity-50'
+                      }
+                    >
                       Xác nhận thực hoàn
                     </button>
-                    <button type="button" disabled={isBusy} onClick={() => resolve(c, 'rejected')} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-50">
+                    <button type="button" disabled={isBusy} onClick={() => resolve(c, 'rejected')} className="px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-700 font-medium hover:bg-rose-50 disabled:opacity-50">
                       Từ chối
                     </button>
                   </div>

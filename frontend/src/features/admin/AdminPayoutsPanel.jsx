@@ -88,28 +88,28 @@ export default function AdminPayoutsPanel() {
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
             <Clock size={14} className="text-amber-600" /> Chờ duyệt
           </div>
-          <div className="text-2xl font-extrabold text-amber-700 tabular-nums">{summary.pendingCount}</div>
+          <div className="text-2xl font-semibold text-amber-700 tabular-nums">{summary.pendingCount}</div>
           <div className="text-[11px] text-slate-500">Yêu cầu đang chờ kiểm tra</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
             <CheckCircle2 size={14} className="text-sky-600" /> Đã duyệt chi
           </div>
-          <div className="text-2xl font-extrabold text-sky-700 tabular-nums">{summary.approvedCount}</div>
+          <div className="text-2xl font-semibold text-sky-700 tabular-nums">{summary.approvedCount}</div>
           <div className="text-[11px] text-slate-500">Chờ xác nhận chuyển khoản</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
             <Wallet size={14} className="text-emerald-600" /> Đã chuyển khoản
           </div>
-          <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">{summary.paidCount}</div>
+          <div className="text-2xl font-semibold text-emerald-700 tabular-nums">{summary.paidCount}</div>
           <div className="text-[11px] text-slate-500">Tổng đã chi: {fmtUSD(summary.paidTotalUSD)}</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <Banknote size={14} className="text-indigo-600" /> Tổng tiền đang chờ chi
+            <Banknote size={14} className="text-[#1d4d3a]" /> Tổng tiền đang chờ chi
           </div>
-          <div className="text-2xl font-extrabold text-indigo-700 tabular-nums">{fmtUSD(summary.pendingHoldAmountUSD)}</div>
+          <div className="text-2xl font-semibold text-[#1d4d3a] tabular-nums">{fmtUSD(summary.pendingHoldAmountUSD)}</div>
           <div className="text-[11px] text-slate-500">Gồm Chờ duyệt + Đã duyệt chi</div>
         </div>
       </div>
@@ -198,7 +198,7 @@ export default function AdminPayoutsPanel() {
                       <div className="text-[11px] text-slate-500">{p.accountHolder}</div>
                       {p.note && <div className="text-[11px] text-slate-600 mt-0.5">Ghi chú xưởng: {p.note}</div>}
                     </td>
-                    <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">
+                    <td className="p-3 text-right font-semibold text-[#1d4d3a] tabular-nums whitespace-nowrap">
                       {fmtUSD(p.amountUSD)}
                     </td>
                     <td className="p-3 whitespace-nowrap">
@@ -304,7 +304,7 @@ export default function AdminPayoutsPanel() {
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 text-xs">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">Chi tiết đối soát rút tiền</h2>
+                <h2 className="text-base font-semibold text-slate-900">Chi tiết đối soát rút tiền</h2>
                 <p className="text-slate-500">{detailPayout.sellerName}</p>
               </div>
               <button type="button" aria-label="Đóng" onClick={() => setDetailPayout(null)} className="p-1 text-slate-500 hover:text-slate-800">
@@ -314,7 +314,7 @@ export default function AdminPayoutsPanel() {
             <dl className="space-y-2">
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-500">Số tiền yêu cầu</dt>
-                <dd className="font-extrabold text-emerald-700 tabular-nums">{fmtUSD(detailPayout.amountUSD)}</dd>
+                <dd className="font-semibold text-[#1d4d3a] tabular-nums">{fmtUSD(detailPayout.amountUSD)}</dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-500">Trạng thái</dt>

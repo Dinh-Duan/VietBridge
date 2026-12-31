@@ -28,7 +28,7 @@ export default function VouchersPage() {
     sessionStorage.setItem('vb_campaign_voucher', code);
     setSavedCode(code);
     navigator.clipboard?.writeText(code).catch(() => {});
-    showToast(vi ? `Đã lưu mã ${code} để áp dụng khi thanh toán!` : `Saved promo code ${code} for checkout!`);
+    showToast(vi ? `Đã lưu mã ${code} để áp dụng khi thanh toán.` : `Saved promo code ${code} for checkout.`);
     return true;
   };
 
@@ -57,22 +57,22 @@ export default function VouchersPage() {
                 : 'FREESHIP';
             const marketMatch = !v.applicableCountries?.length || v.applicableCountries.includes(country);
             return (
-              <article key={v._id} className="shop-panel p-5 flex flex-col gap-3 border-l-4 border-l-[#234332]">
+              <article key={v._id} className={`shop-panel p-5 flex flex-col gap-3 ${marketMatch ? '' : 'opacity-75'}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-2xl font-extrabold text-brand-800">{label}</div>
-                    <div className="font-mono text-xs font-bold text-slate-700 mt-0.5">{v.code}</div>
+                    <div className="text-2xl font-semibold text-[#1d3026] tabular-nums">{label}</div>
+                    <div className="font-mono text-xs font-semibold text-slate-700 mt-0.5">{v.code}</div>
                   </div>
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${marketMatch ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${marketMatch ? 'bg-[#edf2ea] text-[#1d3026]' : 'bg-slate-100 text-slate-500'}`}>
                     {v.applicableCountries?.length ? v.applicableCountries.join(', ') : (vi ? 'Toàn cầu' : 'Global')}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">{v.description?.[lang] || v.description?.en || v.code}</p>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-xs text-slate-500 tabular-nums">
                   {vi ? 'Đơn tối thiểu' : 'Min order'}: <strong>${v.minOrderUSD}</strong> · {vi ? 'HSD' : 'Expires'}: {new Date(v.expiresAt).toLocaleDateString(vi ? 'vi-VN' : 'en-US')}
                 </div>
-                <div className="mt-auto flex gap-2 pt-2">
-                  <button type="button" onClick={() => saveAndApply(v.code)} className={isSaved ? 'shop-button flex-1 text-xs' : 'shop-button-outline flex-1 text-xs'}>
+                <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
+                  <button type="button" onClick={() => saveAndApply(v.code)} className={isSaved ? 'shop-button text-xs' : 'shop-button-outline text-xs'}>
                     {isSaved ? <><Check size={14} /> {vi ? 'Đã lưu mã' : 'Saved'}</> : <><Copy size={14} /> {vi ? 'Lưu mã' : 'Save code'}</>}
                   </button>
                   <button type="button" onClick={() => { if (saveAndApply(v.code)) navigate(`/${lang}/checkout`); }} className="shop-button text-xs">

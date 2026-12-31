@@ -9,16 +9,17 @@ import ImageLightbox from '../components/ImageLightbox.jsx';
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
 
 const statuses = {
-  pending_payment: ['Chờ thanh toán', 'Awaiting payment'],
-  paid: ['Đã thanh toán', 'Paid'],
-  processing: ['Đang xử lý', 'Processing'],
-  packed: ['Đã đóng gói', 'Packed'],
-  customs_clearance: ['Đang thông quan', 'In customs'],
-  cleared: ['Đã thông quan', 'Cleared customs'],
-  in_transit: ['Đang vận chuyển', 'In transit'],
-  delivered: ['Đã giao', 'Delivered'],
-  cancelled: ['Đã hủy', 'Cancelled']
+  pending_payment: ['Chờ thanh toán', 'Awaiting payment', 'bg-slate-100 text-slate-700'],
+  paid: ['Đã thanh toán', 'Paid', 'bg-sky-50 text-sky-800 border border-sky-200'],
+  processing: ['Đang xử lý', 'Processing', 'bg-amber-50 text-amber-800 border border-amber-200'],
+  packed: ['Đã đóng gói', 'Packed', 'bg-stone-100 text-stone-800 border border-stone-200'],
+  customs_clearance: ['Đang thông quan', 'In customs', 'bg-amber-50 text-amber-900 border border-amber-200'],
+  cleared: ['Đã thông quan', 'Cleared customs', 'bg-teal-50 text-teal-800 border border-teal-200'],
+  in_transit: ['Đang vận chuyển', 'In transit', 'bg-sky-50 text-sky-800 border border-sky-200'],
+  delivered: ['Đã giao', 'Delivered', 'bg-emerald-50 text-emerald-800 border border-emerald-200'],
+  cancelled: ['Đã hủy', 'Cancelled', 'bg-rose-50 text-rose-800 border border-rose-200']
 };
+const ORDERS_PAGE_SIZE = 8;
 
 const rfqStatuses = {
   open: ['Chờ báo giá', 'Open', 'bg-amber-100 text-amber-800'],
@@ -53,6 +54,7 @@ export default function OrdersPage() {
   const [activeSection, setActiveSection] = useState('orders');
   const [orderSearch, setOrderSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [orderPage, setOrderPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -114,7 +116,7 @@ export default function OrdersPage() {
         setOrders((prev) => prev.map((o) => (o._id === order._id ? res.order : o)));
       }
       if (res?.postCheckoutStatus?.documentStatus === 'ready') {
-        showToast(vi ? 'Chứng từ hải quan đã sẵn sàng!' : 'Customs documents are ready!');
+        showToast(vi ? 'Chứng từ hải quan đã sẵn sàng.' : 'Customs documents are ready.');
       } else {
         showToast(vi ? 'Chứng từ vẫn đang được xử lý, vui lòng thử lại sau.' : 'Documents are still generating, please retry shortly.', 'info');
       }
@@ -173,7 +175,7 @@ export default function OrdersPage() {
     try {
       await apiRequest(`/api/orders/${selectedOrder._id}/confirm-delivery`, { method: 'POST' });
       setJustDeliveredOrder(selectedOrder.orderNumber);
-      showToast(vi ? `Đã xác nhận nhận hàng cho đơn ${selectedOrder.orderNumber}!` : `Confirmed delivery for ${selectedOrder.orderNumber}!`);
+      showToast(vi ? `Đã xác nhận nhận hàng cho đơn ${selectedOrder.orderNumber}.` : `Confirmed delivery for ${selectedOrder.orderNumber}.`);
       setAttempt((v) => v + 1);
     } catch (err) {
       showToast(err.message, 'error');
@@ -234,7 +236,7 @@ export default function OrdersPage() {
   const respondRfq = async (inqId, decision) => {
     try {
       await apiRequest(`/api/inquiries/${inqId}/respond`, { method: 'PATCH', body: { decision } });
-      showToast(decision === 'accepted' ? (vi ? 'Đã chấp nhận báo giá sỉ!' : 'Quote accepted!') : (vi ? 'Đã từ chối báo giá.' : 'Quote declined.'));
+      showToast(decision === 'accepted' ? (vi ? 'Đã chấp nhận báo giá sỉ.' : 'Quote accepted.') : (vi ? 'Đã từ chối báo giá.' : 'Quote declined.'));
       setAttempt((v) => v + 1);
     } catch (err) {
       showToast(err.message, 'error');
@@ -376,7 +378,7 @@ export default function OrdersPage() {
             <input
               type="search"
               value={orderSearch}
-              onChange={(e) => setOrderSearch(e.target.value)}
+              onChange={(e) => { setOrderSearch(e.target.value); setOrderPage(1); }}
               placeholder={vi ? 'Tìm mã đơn, quốc gia, sản phẩm…' : 'Search order #, country, item…'}
               className="shop-field !min-h-9 sm:w-64"
             />
@@ -385,8 +387,8 @@ export default function OrdersPage() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setStatusFilter(key)}
-                  className={`rounded-full px-3 py-1 font-bold transition ${
+                  onClick={() => { setStatusFilter(key); setOrderPage(1); }}
+                  className={`rounded-full px-3 py-1 font-medium transition ${
                     statusFilter === key
                       ? 'bg-[#234332] text-white'
                       : 'bg-[#f4f7f1] text-slate-700 hover:bg-[#e7ecdf]'
@@ -398,39 +400,77 @@ export default function OrdersPage() {
             </div>
           </div>
 
+          {(() => {
+            const totalPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PAGE_SIZE));
+            const safePage = Math.min(orderPage, totalPages);
+            const pagedOrders = filteredOrders.slice((safePage - 1) * ORDERS_PAGE_SIZE, safePage * ORDERS_PAGE_SIZE);
+            return (
           <div className="grid lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-3">
             {filteredOrders.length === 0 ? (
               <div className="shop-panel p-6 text-center text-xs text-slate-500">
                 {vi ? 'Không tìm thấy đơn hàng phù hợp bộ lọc.' : 'No orders match the current filter.'}
               </div>
-            ) : filteredOrders.map((o) => (
-                <button
-                  type="button"
-                  key={o._id}
-                  aria-pressed={selectedOrder?._id === o._id}
-                  onClick={() => setParams({ order: o.orderNumber }, { replace: true })}
-                  className={`shop-panel block w-full p-4 text-left transition ${
-                    selectedOrder?._id === o._id ? '!border-brand-700 ring-1 ring-brand-700' : 'hover:!border-brand-500'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-mono font-bold text-sm text-slate-900">{o.orderNumber}</span>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase bg-emerald-100 text-emerald-800">
-                      {statusLabel(o.status)}
+            ) : (
+              <>
+                {pagedOrders.map((o) => {
+                  const statusTone = statuses[o.status]?.[2] || 'bg-slate-100 text-slate-700';
+                  return (
+                    <button
+                      type="button"
+                      key={o._id}
+                      aria-pressed={selectedOrder?._id === o._id}
+                      onClick={() => setParams({ order: o.orderNumber }, { replace: true })}
+                      className={`shop-panel block w-full p-4 text-left transition ${
+                        selectedOrder?._id === o._id ? '!border-[#234c38] ring-1 ring-[#234c38]' : 'hover:!border-[#234c38]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="font-mono font-semibold text-sm text-slate-900">{o.orderNumber}</span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${statusTone}`}>
+                          {statusLabel(o.status)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 flex items-center justify-between gap-2">
+                        <span>
+                          {date(o.createdAt)} · {o.destinationCountry}
+                        </span>
+                        <strong className="text-[#1d3026] text-sm font-semibold tabular-nums">
+                          {total(o)}
+                        </strong>
+                      </div>
+                      <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[#234c38]">{vi ? 'Xem chi tiết' : 'Order details'} <ChevronRight size={14} /></span>
+                    </button>
+                  );
+                })}
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between rounded-xl border border-[#e3e4d9] bg-white px-3.5 py-2.5 text-xs text-slate-600">
+                    <span className="tabular-nums">
+                      {(safePage - 1) * ORDERS_PAGE_SIZE + 1}–{Math.min(safePage * ORDERS_PAGE_SIZE, filteredOrders.length)} / {filteredOrders.length}
                     </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+                        className="rounded-lg border border-[#d9e0d5] px-2.5 py-1 font-medium hover:bg-[#f4f7f1] disabled:opacity-40"
+                      >
+                        {vi ? 'Trước' : 'Prev'}
+                      </button>
+                      <span className="px-1.5 tabular-nums">{safePage}/{totalPages}</span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setOrderPage((p) => Math.min(totalPages, p + 1))}
+                        className="rounded-lg border border-[#d9e0d5] px-2.5 py-1 font-medium hover:bg-[#f4f7f1] disabled:opacity-40"
+                      >
+                        {vi ? 'Sau' : 'Next'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 flex items-center justify-between gap-2">
-                    <span>
-                      {date(o.createdAt)} · {o.destinationCountry}
-                    </span>
-                    <strong className="text-brand-700 text-sm">
-                      {total(o)}
-                    </strong>
-                  </div>
-                  <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-brand-800">{vi ? 'Xem chi tiết' : 'Order details'} <ChevronRight size={14} /></span>
-                </button>
-            ))}
+                )}
+              </>
+            )}
           </div>
 
           {selectedOrder && (
@@ -567,7 +607,7 @@ export default function OrdersPage() {
               </div>
               {justDeliveredOrder === selectedOrder.orderNumber && (
                 <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
-                  <strong>{vi ? 'Cảm ơn bạn đã xác nhận nhận hàng!' : 'Thank you for confirming delivery!'}</strong>{' '}
+                  <strong>{vi ? 'Cảm ơn bạn đã xác nhận nhận hàng.' : 'Thank you for confirming delivery.'}</strong>{' '}
                   {vi ? 'Hãy bấm nút "Đánh giá" cạnh sản phẩm ở trên để chia sẻ trải nghiệm và ảnh thực tế.' : 'Click "Review" next to any item above to share feedback and real photos.'}
                 </div>
               )}
@@ -723,6 +763,8 @@ export default function OrdersPage() {
             </section>
           )}
           </div>
+            );
+          })()}
         </div>
       )}
 

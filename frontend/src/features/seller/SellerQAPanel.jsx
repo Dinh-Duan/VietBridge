@@ -33,7 +33,7 @@ export default function SellerQAPanel() {
         method: 'PATCH',
         body: { answer }
       });
-      showToast('Đã gửi câu trả lời tới khách hàng!');
+      showToast('Đã gửi câu trả lời tới khách hàng.');
       setDrafts((prev) => ({ ...prev, [q._id]: '' }));
       load();
     } catch (err) {
@@ -51,7 +51,7 @@ export default function SellerQAPanel() {
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
             <MessageCircleQuestion className="text-amber-700" /> Hỏi & Đáp khách hàng (Q&A)
           </h1>
           <p className="text-xs text-slate-500 mt-1">Giải đáp trực tiếp câu hỏi về chất liệu, đóng gói xuất khẩu và đặt sỉ.</p>

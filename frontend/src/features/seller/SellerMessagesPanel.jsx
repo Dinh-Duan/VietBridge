@@ -125,11 +125,11 @@ export default function SellerMessagesPanel() {
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
-            <MessageCircle className="text-amber-700" /> Tin nhắn trực tiếp với khách hàng
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
+            <MessageCircle className="text-[#944320]" /> Tin nhắn trực tiếp với khách hàng
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            {socketConnected ? 'Đang kết nối Socket.IO thời gian thực' : 'Đang đồng bộ hội thoại…'}
+            {socketConnected ? 'Trực tuyến · Tin nhắn đồng bộ tức thì' : 'Đang đồng bộ hội thoại…'}
             {totalUnread > 0 ? ` · ${totalUnread} tin nhắn chưa đọc` : ''}
           </p>
         </div>
@@ -144,7 +144,7 @@ export default function SellerMessagesPanel() {
 
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] items-stretch">
         <aside className="card-glass flex flex-col overflow-hidden max-h-[36rem]">
-          <div className="border-b border-slate-200 px-4 py-3 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+          <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-800">
             Hội thoại khách mua ({conversations.length})
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">

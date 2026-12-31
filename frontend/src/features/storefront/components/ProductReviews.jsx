@@ -87,7 +87,7 @@ export default function ProductReviews({ productSlug }) {
       setTitle('');
       setComment('');
       setUploadedImages([]);
-      showToast(vi ? 'Đã gửi đánh giá sản phẩm!' : 'Review submitted!');
+      showToast(vi ? 'Đã gửi đánh giá sản phẩm.' : 'Review submitted.');
       await loadReviews();
     } catch (err) {
       showToast(err.message, 'error');
@@ -303,7 +303,7 @@ export default function ProductReviews({ productSlug }) {
             <p className="shop-panel p-6 text-sm text-slate-500">
               {starFilter || verifiedOnly || withImagesOnly
                 ? (vi ? 'Không có đánh giá nào khớp bộ lọc đã chọn.' : 'No reviews match the selected filters.')
-                : (vi ? 'Chưa có đánh giá nào. Hãy là người đầu tiên!' : 'No reviews yet. Be the first to review!')}
+                : (vi ? 'Chưa có đánh giá nào.' : 'No reviews yet.')}
             </p>
           ) : (
             reviews.map((r) => (

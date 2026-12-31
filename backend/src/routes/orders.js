@@ -577,7 +577,7 @@ router.get('/mine', requireAuth, requireRoles('customer'), async (req, res) => {
 // Seller's own workshop orders (strictly scoped to items belonging to this seller)
 router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
-    const orders = await Order.find({ 'items.sellerId': req.user._id }).sort({ createdAt: -1 }).limit(100).lean();
+    const orders = await Order.find({ 'items.sellerId': req.user._id }).sort({ createdAt: -1 }).lean();
     const mySellerId = String(req.user._id);
 
     const scoped = orders.map((o) => {
@@ -620,10 +620,12 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
       summary: {
         totalOrders: scoped.length,
         totalSellerRevenueUSD: Number(totalSellerRevenueUSD.toFixed(2)),
-        byCountry: Object.entries(countrySummary).map(([country, revenueUSD]) => ({
-          country,
-          revenueUSD: Number(revenueUSD.toFixed(2))
-        }))
+        byCountry: Object.entries(countrySummary)
+          .map(([country, revenueUSD]) => ({
+            country,
+            revenueUSD: Number(revenueUSD.toFixed(2))
+          }))
+          .sort((a, b) => b.revenueUSD - a.revenueUSD)
       }
     });
   } catch (err) {

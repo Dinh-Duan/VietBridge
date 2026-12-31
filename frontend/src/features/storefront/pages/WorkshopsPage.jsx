@@ -56,33 +56,33 @@ export default function WorkshopsPage() {
                     <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                       <MapPin size={13} /> {w.originProvince}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600">
-                      <Star size={13} className="fill-amber-400 text-amber-500" /> {w.avgRating}
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums text-amber-700">
+                      <Star size={13} className="fill-amber-400 text-amber-500" /> {Number(w.avgRating || 0).toFixed(1)}
                     </span>
                   </div>
-                  <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <Store size={16} className="text-brand-700 shrink-0" /> {w.sellerName}
+                  <h2 className="text-base font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Store size={16} className="text-[#234c38] shrink-0" /> {w.sellerName}
                   </h2>
                   <p className="text-xs text-slate-600 line-clamp-2">
                     {w.workshopBio?.[lang] || (vi ? 'Xưởng thủ công đạt chuẩn xuất khẩu quốc tế.' : 'Export-grade Vietnamese craft workshop.')}
                   </p>
-                  <div className="mt-auto pt-3 border-t border-[#eceee4] flex items-center justify-between text-xs">
-                    <span className="text-slate-600">
-                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · <span className="inline-flex items-center gap-0.5"><Users size={12} /> <strong>{w.followerCount || 0}</strong></span> · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-bold text-brand-800">
-                      {w.isFollowing ? (vi ? 'Đang theo dõi' : 'Following') : (vi ? 'Xem xưởng' : 'Visit')} <ArrowRight size={14} />
-                    </span>
-                  </div>
                   {w.categories?.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1.5 pt-1">
                       {w.categories.map((cat) => (
-                        <span key={cat} className="rounded bg-[#edf2ea] px-2 py-0.5 text-[10px] font-semibold text-brand-900">
+                        <span key={cat} className="rounded bg-[#edf2ea] px-2 py-0.5 text-xs font-medium text-[#1d3026]">
                           {t.categories[cat] || cat}
                         </span>
                       ))}
                     </div>
                   )}
+                  <div className="mt-auto pt-3 border-t border-[#eceee4] flex items-center justify-between text-xs">
+                    <span className="text-slate-600 tabular-nums">
+                      <strong>{w.productCount}</strong> {vi ? 'SP' : 'items'} · {vi ? 'từ' : 'from'} <strong>{formatPrice(w.minPriceUSD)}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#234c38]">
+                      {w.isFollowing ? (vi ? 'Đang theo dõi' : 'Following') : (vi ? 'Xem xưởng' : 'Visit')} <ArrowRight size={14} />
+                    </span>
+                  </div>
                 </div>
               </Link>
             );

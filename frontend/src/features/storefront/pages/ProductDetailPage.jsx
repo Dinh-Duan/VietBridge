@@ -98,7 +98,7 @@ export default function ProductDetailPage() {
       });
       setRfqOpen(false);
       setRfqForm({ requestedQty: 20, targetUnitPriceUSD: '', incoterms: 'DDP', notes: '' });
-      showToast(lang === 'vi' ? 'Đã gửi yêu cầu báo giá sỉ (RFQ) tới xưởng!' : 'Wholesale RFQ sent to the workshop!');
+      showToast(lang === 'vi' ? 'Đã gửi yêu cầu báo giá sỉ (RFQ) tới xưởng.' : 'Wholesale RFQ sent to the workshop.');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -271,19 +271,19 @@ export default function ProductDetailPage() {
           </div>
 
           {/* Micro-B2B Tier Pricing */}
-          <div className="card-glass p-4">
-            <div className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
+          <div className="shop-panel p-4">
+            <div className="text-sm font-semibold text-slate-900 mb-2.5">
               {t.product.microB2b}
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               <button
                 onClick={() => setQty(1)}
                 className={`p-2.5 rounded-xl border text-xs transition ${
-                  unitPrice(product, orderQty) === product.priceUSD ? 'border-brand-600 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'
+                  unitPrice(product, orderQty) === product.priceUSD ? 'border-[#234c38] bg-[#edf2ea]' : 'border-slate-200 hover:bg-slate-50'
                 }`}
               >
                 <div className="text-slate-500">{lang === 'vi' ? 'Giá lẻ' : 'Retail price'}</div>
-                <div className="font-extrabold text-slate-900 text-sm mt-0.5">{formatPrice(product.priceUSD)}</div>
+                <div className="font-semibold tabular-nums text-slate-900 text-sm mt-0.5">{formatPrice(product.priceUSD)}</div>
               </button>
               {product.tierPricing?.map((tier) => (
                 <button
@@ -291,11 +291,11 @@ export default function ProductDetailPage() {
                   disabled={tier.minQty > available}
                   onClick={() => setQty(tier.minQty)}
                   className={`p-2.5 rounded-xl border text-xs transition ${
-                    unitPrice(product, orderQty) === tier.priceUSD ? 'border-brand-600 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'
+                    unitPrice(product, orderQty) === tier.priceUSD ? 'border-[#234c38] bg-[#edf2ea]' : 'border-slate-200 hover:bg-slate-50'
                   } disabled:opacity-45`}
                 >
                   <div className="text-slate-500">{tier.minQty}+ {lang === 'vi' ? 'món' : 'items'}</div>
-                  <div className="font-extrabold text-brand-700 text-sm mt-0.5">{formatPrice(tier.priceUSD)}</div>
+                  <div className="font-semibold tabular-nums text-[#234c38] text-sm mt-0.5">{formatPrice(tier.priceUSD)}</div>
                 </button>
               ))}
             </div>
@@ -370,18 +370,18 @@ export default function ProductDetailPage() {
             </div>
           </div>
 
-          {/* LIVE LANDED COST ESTIMATOR (Tax + Shipping by Country!) */}
-          <div className="card-glass p-5 border-brand-200 bg-gradient-to-b from-white to-brand-50/40 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-extrabold text-slate-900 text-sm">
-                <Calculator className="w-4 h-4 text-brand-600" />
+          {/* Live Landed Cost Estimator */}
+          <div className="shop-panel p-5 bg-[#f7f9f5] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold text-slate-900 text-sm">
+                <Calculator className="w-4 h-4 text-[#234c38]" />
                 {t.product.landedEstimator}
               </div>
               <select
                 aria-label={t.common.shipTo}
                 value={country}
                 onChange={(e) => setCountry(e.target.value, true)}
-                className="text-xs font-bold border border-brand-300 rounded-lg px-2.5 py-1 bg-white text-brand-900"
+                className="text-xs font-medium border border-[#cbd2c8] rounded-lg px-2.5 py-1.5 bg-white text-[#1d3026]"
               >
                 {countries.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -399,31 +399,33 @@ export default function ProductDetailPage() {
                     <button
                       key={c.code}
                       onClick={() => setCarrierCode(c.code)}
-                      className={`p-2 rounded-xl border text-left text-xs transition ${
+                      className={`p-2.5 rounded-xl border text-left text-xs transition ${
                         carrierCode === c.code
-                          ? 'border-brand-600 bg-brand-600 text-white'
-                          : 'border-slate-200 bg-white hover:border-brand-300'
+                          ? 'border-[#234c38] bg-[#234c38] text-white'
+                          : 'border-[#d9e0d5] bg-white hover:border-[#234c38]'
                       }`}
                     >
-                      <div className="font-bold">{c.code}</div>
-                      <div className={`text-[11px] ${carrierCode === c.code ? 'text-brand-100' : 'text-slate-500'}`}>
-                        {c.minDays}–{c.maxDays}d
+                      <div className="font-semibold">{c.code}</div>
+                      <div className={`text-xs ${carrierCode === c.code ? 'text-[#d8e6dc]' : 'text-slate-500'}`}>
+                        {c.minDays}–{c.maxDays} {lang === 'vi' ? 'ngày' : 'days'}
                       </div>
-                      <div className="font-extrabold mt-1">
-                        {c.feeUSD === 0 ? 'FREE' : formatPrice(c.feeUSD)}
+                      <div className="font-semibold tabular-nums mt-1">
+                        {c.feeUSD === 0 ? (lang === 'vi' ? 'Miễn phí' : 'Free') : formatPrice(c.feeUSD)}
                       </div>
                     </button>
                   ))}
                 </div>
 
-                <div className="space-y-1.5 text-xs border-t border-slate-200 pt-3">
-                  <div className="flex justify-between text-slate-600">
+                <div className="space-y-1.5 text-xs border-t border-[#dde3d7] pt-3">
+                  <div className="flex flex-wrap justify-between gap-2 text-slate-600">
                     <span>
-                      {lang === 'vi' ? 'Trọng lượng tính cước' : 'Chargeable Weight'} (
-                      {estimate.weight.isVolumetricApplied ? 'Volumetric' : 'Actual'}):
+                      {lang === 'vi' ? 'Trọng lượng tính cước' : 'Chargeable weight'} (
+                      {estimate.weight.isVolumetricApplied
+                        ? (lang === 'vi' ? 'quy đổi' : 'volumetric')
+                        : (lang === 'vi' ? 'thực tế' : 'actual')}):
                     </span>
-                    <strong className="text-slate-900">
-                      {estimate.weight.billedWeightKg} kg (actual {estimate.weight.actualWeightKg} kg / vol {estimate.weight.volumetricWeightKg} kg)
+                    <strong className="text-slate-900 tabular-nums">
+                      {estimate.weight.billedWeightKg} kg ({lang === 'vi' ? 'thực' : 'actual'} {estimate.weight.actualWeightKg} kg / {lang === 'vi' ? 'quy đổi' : 'vol'} {estimate.weight.volumetricWeightKg} kg)
                     </strong>
                   </div>
                   <div className="flex justify-between text-slate-600">

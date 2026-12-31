@@ -9,9 +9,27 @@ export function unitPrice(product, quantity) {
   return Number(tier?.priceUSD ?? product.priceUSD);
 }
 
-export function formatLocalAmount(amount, currency, lang) {
-  return new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', {
-    style: 'currency',
-    currency: /^[A-Z]{3}$/.test(currency) ? currency : 'USD'
-  }).format(amount);
+const CURRENCY_SYMBOLS = {
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  JPY: '¥',
+  AUD: 'A$',
+  CAD: 'C$',
+  SGD: 'S$',
+  KRW: '₩',
+  CHF: 'CHF ',
+  AED: 'AED ',
+  VND: '₫'
+};
+
+export function formatLocalAmount(amount, currency) {
+  const code = /^[A-Z]{3}$/.test(currency) ? currency : 'USD';
+  const decimals = ['VND', 'JPY', 'KRW'].includes(code) ? 0 : 2;
+  const formatted = Number(amount || 0).toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+  const symbol = CURRENCY_SYMBOLS[code] || `${code} `;
+  return code === 'VND' ? `${formatted}₫` : `${symbol}${formatted}`;
 }

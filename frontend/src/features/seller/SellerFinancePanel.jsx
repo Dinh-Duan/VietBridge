@@ -21,9 +21,9 @@ export default function SellerFinancePanel() {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     amountUSD: '',
-    bankName: 'Vietcombank',
+    bankName: '',
     accountNo: '',
-    accountHolder: user?.name || '',
+    accountHolder: '',
     note: ''
   });
 
@@ -52,7 +52,7 @@ export default function SellerFinancePanel() {
           amountUSD: Number(form.amountUSD)
         }
       });
-      showToast('Đã gửi yêu cầu đối soát & rút tiền tới kế toán VietBridge!');
+      showToast('Đã gửi yêu cầu đối soát & rút tiền tới kế toán VietBridge.');
       setForm((prev) => ({ ...prev, amountUSD: '', note: '' }));
       await load();
     } catch (err) {
@@ -70,8 +70,8 @@ export default function SellerFinancePanel() {
     <div className="portal-content space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
-            <Wallet className="text-amber-700" /> Tài chính & Đối soát xưởng
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
+            <Wallet className="text-[#944320]" /> Tài chính & Đối soát xưởng
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Phí sàn tiêu chuẩn <strong>{Math.round((s.platformFeeRate || 0.08) * 100)}%</strong> trên đơn hàng đã giao thành công. Đơn đang vận chuyển được giữ ở trạng thái tạm giữ (Escrow).
@@ -88,31 +88,31 @@ export default function SellerFinancePanel() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="card-glass p-4 space-y-1">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Banknote size={14} className="text-emerald-700" /> Số dư khả dụng rút</div>
-              <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">{fmtUSD(s.availableBalanceUSD)}</div>
-              <div className="text-[11px] text-slate-500">Đã rút: {fmtUSD(s.paidOutUSD)} · Chờ chi: {fmtUSD(s.pendingPayoutUSD)}</div>
+              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Banknote size={14} className="text-[#944320]" /> Số dư khả dụng rút</div>
+              <div className="text-2xl font-semibold text-[#944320] tabular-nums">{fmtUSD(s.availableBalanceUSD)}</div>
+              <div className="text-xs text-slate-500">Đã rút: {fmtUSD(s.paidOutUSD)} · Chờ chi: {fmtUSD(s.pendingPayoutUSD)}</div>
             </div>
             <div className="card-glass p-4 space-y-1">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Landmark size={14} className="text-amber-700" /> Doanh thu ròng sau hoàn</div>
-              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">{fmtUSD(s.netDeliveredUSD)}</div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Landmark size={14} className="text-slate-600" /> Doanh thu ròng sau hoàn</div>
+              <div className="text-2xl font-semibold text-slate-900 tabular-nums">{fmtUSD(s.netDeliveredUSD)}</div>
+              <div className="text-xs text-slate-500">
                 {s.deliveredOrdersCount || 0} đơn · Gross {fmtUSD(s.grossDeliveredUSD)}
                 {(s.refundedDeductionUSD || 0) > 0 && ` · Trừ hoàn -${fmtUSD(s.refundedDeductionUSD)}`}
               </div>
             </div>
             <div className="card-glass p-4 space-y-1">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Percent size={14} className="text-rose-700" /> Phí sàn (8%), KOL & Hoàn tiền</div>
-              <div className="text-2xl font-extrabold text-rose-700 tabular-nums">
+              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Percent size={14} className="text-slate-600" /> Phí sàn (8%), KOL & Hoàn tiền</div>
+              <div className="text-2xl font-semibold text-rose-700 tabular-nums">
                 -{fmtUSD((s.platformFeeDeliveredUSD || 0) + (s.affiliateShareDeliveredUSD || 0) + (s.refundedDeductionUSD || 0))}
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Phí sàn {fmtUSD(s.platformFeeDeliveredUSD)} · KOL {fmtUSD(s.affiliateShareDeliveredUSD)} · Hoàn {fmtUSD(s.refundedDeductionUSD)} ({s.refundedOrdersCount || 0} đơn)
               </div>
             </div>
             <div className="card-glass p-4 space-y-1">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Clock size={14} className="text-sky-700" /> Tạm giữ chờ giao (Escrow)</div>
-              <div className="text-2xl font-extrabold text-sky-800 tabular-nums">{fmtUSD(s.pendingEscrowNetUSD)}</div>
-              <div className="text-[11px] text-slate-500">{s.escrowOrdersCount || 0} đơn đang xử lý/vận chuyển</div>
+              <div className="text-xs text-slate-500 flex items-center gap-1.5"><Clock size={14} className="text-slate-600" /> Tạm giữ chờ giao (Escrow)</div>
+              <div className="text-2xl font-semibold text-slate-900 tabular-nums">{fmtUSD(s.pendingEscrowNetUSD)}</div>
+              <div className="text-xs text-slate-500">{s.escrowOrdersCount || 0} đơn đang xử lý/vận chuyển</div>
             </div>
           </div>
 
@@ -155,17 +155,17 @@ export default function SellerFinancePanel() {
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="payout-bank" className="block font-bold text-slate-700 mb-1">Ngân hàng nhận *</label>
-                  <input id="payout-bank" required value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+                  <label htmlFor="payout-bank" className="block font-medium text-slate-700 mb-1">Ngân hàng nhận *</label>
+                  <input id="payout-bank" required value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} placeholder="VD: Vietcombank" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label htmlFor="payout-acc" className="block font-bold text-slate-700 mb-1">Số tài khoản *</label>
-                  <input id="payout-acc" required value={form.accountNo} onChange={(e) => setForm({ ...form, accountNo: e.target.value })} placeholder="001100..." className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm" />
+                  <label htmlFor="payout-acc" className="block font-medium text-slate-700 mb-1">Số tài khoản *</label>
+                  <input id="payout-acc" required value={form.accountNo} onChange={(e) => setForm({ ...form, accountNo: e.target.value })} placeholder="001100..." className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm" />
                 </div>
               </div>
               <div>
-                <label htmlFor="payout-holder" className="block font-bold text-slate-700 mb-1">Tên chủ tài khoản (không dấu) *</label>
-                <input id="payout-holder" required value={form.accountHolder} onChange={(e) => setForm({ ...form, accountHolder: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm uppercase" />
+                <label htmlFor="payout-holder" className="block font-medium text-slate-700 mb-1">Tên chủ tài khoản (không dấu) *</label>
+                <input id="payout-holder" required value={form.accountHolder} onChange={(e) => setForm({ ...form, accountHolder: e.target.value })} placeholder={user?.name ? user.name.toUpperCase() : 'NGUYEN VAN A'} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm uppercase" />
               </div>
               <div>
                 <label htmlFor="payout-note" className="block font-bold text-slate-700 mb-1">Ghi chú kỳ đối soát (tùy chọn)</label>
@@ -187,7 +187,7 @@ export default function SellerFinancePanel() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                     <tr>
                       <th className="p-3">Ngày tạo</th>
                       <th className="p-3">Tài khoản nhận</th>
@@ -225,7 +225,7 @@ export default function SellerFinancePanel() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                     <tr>
                       <th className="p-3">Mã đơn</th>
                       <th className="p-3">Thị trường</th>

@@ -41,7 +41,7 @@ export default function ProductQA({ productSlug }) {
         body: { question: newQ.trim() }
       });
       setNewQ('');
-      showToast(vi ? 'Đã gửi câu hỏi tới xưởng!' : 'Question sent to the workshop!');
+      showToast(vi ? 'Đã gửi câu hỏi tới xưởng.' : 'Question sent to the workshop.');
       await loadQuestions();
     } catch (err) {
       showToast(err.message, 'error');
@@ -125,7 +125,7 @@ export default function ProductQA({ productSlug }) {
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs italic text-slate-400">{vi ? 'Đang chờ xưởng phản hồi…' : 'Awaiting workshop reply…'}</p>
+                  <p className="text-xs text-slate-500">{vi ? 'Đang chờ xưởng phản hồi…' : 'Awaiting workshop reply…'}</p>
                 )}
               </div>
             ))}

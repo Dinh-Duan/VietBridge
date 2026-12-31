@@ -174,7 +174,7 @@ export default function SellerPortalPage({ section }) {
         }
       });
       await refreshSession();
-      showToast('Đã cập nhật hồ sơ & nhận diện xưởng!');
+      showToast('Đã cập nhật hồ sơ & nhận diện xưởng.');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -211,7 +211,7 @@ export default function SellerPortalPage({ section }) {
       if (prog && prog.totalWorkshops > 1 && !prog.allReady) {
         showToast(`Đã xác nhận bàn giao cho đơn ${order.orderNumber} (${prog.readyCount}/${prog.totalWorkshops} xưởng đã đóng gói).`);
       } else {
-        showToast(`Đơn ${order.orderNumber} đã chuyển sang "Đã đóng gói · Sẵn sàng giao vận"!`);
+        showToast(`Đơn ${order.orderNumber} đã chuyển sang "Đã đóng gói · Sẵn sàng giao vận".`);
       }
       await loadData();
     } catch (err) {
@@ -298,7 +298,7 @@ export default function SellerPortalPage({ section }) {
           method: 'PUT',
           body: payload
         });
-        showToast('Đã cập nhật thông tin sản phẩm!');
+        showToast('Đã cập nhật thông tin sản phẩm.');
       } else {
         await apiRequest('/api/products', {
           method: 'POST',
@@ -307,7 +307,7 @@ export default function SellerPortalPage({ section }) {
             sku: form.sku.trim() || undefined
           }
         });
-        showToast('Đã tạo sản phẩm xuất khẩu mới!');
+        showToast('Đã tạo sản phẩm xuất khẩu mới.');
       }
       setShowForm(false);
       setEditingId(null);
@@ -334,7 +334,7 @@ export default function SellerPortalPage({ section }) {
         method: 'PUT',
         body: { isActive: true }
       });
-      showToast(`Đã mở bán lại sản phẩm ${prod.sku}!`);
+      showToast(`Đã mở bán lại sản phẩm ${prod.sku}.`);
       await loadData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -361,12 +361,12 @@ export default function SellerPortalPage({ section }) {
   return (
     <div className="portal-content space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{sectionTitles[section]}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{sectionTitles[section]}</h1>
         <div className="flex flex-wrap items-center gap-2">
           {section === 'overview' && (user?._id || user?.id) && (
             <Link
               to={`/vi/workshops/${user._id || user.id}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
             >
               <ExternalLink size={14} /> Xem trước gian hàng
             </Link>
@@ -380,55 +380,50 @@ export default function SellerPortalPage({ section }) {
       </header>
 
       {section === 'overview' && (
-        <div className="space-y-6">
-          <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-4 grid grid-cols-1 gap-4">
-              <div className="card-glass p-5">
+        <div className="space-y-6 min-w-0">
+          <div className="grid gap-5 lg:grid-cols-12 min-w-0">
+            <div className="lg:col-span-4 grid grid-cols-1 gap-4 min-w-0">
+              <div className="card-glass p-5 min-w-0">
                 <div className="text-xs text-slate-500">Doanh thu của xưởng (không gồm đơn hủy)</div>
-                <div className="text-3xl font-extrabold text-brand-700 mt-1 tabular-nums">
+                <div className="text-3xl font-semibold text-[#944320] mt-1.5 tabular-nums">
                   ${Number(orderData.summary.totalSellerRevenueUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
-              <div className="card-glass p-5 grid grid-cols-3 gap-3">
-                <div>
+              <div className="card-glass p-5 grid grid-cols-3 gap-2 sm:gap-3 min-w-0">
+                <div className="min-w-0">
                   <div className="text-xs text-slate-500">SP đang bán</div>
-                  <div className="text-2xl font-extrabold text-slate-900 mt-1">{activeProductsCount}</div>
+                  <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">{activeProductsCount}</div>
                   {archivedProductsCount > 0 && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">({archivedProductsCount} ẩn)</div>
+                    <div className="text-xs text-slate-500 mt-0.5">({archivedProductsCount} ẩn)</div>
                   )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs text-slate-500">Đơn hợp lệ</div>
-                  <div className="text-2xl font-extrabold text-slate-900 mt-1">{validOrdersCount}</div>
+                  <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">{validOrdersCount}</div>
                   {cancelledOrdersCount > 0 && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">({cancelledOrdersCount} hủy)</div>
+                    <div className="text-xs text-slate-500 mt-0.5">({cancelledOrdersCount} hủy)</div>
                   )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs text-slate-500 inline-flex items-center gap-1"><Users size={12} /> Theo dõi</div>
-                  <div className="text-2xl font-extrabold text-amber-800 mt-1">{followerCount}</div>
+                  <div className="text-2xl font-semibold text-[#944320] mt-1 tabular-nums">{followerCount}</div>
                 </div>
               </div>
             </div>
 
-            <div className="lg:col-span-8 card-glass p-4">
-              <div className="text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1.5">
-                <Globe className="w-4 h-4 text-brand-600" /> Doanh thu xưởng theo thị trường xuất khẩu (USD)
+            <div className="lg:col-span-8 card-glass p-5 min-w-0 overflow-hidden">
+              <div className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2">
+                <Globe className="w-4 h-4 text-[#944320] shrink-0" /> Doanh thu xưởng theo thị trường xuất khẩu (USD)
               </div>
-              <Suspense fallback={<div role="status" style={{ height: 190 }}>Đang tải biểu đồ…</div>}>
-                <BarChartBox option={countryChartOption} height={190} />
+              <Suspense fallback={<div role="status" style={{ height: 196 }}>Đang tải biểu đồ…</div>}>
+                <BarChartBox option={countryChartOption} height={196} />
               </Suspense>
             </div>
           </div>
 
           <form onSubmit={handleSaveBio} className="card-glass p-5 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-extrabold text-slate-900">Hồ sơ, nhận diện & Chính sách MOQ của xưởng</h2>
-              {(user?._id || user?.id) && (
-                <Link to={`/vi/workshops/${user._id || user.id}`} className="text-brand-700 font-bold hover:underline inline-flex items-center gap-1">
-                  <Eye size={13} /> Mở xem trước gian hàng
-                </Link>
-              )}
+              <h2 className="text-sm font-semibold text-slate-900">Hồ sơ, nhận diện & Chính sách MOQ của xưởng</h2>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <div>
@@ -667,8 +662,8 @@ export default function SellerPortalPage({ section }) {
           </div>
 
           <div className="card-glass overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+            <table className="w-full min-w-[740px] text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
                   <th className="p-3">SKU / Mã HS</th>
                   <th className="p-3">Sản phẩm</th>
@@ -684,30 +679,37 @@ export default function SellerPortalPage({ section }) {
                   <tr><td colSpan={7} className="p-6 text-center text-slate-500">Không có sản phẩm phù hợp bộ lọc.</td></tr>
                 ) : filteredProducts.map((p) => (
                   <tr key={p._id} className="hover:bg-slate-50">
-                    <td className="p-3 font-mono">
-                      <div className="font-bold text-slate-900">{p.sku}</div>
-                      <div className="text-brand-700">HS {p.hsCode}</div>
+                    <td className="p-3 font-mono whitespace-nowrap">
+                      <div className="font-semibold text-slate-900">{p.sku}</div>
+                      <div className="text-[#944320]">HS {p.hsCode}</div>
                     </td>
                     <td className="p-3">
-                      <div className="font-bold text-slate-900">{p.name.vi}</div>
-                      <div className="text-slate-500">{p.name.en}</div>
+                      <div className="flex items-center gap-2.5">
+                        {p.images?.[0] && (
+                          <img src={p.images[0]} alt="" className="h-9 w-9 rounded-lg object-cover bg-stone-100 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900">{p.name.vi}</div>
+                          <div className="text-slate-500">{p.name.en}</div>
+                        </div>
+                      </div>
                     </td>
-                    <td className="p-3">
-                      <div className="font-bold text-brand-700">${p.priceUSD}</div>
+                    <td className="p-3 whitespace-nowrap tabular-nums">
+                      <div className="font-semibold text-[#944320]">${Number(p.priceUSD || 0).toFixed(2)}</div>
                       {p.tierPricing?.length > 0 && (
-                        <div className="text-[10px] text-slate-500">
-                          {p.tierPricing.map((t) => `${t.minQty}+: $${t.priceUSD}`).join(' · ')}
+                        <div className="text-xs text-slate-500">
+                          {p.tierPricing.map((t) => `${t.minQty}+: $${Number(t.priceUSD || 0).toFixed(2)}`).join(' · ')}
                         </div>
                       )}
                     </td>
-                    <td className="p-3 text-slate-600">
+                    <td className="p-3 text-slate-600 whitespace-nowrap tabular-nums">
                       {p.weightKg}kg ({p.dimensionsCm.length}×{p.dimensionsCm.width}×{p.dimensionsCm.height}cm)
                     </td>
-                    <td className="p-3">
-                      <div className="inline-flex items-center gap-2">
-                        <button type="button" onClick={() => quickUpdateStock(p, -5)} className="px-2 py-0.5 rounded bg-slate-200 font-bold">-5</button>
-                        <span className="font-bold w-8 text-center">{p.stock}</span>
-                        <button type="button" onClick={() => quickUpdateStock(p, 10)} className="px-2 py-0.5 rounded bg-brand-100 text-brand-800 font-bold">+10</button>
+                    <td className="p-3 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2 tabular-nums">
+                        <button type="button" onClick={() => quickUpdateStock(p, -5)} className="px-2 py-0.5 rounded bg-slate-200 font-medium">-5</button>
+                        <span className="font-semibold w-8 text-center">{p.stock}</span>
+                        <button type="button" onClick={() => quickUpdateStock(p, 10)} className="px-2 py-0.5 rounded bg-[#f6e7dc] text-[#944320] font-medium">+10</button>
                       </div>
                     </td>
                     <td className="p-3">
@@ -770,8 +772,8 @@ export default function SellerPortalPage({ section }) {
           </div>
 
           <div className="card-glass overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+            <table className="w-full min-w-[740px] text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
                   <th className="p-3">Mã đơn</th>
                   <th className="p-3">Thị trường / Hãng</th>
@@ -786,22 +788,22 @@ export default function SellerPortalPage({ section }) {
                   <tr><td colSpan={6} className="p-6 text-center text-slate-500">Không tìm thấy đơn hàng phù hợp.</td></tr>
                 ) : paginatedOrders.map((o) => (
                   <tr key={o._id} className="hover:bg-slate-50">
-                    <td className="p-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                    <td className="p-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
                       <div>{o.orderNumber}</div>
-                      {o.createdAt && <div className="text-[10px] font-normal text-slate-400">{new Date(o.createdAt).toLocaleDateString('vi-VN')}</div>}
+                      {o.createdAt && <div className="text-xs font-normal text-slate-400">{new Date(o.createdAt).toLocaleDateString('vi-VN')}</div>}
                     </td>
-                    <td className="p-3 font-semibold whitespace-nowrap">{o.destinationCountry} ({o.carrierName})</td>
+                    <td className="p-3 font-medium whitespace-nowrap">{o.destinationCountry} ({o.carrierName})</td>
                     <td className="p-3">
                       {o.sellerItems.map((it, idx) => (
                         <div key={idx}>{it.nameVi || it.nameEn} × {it.qty}</div>
                       ))}
                     </td>
-                    <td className="p-3 font-bold text-brand-700 whitespace-nowrap">${Number(o.sellerRevenueUSD || 0).toFixed(2)}</td>
+                    <td className="p-3 font-semibold text-[#944320] whitespace-nowrap tabular-nums">${Number(o.sellerRevenueUSD || 0).toFixed(2)}</td>
                     <td className="p-3">
                       <div className="space-y-1">
                         <div>{statusBadge(o.status)}</div>
                         {o.totalWorkshopsCount > 1 && ['paid', 'processing', 'packed'].includes(o.status) && (
-                          <div className="text-[10px] font-semibold text-slate-500">
+                          <div className="text-xs font-medium text-slate-500">
                             {o.readyWorkshopsCount || 0}/{o.totalWorkshopsCount} xưởng đã đóng gói
                           </div>
                         )}
@@ -810,7 +812,7 @@ export default function SellerPortalPage({ section }) {
                     <td className="p-3 whitespace-nowrap space-x-1.5">
                       {['paid', 'processing'].includes(o.status) && (
                         o.sellerReady ? (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-bold text-emerald-800">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-medium text-emerald-800">
                             <PackageCheck size={12} /> Xưởng đã bàn giao
                           </span>
                         ) : (
@@ -818,7 +820,7 @@ export default function SellerPortalPage({ section }) {
                             type="button"
                             disabled={readyBusyId === o._id}
                             onClick={() => handleMarkReadyToShip(o)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#944320] px-2.5 py-1 font-medium text-white hover:bg-[#7b371a] disabled:opacity-50"
                           >
                             <PackageCheck size={12} /> {readyBusyId === o._id ? 'Đang cập nhật…' : 'Sẵn sàng giao'}
                           </button>

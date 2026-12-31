@@ -69,7 +69,7 @@ export default function SellerInquiriesPanel() {
     <div className="portal-content space-y-5">
       <header className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
             <MessageSquareQuote className="text-amber-700" /> Yêu cầu báo giá sỉ (RFQ)
           </h1>
           <p className="text-xs text-slate-500 mt-1">Thương lượng giá lô nhỏ Micro-B2B trực tiếp với khách quốc tế.</p>
@@ -95,7 +95,7 @@ export default function SellerInquiriesPanel() {
               <article key={inq._id} className="card-glass p-5 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-extrabold text-slate-900">{inq.productName}</h2>
+                    <h2 className="text-sm font-semibold text-slate-900">{inq.productName}</h2>
                     <div className="text-slate-500">{inq.buyerName} ({inq.buyerEmail}) · Thị trường: <strong>{inq.destinationCountry}</strong></div>
                   </div>
                   <span className={`px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap ${meta.cls}`}>

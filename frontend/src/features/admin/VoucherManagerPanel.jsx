@@ -89,8 +89,8 @@ export default function VoucherManagerPanel() {
   return (
     <div className="card-glass p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-          <Tag className="w-4 h-4 text-brand-600" /> Quản lý mã ưu đãi (Voucher theo quốc gia)
+        <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <Tag className="w-4 h-4 text-[#1d4d3a]" /> Quản lý mã ưu đãi (Voucher theo quốc gia)
         </h3>
         <span className="text-xs text-slate-500">{vouchers.length} mã</span>
       </div>
@@ -134,8 +134,8 @@ export default function VoucherManagerPanel() {
       </form>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+        <table className="w-full min-w-[680px] text-left text-xs">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
             <tr>
               <th className="p-2.5">Mã</th>
               <th className="p-2.5">Loại / Giá trị</th>

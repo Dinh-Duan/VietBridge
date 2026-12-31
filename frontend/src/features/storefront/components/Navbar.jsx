@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Globe2, Heart, LogOut, MessageCircle, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
+import { ArrowRight, Globe2, Heart, LogOut, MessageCircle, Package, Scale, Search, ShoppingBag, UserRound } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
@@ -86,10 +86,10 @@ export default function Navbar() {
         <div className="shop-container flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 text-xs">
           <span className="hidden sm:block">{vi ? 'Từ làng nghề Việt Nam đến nhà bạn' : 'From Vietnamese makers to your door'}</span>
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
-            <label className="inline-flex items-center gap-1">
+            <label className="inline-flex items-center gap-1.5">
               <Globe2 size={14} aria-hidden="true" />
-              <span>{t.common.shipTo}</span>
-              <select aria-label={t.common.shipTo} value={country} onChange={(e) => setCountry(e.target.value)} className="max-w-32 bg-[#234332] py-0.5 font-semibold">
+              <span>{t.common.shipTo}:</span>
+              <select aria-label={t.common.shipTo} value={country} onChange={(e) => setCountry(e.target.value)} className="max-w-36 bg-[#234332] py-0.5 font-semibold">
                 {countries.length === 0 && <option value={country}>{country}</option>}
                 {countries.map((market) => <option key={market.code} value={market.code}>{market.name[lang]}</option>)}
               </select>
@@ -108,7 +108,7 @@ export default function Navbar() {
         </div>
       </div>
 
-      <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-3 py-3.5 md:grid-cols-[auto_1fr_auto] md:gap-5">
+      <div className="shop-container grid grid-cols-[1fr_auto] items-center gap-2.5 py-2.5 md:grid-cols-[auto_1fr_auto] md:gap-5 md:py-3.5">
         <Link to={prefix} className="inline-flex w-fit items-center" aria-label="VietBridge Export">
           <BrandLogo size={38} stacked />
         </Link>
@@ -189,17 +189,17 @@ export default function Navbar() {
           )}
           {user ? (
             <>
-              <Link to={`${prefix}/orders`} aria-label={t.nav.orders} className="flex items-center gap-1 hover:text-brand-700">
-                <UserRound size={19} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.orders}</span>
+              <Link to={`${prefix}/orders`} aria-label={t.nav.orders} className="flex items-center gap-1.5 p-1.5 hover:text-brand-700" title={t.nav.orders}>
+                <Package size={18} strokeWidth={1.6} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.orders}</span>
               </Link>
-              <Link to={`${prefix}/profile`} aria-label={vi ? 'Hồ sơ' : 'Profile'} className="hidden xl:inline text-xs font-bold text-brand-800 hover:underline">
-                {vi ? 'Hồ sơ' : 'Profile'}
+              <Link to={`${prefix}/profile`} aria-label={vi ? 'Hồ sơ' : 'Profile'} className="flex items-center gap-1.5 p-1.5 hover:text-brand-700" title={vi ? 'Hồ sơ' : 'Profile'}>
+                <UserRound size={18} strokeWidth={1.6} aria-hidden="true" /><span className="hidden xl:inline">{vi ? 'Hồ sơ' : 'Profile'}</span>
               </Link>
-              <button type="button" aria-label={t.nav.logout} onClick={() => logout().catch((err) => showToast(err.message, 'error'))} className="p-1 hover:text-brand-700"><LogOut size={18} /></button>
+              <button type="button" aria-label={t.nav.logout} onClick={() => logout().catch((err) => showToast(err.message, 'error'))} className="p-1.5 hover:text-brand-700"><LogOut size={18} strokeWidth={1.6} /></button>
             </>
           ) : (
-            <Link to={`${prefix}/auth`} aria-label={t.nav.login} className="flex items-center gap-1 hover:text-brand-700">
-              <UserRound size={19} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.login}</span>
+            <Link to={`${prefix}/auth`} aria-label={t.nav.login} className="flex items-center gap-1.5 p-1.5 hover:text-brand-700">
+              <UserRound size={18} strokeWidth={1.6} aria-hidden="true" /><span className="hidden lg:inline">{t.nav.login}</span>
             </Link>
           )}
           <Link to={`${prefix}/cart`} aria-label={`${t.nav.cart} (${cartCount})`} className="flex items-center gap-1 hover:text-brand-700">
@@ -209,8 +209,8 @@ export default function Navbar() {
         </div>
       </div>
 
-      <nav aria-label={vi ? 'Điều hướng cửa hàng' : 'Shop navigation'} className="border-t border-[#e9ede4] overflow-x-auto">
-        <div className="shop-container flex gap-4 sm:gap-6">
+      <nav aria-label={vi ? 'Điều hướng cửa hàng' : 'Shop navigation'} className="border-t border-[#e9ede4] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="shop-container flex gap-4 sm:gap-6 pr-4">
           <NavLink to={prefix} end className={navClass}>{t.nav.home}</NavLink>
           <NavLink to={`${prefix}/catalog`} end className={navClass}>{vi ? 'Tất cả sản phẩm' : 'All products'}</NavLink>
           <NavLink to={`${prefix}/workshops`} className={navClass}>{vi ? 'Xưởng & Làng nghề' : 'Workshops'}</NavLink>

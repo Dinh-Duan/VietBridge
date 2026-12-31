@@ -41,15 +41,15 @@ export function BrandLogo({
       {stacked ? (
         <span className="flex flex-col leading-none">
           <span
-            className={`text-[1.18rem] font-extrabold tracking-tight ${
+            className={`text-[1.125rem] font-semibold tracking-tight ${
               darkSurface ? 'text-white' : 'text-[#1F3D2E]'
             }`}
           >
             VietBridge
           </span>
           <span
-            className={`mt-1 text-[0.65rem] font-bold uppercase tracking-[0.22em] ${
-              darkSurface ? 'text-[#E5A93C]' : 'text-[#C88A1E]'
+            className={`mt-1 text-[0.6875rem] font-medium uppercase tracking-[0.14em] ${
+              darkSurface ? 'text-[#E5A93C]' : 'text-[#A36C12]'
             }`}
           >
             {subLabel}
@@ -58,15 +58,15 @@ export function BrandLogo({
       ) : (
         <span className="inline-flex items-baseline gap-1.5 leading-none">
           <span
-            className={`text-xl font-extrabold tracking-tight ${
+            className={`text-lg font-semibold tracking-tight ${
               darkSurface ? 'text-white' : 'text-[#1F3D2E]'
             }`}
           >
             VietBridge
           </span>
           <span
-            className={`${compactMobile ? 'hidden sm:inline' : 'inline'} text-xs font-bold uppercase tracking-[0.18em] ${
-              darkSurface ? 'text-[#E5A93C]' : 'text-[#C88A1E]'
+            className={`${compactMobile ? 'hidden sm:inline' : 'inline'} text-xs font-medium uppercase tracking-[0.12em] ${
+              darkSurface ? 'text-[#E5A93C]' : 'text-[#A36C12]'
             }`}
           >
             {subLabel}

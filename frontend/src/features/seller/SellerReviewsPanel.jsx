@@ -43,7 +43,7 @@ export default function SellerReviewsPanel() {
         method: 'PATCH',
         body: { text }
       });
-      showToast('Đã gửi phản hồi đánh giá tới khách mua!');
+      showToast('Đã gửi phản hồi đánh giá tới khách mua.');
       setDrafts((prev) => {
         const next = { ...prev };
         delete next[rev._id];
@@ -68,7 +68,7 @@ export default function SellerReviewsPanel() {
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
             <MessageSquareReply className="text-amber-700" /> Đánh giá sản phẩm & Phản hồi
           </h1>
           <p className="text-xs text-slate-500 mt-1">
