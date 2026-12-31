@@ -35,6 +35,7 @@ export function buildCanonicalPayload(order, docNumber, signedAtIso) {
 }
 
 export async function createSignedCustomsDocument(order) {
+  if (order.status === 'cancelled' || order.cancelledAt) throw new Error('Order cancelled.');
   const existing = await CustomsDocument.findOne({ orderId: order._id });
   if (existing) return existing;
 
@@ -288,11 +289,16 @@ export async function generateCustomsPdfBuffer(docRecord, baseUrl = 'http://loca
     }
     pdf.moveTo(340, ry + 2).lineTo(545, ry + 2).strokeColor('#0f3f31').stroke();
     pdf.font('Helvetica-Bold').fontSize(10).fillColor('#0f3f31');
-    pdf.text('TOTAL LANDED (USD):', 340, ry + 8);
+    pdf.text(docRecord.incoterms === 'DAP' ? 'PAID TODAY (USD):' : 'TOTAL LANDED (USD):', 340, ry + 8);
     pdf.text(`$${Number(docRecord.invoiceData.totalUSD).toFixed(2)}`, 460, ry + 8, { width: 85, align: 'right' });
     pdf.font('Helvetica').fontSize(8.5).fillColor('#475569');
     pdf.text(`Local Equivalent (${docRecord.currency}):`, 340, ry + 23);
     pdf.text(`${Number(docRecord.invoiceData.totalLocal).toLocaleString()} ${docRecord.currency}`, 445, ry + 23, { width: 100, align: 'right' });
+
+    if (docRecord.incoterms === 'DAP') {
+      const due = docRecord.invoiceData.importDutyUSD + docRecord.invoiceData.vatUSD;
+      pdf.text('Estimated due on arrival: USD ' + due.toFixed(2), 340, ry + 35);
+    }
 
     // Digital Signature Seal + QR Code
     const sigY = 620;

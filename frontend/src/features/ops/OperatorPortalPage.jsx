@@ -8,14 +8,15 @@ import ModalDialog from '../../components/ModalDialog.jsx';
 import OrderQueuePagination from './OrderQueuePagination.jsx';
 import useOrderQueue from './useOrderQueue.js';
 
-const STATUSES = ['paid', 'processing', 'packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered', 'cancelled'];
-const POST_PACKED_STATUSES = ['packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered'];
+const STATUSES = ['paid', 'processing', 'packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered', 'lost', 'cancel_requested', 'cancelled'];
 const CUSTOMS_STATUSES = ['customs_clearance', 'cleared'];
 const STATUS_LABELS = {
   paid: { vi: 'Đã thanh toán', en: 'Paid' },
   processing: { vi: 'Đang xử lý', en: 'Processing' },
   packed: { vi: 'Đã đóng gói', en: 'Packed' },
   customs_clearance: { vi: 'Đang thông quan', en: 'Customs clearance' },
+  lost: {vi:'Thất lạc',en:'Lost'},
+  cancel_requested: {vi:'Chờ duyệt hủy',en:'Cancellation requested'},
   cleared: { vi: 'Đã thông quan', en: 'Cleared' },
   in_transit: { vi: 'Đang vận chuyển', en: 'In transit' },
   delivered: { vi: 'Đã giao', en: 'Delivered' },
@@ -32,6 +33,8 @@ const STATUS_BADGE_CLASSES = {
   cleared: 'bg-teal-50 text-teal-800 border border-teal-200',
   in_transit: 'bg-sky-50 text-sky-800 border border-sky-200',
   delivered: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+  lost: 'bg-rose-50 text-rose-800 border border-rose-200',
+  cancel_requested: 'bg-amber-50 text-amber-900 border border-amber-200',
   cancelled: 'bg-rose-50 text-rose-800 border border-rose-200'
 };
 
@@ -64,7 +67,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     setDetailError('');
     setActiveOrder(order);
     setDetailForm({
-      status: order.status,
+      status: order.allowedNext[0],
       location: order.timeline?.[order.timeline.length - 1]?.location || 'VietBridge Export Hub (HCMC)',
       note: '',
       customsHours: String(order.customsHours ?? ''),
@@ -85,6 +88,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
       await apiRequest(`/api/orders/${activeOrder._id}/status`, {
         method: 'PATCH',
         body: {
+          expectedStatus: activeOrder.status,
           status: detailForm.status,
           location: detailForm.location.trim() || undefined,
           note: detailForm.note.trim() || undefined,
@@ -105,28 +109,39 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     }
   };
 
-  const handleCancelOrder = async (order) => {
-    const reason = window.prompt(
-      t(
-        `Nhập lý do hủy đơn ${order.orderNumber} (tồn kho sẽ được hoàn lại):`,
-        `Enter cancellation reason for ${order.orderNumber} (inventory will be restored):`
-      ),
-      t('Kiểm tra vận hành yêu cầu hủy', 'Cancelled per operational review')
-    );
-    if (reason === null) return;
+  const handleCancelOrder = async (order, decline = false) => {
+    const pending = order.cancellationMode === 'pending';
+    const checkStock = !decline && order.cancellationMode !== 'direct';
+    const reason = window.prompt((decline ? t('Lý do từ chối hủy', 'Reason for declining cancellation')
+      : t('Lý do hủy và hoàn tiền', 'Cancellation and refund reason')) + ' · ' + order.orderNumber);
+    if (!reason?.trim()) return;
+    if (checkStock && !window.confirm(order.orderNumber + ' · ' + t(
+      'Xác nhận toàn bộ kiện đã thu hồi, kiểm tra và đủ điều kiện nhập lại kho?',
+      'Confirm all goods were recovered, inspected and can be restocked?'))) return;
     try {
-      await apiRequest(`/api/orders/${order._id}/cancel`, {
-        method: 'POST',
-        body: { reason }
+      const result = await apiRequest('/api/orders/' + order._id + '/cancel', {
+        method:'POST',
+        body:{ reason, expectedStatus:order.status, inventoryConfirmed:checkStock,
+          ...(pending && { decision: decline ? 'decline' : 'approve', requestedAt: order.cancellation.requestedAt }) }
       });
-      showToast(t(
-        `Đã hủy đơn ${order.orderNumber} và hoàn tồn kho.`,
-        `Cancelled order ${order.orderNumber} and restored inventory.`
-      ));
+      showToast(
+        decline
+          ? (result.recoveryPending
+            ? t('Đã từ chối yêu cầu hủy; thông báo đang được gửi lại.', 'Request declined; notification retry queued.')
+            : t('Đã từ chối yêu cầu hủy.', 'Request declined.'))
+          : (result.recoveryPending
+            ? t('Đã hủy, đang đồng bộ kho và thông báo.', 'Cancelled, inventory and notice sync pending.')
+            : t('Đã hủy đơn.', 'Order cancelled.'))
+      );
+    } catch (err) { showToast(err.message, 'error'); }
+    finally { reload(); }
+  };
+
+  const retryDocuments = async order => {
+    try {
+      await apiRequest('/api/orders/' + order._id + '/retry-post-actions', {method:'POST'});
       reload();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    } catch (err) { showToast(err.message,'error'); }
   };
 
   return (
@@ -205,8 +220,9 @@ export default function OperatorPortalPage({ customsOnly = false }) {
             ) : (
               orders.map((o) => {
                 const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
-                const isTerminal = ['delivered', 'cancelled'].includes(o.status);
-                const canCancel = !isTerminal;
+                const isTerminal = !o.allowedNext?.length;
+                const canCancel = Boolean(o.cancellationMode);
+                const docPending = ['pending','failed'].includes(o.postCheckout?.documentStatus);
                 const wp = o.workshopProgress;
                 const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
                 return (
@@ -233,6 +249,14 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${badgeCls}`}>
                           {statusLabel(o.status)}
                         </span>
+                        {o.cancellationMode === 'pending' && <p className="max-w-48 whitespace-normal break-words font-semibold text-amber-800">{statusLabel('cancel_requested')} · {o.cancellation.reason}</p>}
+                        {o.cancellationMode === 'pending' && o.cancellation.recallResponses?.map(response => (
+                          <p key={response.sellerId} className="max-w-48 whitespace-normal break-words">
+                            {o.items.find(item => item.sellerId === response.sellerId)?.sellerName} · {response.canRecall
+                              ? t('Có thể thu hồi', 'Can recall') : t('Không thể thu hồi', 'Cannot recall')}
+                          </p>
+                        ))}
+                        {o.cancellation?.refundedAt && <p>{t('Đã hoàn','Refunded')} ${Number(o.cancellation.refundUSD || 0).toFixed(2)}</p>}
                         {wp && wp.totalWorkshops > 1 && ['paid', 'processing', 'packed'].includes(o.status) && (
                           <div className={`text-xs font-medium ${wp.allReady ? 'text-emerald-700' : 'text-amber-700'}`}>
                             {t(`${wp.readyCount}/${wp.totalWorkshops} xưởng đã đóng gói`, `${wp.readyCount}/${wp.totalWorkshops} workshops packed`)}
@@ -241,18 +265,21 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                       </div>
                     </td>
                     <td role="cell" className="portal-record-actions p-3">
-                      <div className="flex flex-wrap gap-1.5 lg:flex-nowrap lg:whitespace-nowrap">
+                      <div className="flex flex-wrap gap-1.5 lg:whitespace-nowrap">
                         <button
                           type="button"
                           disabled={isTerminal}
                           title={isTerminal
-                            ? t('Đơn ở trạng thái cuối không thể cập nhật thêm', 'Orders in a final status cannot be updated')
+                            ? t('Chưa có mốc tiếp theo khả dụng', 'No available transitions')
                             : t('Cập nhật mốc vận chuyển', 'Update shipment milestone')}
                           onClick={(event) => openDetailModal(o, event.currentTarget)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <SlidersHorizontal className="w-3.5 h-3.5" /> {t('Cập nhật', 'Update')}
                         </button>
+                        {o.status !== 'cancelled' && (docPending ?
+                          <button type="button" className="underline" onClick={() => retryDocuments(o)}>{t('Tạo lại chứng từ','Retry documents')}</button>
+                          : <>
                         <a
                           href={`/api/documents/${docNum}/pdf`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0d5c66] text-white font-medium hover:bg-[#094750]"
@@ -264,16 +291,17 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#0d5c66]/35 text-[#0d5c66] font-medium hover:bg-[#dff0f1]/60"
                         >
                           <ShieldCheck className="w-3.5 h-3.5" /> {t('Xác minh', 'Verify')}
-                        </Link>
+                        </Link></>)}
                         {canCancel && (
                           <button
                             type="button"
                             onClick={() => handleCancelOrder(o)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-medium hover:bg-rose-50"
                           >
-                            <Ban className="w-3.5 h-3.5" /> {t('Hủy', 'Cancel')}
+                            <Ban className="w-3.5 h-3.5" /> {o.cancellationMode === 'pending' ? t('Duyệt hủy','Approve cancellation') : t('Hủy', 'Cancel')}
                           </button>
                         )}
+                        {o.cancellationMode === 'pending' && <button type="button" onClick={() => handleCancelOrder(o,true)} className="rounded-lg border px-2 py-1">{t('Từ chối hủy','Decline cancellation')}</button>}
                       </div>
                     </td>
                   </tr>
@@ -321,18 +349,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                     </p>
                   )}
                 <select id="shipment-status" value={detailForm.status} onChange={(e) => setDetailForm({ ...detailForm, status: e.target.value })} className="w-full border rounded-xl px-3 py-2">
-                  {STATUSES.map((s) => {
-                    const blockedByWorkshops =
-                      activeOrder.workshopProgress?.totalWorkshops > 1 &&
-                      ['paid', 'processing'].includes(activeOrder.status) &&
-                      !activeOrder.workshopProgress.allReady &&
-                      POST_PACKED_STATUSES.includes(s);
-                    return (
-                      <option key={s} value={s} disabled={blockedByWorkshops}>
-                        {statusLabel(s)}{blockedByWorkshops ? t(' (chờ đủ xưởng bàn giao)', ' (awaiting workshop handovers)') : ''}
-                      </option>
-                    );
-                  })}
+                  {activeOrder.allowedNext.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}
                 </select>
               </div>
               <div className="sm:col-span-2">
@@ -341,7 +358,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="shipment-note" className="block text-xs font-bold mb-1">{t('Ghi chú vận hành', 'Operational note')}</label>
-                <input id="shipment-note" value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder={t('VD: Đã niêm phong kiện hàng và thông quan xuất khẩu', 'e.g. Shipment sealed and cleared for export')} className="w-full border rounded-xl px-3 py-2" />
+                <input required={detailForm.status === 'lost'} id="shipment-note" value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder={t('VD: Đã niêm phong kiện hàng và thông quan xuất khẩu', 'e.g. Shipment sealed and cleared for export')} className="w-full border rounded-xl px-3 py-2" />
               </div>
               <div>
                 <label htmlFor="shipment-customs-hours" className="block text-xs font-bold mb-1">{t('Số giờ thông quan', 'Customs hours')}</label>

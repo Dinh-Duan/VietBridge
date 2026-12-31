@@ -126,24 +126,24 @@ export default function DocumentVerification({ lang, t, basePath }) {
       {result && (
         <div
           className={`card-glass p-6 space-y-5 border-2 ${
-            result.verification.valid ? 'border-emerald-500' : 'border-rose-500'
+            !result.cancelled && result.verification.valid ? 'border-emerald-500' : 'border-rose-500'
           }`}
         >
           {/* Verification Verdict Banner */}
           <div
             className={`p-4 rounded-xl flex flex-wrap items-center justify-between gap-4 ${
-              result.verification.valid ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'
+              !result.cancelled && result.verification.valid ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'
             }`}
           >
             <div className="flex items-center gap-3">
-              {result.verification.valid ? (
+              {!result.cancelled && result.verification.valid ? (
                 <ShieldCheck className="w-10 h-10 text-emerald-600 shrink-0" />
               ) : (
                 <ShieldAlert className="w-10 h-10 text-rose-600 shrink-0" />
               )}
               <div>
                 <div className="font-extrabold text-lg">
-                  {result.verification.valid ? t.verify.valid : t.verify.invalid}
+                  {result.cancelled ? (vi ? 'Đơn đã hủy · Chứng từ không còn hiệu lực' : 'Order cancelled · Document void') : result.verification.valid ? t.verify.valid : t.verify.invalid}
                 </div>
                 <div className="text-xs opacity-80">
                   {vi ? 'Thuật toán:' : 'Algorithm:'} {result.verification.algorithm} • {vi ? `Đã xác minh ${result.document.verifiedCount} lần` : `Verified ${result.document.verifiedCount} times`}

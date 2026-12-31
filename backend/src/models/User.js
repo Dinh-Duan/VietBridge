@@ -17,6 +17,8 @@ const userSchema = new mongoose.Schema(
     country: { type: String, default: 'US' },
     timezone: { type: String, default: 'America/New_York' },
     shippingAddress: {
+      fullName: String,
+      country: { type: String, uppercase: true },
       street: { type: String, default: '' },
       city: { type: String, default: '' },
       postalCode: { type: String, default: '' },

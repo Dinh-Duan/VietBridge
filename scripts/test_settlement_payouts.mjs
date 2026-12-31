@@ -271,10 +271,16 @@ async function main() {
     }
   }, buyerCookie)).data.order;
 
-  // Deliver the order so it settles into Seller balance
-  await req(`/api/orders/${created._id}/status`, { method: 'PATCH', body: { status: 'in_transit', location: 'SGN' } }, opCookie);
-  await req(`/api/orders/${created._id}/status`, { method: 'PATCH', body: { status: 'delivered', location: 'NYC' } }, opCookie);
-
+  async function deliver(order) {
+    const url = '/api/orders/' + order._id;
+    const ready = await req(url + '/seller-ready', {method:'PATCH',body:{}}, sellerCookie);
+    if (ready.data.order?.status !== 'packed') throw new Error(JSON.stringify(ready.data));
+    for (const status of ['customs_clearance','cleared','in_transit','delivered']) {
+      const changed = await req(url + '/status', {method:'PATCH',body:{status}}, opCookie);
+      if (changed.data.order?.status !== status) throw new Error(JSON.stringify(changed.data));
+    }
+  }
+  await deliver(created);
   const finBeforeClaim = (await req('/api/payouts/seller/summary', {}, sellerCookie)).data.summary;
   // Buyer opens return claim for full order.totalUSD
   const claimRes = await req('/api/returns', {
@@ -417,7 +423,7 @@ async function main() {
         idempotencyKey: `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       }
     }, buyerCookie)).data.order;
-    await req(`/api/orders/${o2._id}/status`, { method: 'PATCH', body: { status: 'delivered', location: 'NYC' } }, opCookie);
+    await deliver(o2);
     return o2;
   }
 

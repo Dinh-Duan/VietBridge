@@ -1,4 +1,5 @@
 import express from 'express';
+import { withOrderLifecycleLock } from '../services/orderLifecycle.js';
 import Order from '../models/Order.js';
 import CustomsDocument from '../models/CustomsDocument.js';
 import {
@@ -10,6 +11,20 @@ import { recordAudit } from '../services/auditService.js';
 import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
 
 const router = express.Router();
+
+// Legacy seed orders have no post-checkout job. Do not bypass a failed job or issue after cancellation.
+async function issueLegacyDocument(id) {
+  return withOrderLifecycleLock(id, async () => {
+    const order = await Order.findById(id);
+    if (!order || order.status === 'cancelled' || order.cancelledAt ||
+        ['pending','failed'].includes(order.postCheckout?.documentStatus)) return null;
+    const doc = await createSignedCustomsDocument(order);
+    order.documentId = doc._id;
+    order.documentNumber = doc.docNumber;
+    await order.save();
+    return doc;
+  });
+}
 
 function canReadOrder(user, order) {
   return user.role === 'admin' || user.role === 'operator' ||
@@ -39,13 +54,9 @@ router.get('/order/:orderId', requireAuth, documentRoles, async (req, res) => {
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (!canReadOrder(req.user, order)) return res.status(403).json({ message: 'Access denied to this order document.' });
 
-    let doc = await CustomsDocument.findOne({ orderId: order._id });
-    if (!doc) {
-      doc = await createSignedCustomsDocument(order);
-      order.documentId = doc._id;
-      order.documentNumber = doc.docNumber;
-      await order.save();
-    }
+    if (order.status === 'cancelled') return res.status(410).json({message:'Order cancelled.'});
+    const doc = await CustomsDocument.findOne({orderId:order._id}) || await issueLegacyDocument(order._id);
+    if (!doc) return res.status(409).json({message:'Customs documents unavailable.'});
 
     res.json({ document: doc });
   } catch (err) {
@@ -64,13 +75,9 @@ router.get('/:docNumber/pdf', requireAuth, documentRoles, async (req, res) => {
     if (!order) return res.status(404).json({ message: 'Customs document not found' });
     if (!canReadOrder(req.user, order)) return res.status(403).json({ message: 'Access denied to this order document.' });
 
-    if (!doc) {
-      // Allow lookup by orderNumber suffix if an older seeded order hasn't been lazily signed yet
-      doc = await createSignedCustomsDocument(order);
-      order.documentId = doc._id;
-      order.documentNumber = doc.docNumber;
-      await order.save();
-    }
+    if (order.status === 'cancelled') return res.status(410).json({message:'Order cancelled.'});
+    if (!doc) doc = await issueLegacyDocument(order._id);
+    if (!doc) return res.status(409).json({message:'Customs documents unavailable.'});
 
     const clientBase = process.env.CLIENT_URL || 'http://localhost:5173';
     const pdfBuffer = await generateCustomsPdfBuffer(doc, clientBase);
@@ -95,10 +102,8 @@ router.get('/verify/:docNumber', optionalAuth, async (req, res) => {
       const orderNum = docNumber.replace(/^INV-/, 'VB-');
       const order = await Order.findOne({ orderNumber: orderNum });
       if (order) {
-        existing = await createSignedCustomsDocument(order);
-        order.documentId = existing._id;
-        order.documentNumber = existing.docNumber;
-        await order.save();
+        existing = await issueLegacyDocument(order._id);
+        if (!existing) return res.status(409).json({message:'Order cancelled or document not issued.'});
       }
     }
 
@@ -122,9 +127,8 @@ router.get('/verify/:docNumber', optionalAuth, async (req, res) => {
       }
     });
 
-    const order = req.user && req.user.role !== 'seller'
-      ? await Order.findById(result.doc.orderId).select('userId')
-      : null;
+    const order = await Order.findById(result.doc.orderId).select('userId status');
+    const cancelled = order?.status === 'cancelled';
     res.set('Cache-Control', 'private, no-store').json({
       document: {
         docNumber: result.doc.docNumber,
@@ -135,7 +139,8 @@ router.get('/verify/:docNumber', optionalAuth, async (req, res) => {
         verifiedCount: result.doc.verifiedCount
       },
       verification: result.verification,
-      canDownload: Boolean(order && canReadOrder(req.user, order))
+      cancelled,
+      canDownload: Boolean(req.user && !cancelled && order && canReadOrder(req.user, order))
     });
   } catch (err) {
     res.status(500).json({ message: err.message });

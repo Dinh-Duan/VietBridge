@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, CheckCircle2, FileDown, ShieldCheck, Package, MapPin, MessageCircle, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest, uploadImages } from '../../../utils/api.js';
@@ -17,6 +17,7 @@ const statuses = {
   cleared: ['Đã thông quan', 'Cleared customs', 'bg-teal-50 text-teal-800 border border-teal-200'],
   in_transit: ['Đang vận chuyển', 'In transit', 'bg-sky-50 text-sky-800 border border-sky-200'],
   delivered: ['Đã giao', 'Delivered', 'bg-emerald-50 text-emerald-800 border border-emerald-200'],
+  lost: ['Thất lạc','Lost','bg-rose-50 text-rose-800'],
   cancelled: ['Đã hủy', 'Cancelled', 'bg-rose-50 text-rose-800 border border-rose-200']
 };
 const ORDERS_PAGE_SIZE = 8;
@@ -24,6 +25,8 @@ const ORDERS_PAGE_SIZE = 8;
 const rfqStatuses = {
   open: ['Chờ báo giá', 'Open', 'bg-amber-100 text-amber-800'],
   quoted: ['Đã báo giá', 'Quoted', 'bg-sky-100 text-sky-800'],
+  expired: ['Đã hết hạn','Expired','bg-stone-100 text-stone-700'],
+  converted: ['Đã đặt hàng','Ordered','bg-emerald-100 text-emerald-800'],
   accepted: ['Đã chốt', 'Accepted', 'bg-emerald-100 text-emerald-800'],
   declined: ['Đã từ chối', 'Declined', 'bg-rose-100 text-rose-800']
 };
@@ -40,6 +43,7 @@ const orderFilterGroups = [
   ['processing', 'Đang xử lý', 'Processing'],
   ['shipping', 'Đang vận chuyển', 'In transit'],
   ['delivered', 'Đã giao', 'Delivered'],
+  ['lost', 'Thất lạc', 'Lost'],
   ['cancelled', 'Đã hủy', 'Cancelled']
 ];
 
@@ -51,10 +55,16 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
   const [returnsList, setReturnsList] = useState([]);
   const [inquiries, setInquiries] = useState([]);
-  const [activeSection, setActiveSection] = useState('orders');
-  const [orderSearch, setOrderSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [orderPage, setOrderPage] = useState(1);
+  // Keep filters with this history entry. A notification opens a clean order view.
+  const { state } = useLocation();
+  const { activeSection = 'orders', orderSearch = '', statusFilter = 'all' } = state?.orderView || {};
+  const changeView = (changes, order = '') => {
+    setParams(order ? { order } : {}, {
+      replace: true,
+      state: { orderView: { activeSection, orderSearch, statusFilter, ...changes } }
+    });
+  };
+  const uploadToken = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -74,15 +84,35 @@ export default function OrdersPage() {
     if (statusFilter === 'processing' && !['pending_payment', 'paid', 'processing', 'packed'].includes(o.status)) return false;
     if (statusFilter === 'shipping' && !['customs_clearance', 'cleared', 'in_transit'].includes(o.status)) return false;
     if (statusFilter === 'delivered' && o.status !== 'delivered') return false;
+    if (statusFilter === 'lost' && o.status !== 'lost') return false;
     if (statusFilter === 'cancelled' && o.status !== 'cancelled') return false;
     const q = orderSearch.trim().toLowerCase();
     if (!q) return true;
     const itemsText = (o.items || []).map((it) => `${it.nameVi} ${it.nameEn}`).join(' ');
     return `${o.orderNumber} ${o.destinationCountry} ${o.carrierName} ${itemsText}`.toLowerCase().includes(q);
   });
-  const selectedOrder = filteredOrders.find((order) => order.orderNumber === params.get('order'))
-    || orders.find((order) => order.orderNumber === params.get('order'))
-    || filteredOrders[0];
+  const selectedIndex = filteredOrders.findIndex(order => order.orderNumber === params.get('order'));
+  const selectedOrder = filteredOrders[Math.max(0, selectedIndex)];
+  const orderPage = Math.floor(Math.max(0,selectedIndex) / ORDERS_PAGE_SIZE) + 1;
+  const selectPage = page => {
+    const order = filteredOrders[(page-1)*ORDERS_PAGE_SIZE];
+    changeView({}, order?.orderNumber);
+  };
+  const selectedId = selectedOrder?._id;
+  useEffect(() => {
+    uploadToken.current++;
+    setCancelOpen(false);
+    setCancelReason('');
+    setReturnOpen(false);
+    setReturnUploading(false);
+    setReturnForm({reason:'damaged_in_transit', description:'', requestedRefundUSD:'', evidenceImages:[]});
+    setEvidenceLightbox(null);
+  }, [selectedId]);
+  useEffect(() => {
+    if (!loading && !error && params.has('order') && selectedIndex < 0) {
+      setParams(selectedOrder ? {order:selectedOrder.orderNumber} : {}, {replace:true, state});
+    }
+  }, [loading,error,params,selectedIndex,selectedOrder,setParams,state]);
   const orderReturns = selectedOrder
     ? returnsList.filter((r) => String(r.orderId) === String(selectedOrder._id))
     : [];
@@ -99,11 +129,12 @@ export default function OrdersPage() {
   const statusLabel = (status) => statuses[status]?.[vi ? 0 : 1] || status;
   const date = (value) => new Date(value).toLocaleDateString(vi ? 'vi-VN' : 'en-US', { dateStyle: 'medium' });
   const total = (order) => formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang);
-  const canCancel = selectedOrder && ['paid', 'processing', 'packed'].includes(selectedOrder.status);
-  const canConfirmDelivery = selectedOrder && ['in_transit', 'cleared'].includes(selectedOrder.status);
+  const requestOnly = selectedOrder?.cancellationMode === 'request';
+  const canCancel = requestOnly || selectedOrder?.cancellationMode === 'direct';
+  const canConfirmDelivery = selectedOrder?.status === 'in_transit' && remainingRefundableUSD > 0;
   const canReturn =
     selectedOrder &&
-    ['delivered', 'in_transit', 'cleared'].includes(selectedOrder.status) &&
+    ['delivered', 'in_transit', 'cleared','customs_clearance'].includes(selectedOrder.status) &&
     !hasActiveReturn &&
     remainingRefundableUSD >= 0.01;
 
@@ -127,25 +158,21 @@ export default function OrdersPage() {
     }
   };
 
-  const handleBuyAgain = () => {
-    if (!selectedOrder?.items?.length) return;
-    let added = 0;
-    for (const it of selectedOrder.items) {
-      const ok = addToCart({
-        _id: it.productId,
-        slug: it.slug || it.sku,
-        name: { en: it.nameEn, vi: it.nameVi },
-        priceUSD: it.unitPriceUSD,
-        stock: 99,
-        weightKg: it.weightKg,
-        hsCode: it.hsCode,
-        category: it.category,
-        sellerName: it.sellerName,
-        images: []
-      }, it.qty || 1);
-      if (ok) added += 1;
-    }
-    if (added > 0) navigate(`/${lang}/cart`);
+  const [buyingAgain,setBuyingAgain] = useState(false);
+  const handleBuyAgain = async () => {
+    if (!selectedOrder || buyingAgain) return;
+    setBuyingAgain(true);
+    try {
+      const products = await Promise.all(selectedOrder.items.map(it =>
+        apiRequest('/api/products/' + it.productId).then(d => d.product).catch(() => null)
+      ));
+      let added = 0;
+      products.forEach((product,index) => {
+        if (product?.isActive && product.stock > 0 && addToCart(product, selectedOrder.items[index].qty)) added++;
+      });
+      if (added !== products.length) showToast(vi ? 'Một số sản phẩm không còn khả dụng.' : 'Some items are unavailable.', 'error');
+      if (added) navigate('/'+lang+'/cart');
+    } finally { setBuyingAgain(false); }
   };
 
   const handleEvidenceUpload = async (e) => {
@@ -156,15 +183,17 @@ export default function OrdersPage() {
       showToast(vi ? 'Tối đa 4 ảnh bằng chứng.' : 'Maximum 4 evidence photos.', 'error');
       return;
     }
+    const token = ++uploadToken.current;
     setReturnUploading(true);
     try {
       const urls = await uploadImages(Array.from(selected).slice(0, remaining));
+      if (token !== uploadToken.current) return;
       setReturnForm((prev) => ({ ...prev, evidenceImages: [...prev.evidenceImages, ...urls].slice(0, 4) }));
       showToast(vi ? `Đã đính kèm ${urls.length} ảnh bằng chứng.` : `Attached ${urls.length} evidence photo(s).`);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
-      setReturnUploading(false);
+      if (token === uploadToken.current) setReturnUploading(false);
       e.target.value = '';
     }
   };
@@ -186,7 +215,7 @@ export default function OrdersPage() {
 
   const handleOpenReturn = async (e) => {
     e.preventDefault();
-    if (!selectedOrder || returnSaving) return;
+    if (!selectedOrder || returnSaving || returnOpen !== selectedId || returnUploading) return;
     setReturnSaving(true);
     try {
       await apiRequest('/api/returns', {
@@ -221,17 +250,7 @@ export default function OrdersPage() {
     }
   };
 
-  const checkoutAcceptedRfq = async (inq) => {
-    try {
-      const data = await apiRequest(`/api/products/${inq.productId}`);
-      const prod = data.product;
-      if (!prod) throw new Error(vi ? 'Không tìm thấy sản phẩm.' : 'Product not found.');
-      addToCart(prod, inq.requestedQty || 5);
-      navigate(`/${lang}/checkout?inquiryId=${encodeURIComponent(inq._id)}`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
+  const checkoutAcceptedRfq = inq => navigate('/' + lang + '/checkout?inquiryId=' + encodeURIComponent(inq._id));
 
   const respondRfq = async (inqId, decision) => {
     try {
@@ -245,14 +264,16 @@ export default function OrdersPage() {
 
   const handleCancelOrder = async (e) => {
     e.preventDefault();
-    if (!selectedOrder) return;
+    if (!selectedOrder || cancelling || cancelOpen !== selectedId) return;
     setCancelling(true);
     try {
-      await apiRequest(`/api/orders/${selectedOrder._id}/cancel`, {
+      const response = await apiRequest(`/api/orders/${selectedOrder._id}/cancel`, {
         method: 'POST',
-        body: { reason: cancelReason.trim() || (vi ? 'Khách hàng yêu cầu hủy' : 'Cancelled by buyer') }
+        body: { expectedStatus:selectedOrder.status, reason: cancelReason.trim() || (vi ? 'Khách hàng yêu cầu hủy' : 'Cancelled by buyer') }
       });
-      showToast(vi ? `Đã hủy đơn ${selectedOrder.orderNumber} và hoàn lại tồn kho.` : `Order ${selectedOrder.orderNumber} cancelled.`);
+      showToast(response.order.status === 'cancelled'
+        ? (vi ? 'Đơn đã hủy. Xem chi tiết hoàn tiền trong đơn.' : 'Cancelled. See refund details in your order.')
+        : (vi ? 'Đã gửi yêu cầu hủy tới vận hành.' : 'Cancellation sent for review.'));
       setCancelOpen(false);
       setCancelReason('');
       setAttempt((value) => value + 1);
@@ -269,9 +290,10 @@ export default function OrdersPage() {
     setLoading(true);
     setError(false);
     setOrders([]);
+    setReturnsList([]);
     Promise.all([
       apiRequest('/api/orders/mine', { signal: controller.signal }),
-      apiRequest('/api/returns/mine', { signal: controller.signal }).catch(() => ({ returns: [] })),
+      apiRequest('/api/returns/mine', { signal: controller.signal }),
       apiRequest('/api/inquiries/mine', { signal: controller.signal }).catch(() => ({ inquiries: [] }))
     ])
       .then(([ordData, retData, rfqData]) => {
@@ -303,7 +325,7 @@ export default function OrdersPage() {
     !selectedOrder.documentNumber &&
     ['pending', 'failed'].includes(selectedOrder.postCheckout?.documentStatus)
   );
-  const docNumber = !isDocPending && selectedOrder
+  const docNumber = !isDocPending && selectedOrder && selectedOrder.status !== 'cancelled'
     ? (selectedOrder.documentNumber || `INV-${selectedOrder.orderNumber.replace(/^VB-/, '')}`)
     : '';
 
@@ -312,10 +334,10 @@ export default function OrdersPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="shop-title text-4xl sm:text-5xl">{t.nav.orders}</h1>
         <div className="inline-flex rounded-xl border border-[#d9e0d5] bg-white p-1 text-xs font-bold">
-          <button type="button" onClick={() => setActiveSection('orders')} className={`rounded-lg px-3 py-1.5 ${activeSection === 'orders' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
+          <button type="button" onClick={() => changeView({ activeSection: 'orders' }, params.get('order'))} className={`rounded-lg px-3 py-1.5 ${activeSection === 'orders' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
             {vi ? `Đơn hàng (${orders.length})` : `Orders (${orders.length})`}
           </button>
-          <button type="button" onClick={() => setActiveSection('rfq')} className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${activeSection === 'rfq' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
+          <button type="button" onClick={() => changeView({ activeSection: 'rfq' }, params.get('order'))} className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${activeSection === 'rfq' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
             <MessageSquareQuote size={14} /> {vi ? `Báo giá sỉ (${inquiries.length})` : `Wholesale RFQs (${inquiries.length})`}
           </button>
         </div>
@@ -344,13 +366,16 @@ export default function OrdersPage() {
                   {vi ? 'Báo giá từ xưởng' : 'Workshop quote'}: <strong>${inq.quotedUnitPriceUSD}/sp</strong> ({vi ? 'tổng' : 'total'} <strong>${(inq.quotedUnitPriceUSD * inq.requestedQty).toFixed(2)}</strong>) · {inq.leadTimeDays} {vi ? 'ngày' : 'days'} {inq.sellerNote && `— ${inq.sellerNote}`}
                 </div>
               )}
+              {inq.expiresAt && <p className="text-xs">{vi ? 'Áp dụng một lần, hết hạn ' : 'Single use, expires '}{date(inq.expiresAt)}</p>}
+              {inq.incoterms === 'FOB' && <p>{vi ? 'Liên hệ xưởng để thỏa thuận FOB.' : 'Contact the workshop for FOB.'}</p>}
               {inq.status === 'quoted' && (
                 <div className="flex gap-2 pt-2">
-                  <button type="button" onClick={() => respondRfq(inq._id, 'accepted')} className="shop-button !py-1.5 text-xs">{vi ? 'Chấp nhận báo giá' : 'Accept quote'}</button>
+                  <button type="button" disabled={inq.incoterms === 'FOB'} onClick={() => respondRfq(inq._id, 'accepted')} className="shop-button !py-1.5 text-xs">{vi ? 'Chấp nhận báo giá' : 'Accept quote'}</button>
                   <button type="button" onClick={() => respondRfq(inq._id, 'declined')} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">{vi ? 'Từ chối' : 'Decline'}</button>
                 </div>
               )}
-              {inq.status === 'accepted' && (
+              {inq.status === 'converted' && <p className="font-mono text-sm">{inq.orderNumber}</p>}
+              {inq.status === 'accepted' && inq.incoterms !== 'FOB' && (
                 <div className="pt-2">
                   <button type="button" onClick={() => checkoutAcceptedRfq(inq)} className="shop-button !py-1.5 text-xs">
                     {vi ? 'Thanh toán theo giá sỉ đã chốt' : 'Checkout with negotiated price'}
@@ -378,7 +403,7 @@ export default function OrdersPage() {
             <input
               type="search"
               value={orderSearch}
-              onChange={(e) => { setOrderSearch(e.target.value); setOrderPage(1); }}
+              onChange={(e) => changeView({ orderSearch: e.target.value })}
               placeholder={vi ? 'Tìm mã đơn, quốc gia, sản phẩm…' : 'Search order #, country, item…'}
               className="shop-field !min-h-9 sm:w-64"
             />
@@ -387,7 +412,7 @@ export default function OrdersPage() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => { setStatusFilter(key); setOrderPage(1); }}
+                  onClick={() => changeView({ statusFilter: key })}
                   className={`rounded-full px-3 py-1 font-medium transition ${
                     statusFilter === key
                       ? 'bg-[#234332] text-white'
@@ -405,8 +430,8 @@ export default function OrdersPage() {
             const safePage = Math.min(orderPage, totalPages);
             const pagedOrders = filteredOrders.slice((safePage - 1) * ORDERS_PAGE_SIZE, safePage * ORDERS_PAGE_SIZE);
             return (
-          <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="min-w-0 lg:col-span-5 space-y-3">
             {filteredOrders.length === 0 ? (
               <div className="shop-panel p-6 text-center text-xs text-slate-500">
                 {vi ? 'Không tìm thấy đơn hàng phù hợp bộ lọc.' : 'No orders match the current filter.'}
@@ -420,7 +445,7 @@ export default function OrdersPage() {
                       type="button"
                       key={o._id}
                       aria-pressed={selectedOrder?._id === o._id}
-                      onClick={() => setParams({ order: o.orderNumber }, { replace: true })}
+                      onClick={() => changeView({}, o.orderNumber)}
                       className={`shop-panel block w-full p-4 text-left transition ${
                         selectedOrder?._id === o._id ? '!border-[#234c38] ring-1 ring-[#234c38]' : 'hover:!border-[#234c38]/60'
                       }`}
@@ -452,7 +477,7 @@ export default function OrdersPage() {
                       <button
                         type="button"
                         disabled={safePage <= 1}
-                        onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+                        onClick={() => selectPage(safePage - 1)}
                         className="rounded-lg border border-[#d9e0d5] px-2.5 py-1 font-medium hover:bg-[#f4f7f1] disabled:opacity-40"
                       >
                         {vi ? 'Trước' : 'Prev'}
@@ -461,7 +486,7 @@ export default function OrdersPage() {
                       <button
                         type="button"
                         disabled={safePage >= totalPages}
-                        onClick={() => setOrderPage((p) => Math.min(totalPages, p + 1))}
+                        onClick={() => selectPage(safePage + 1)}
                         className="rounded-lg border border-[#d9e0d5] px-2.5 py-1 font-medium hover:bg-[#f4f7f1] disabled:opacity-40"
                       >
                         {vi ? 'Sau' : 'Next'}
@@ -474,7 +499,7 @@ export default function OrdersPage() {
           </div>
 
           {selectedOrder && (
-            <section className="shop-panel space-y-5 p-5 lg:col-span-7">
+            <section className="shop-panel min-w-0 space-y-5 p-4 sm:p-5 lg:col-span-7 [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div>
                   <div className="text-xs text-slate-500">{vi ? 'Theo dõi đơn hàng' : 'Shipment tracking'}</div>
@@ -486,6 +511,14 @@ export default function OrdersPage() {
                 </div>
               </div>
 
+              {selectedOrder.cancellationMode === 'pending' && <p role="status">{vi ? 'Đang chờ vận hành duyệt hủy.' : 'Cancellation under review.'}</p>}
+              {selectedOrder.cancellation?.state === 'declined' && <p>{vi ? 'Từ chối hủy · ' : 'Cancellation declined · '}{selectedOrder.cancellation.decisionNote}</p>}
+              {selectedOrder.status === 'cancelled' && (
+                <div className="rounded-xl bg-stone-100 p-4 text-sm">
+                  <p>{selectedOrder.cancellation?.reason || selectedOrder.timeline.at(-1)?.note}</p>
+                  {selectedOrder.cancellation?.refundedAt && <strong>{vi ? 'Đã hoàn tiền mô phỏng' : 'Simulated refund completed'} · USD {Number(selectedOrder.cancellation.refundUSD || 0).toFixed(2)}</strong>}
+                </div>
+              )}
               {destCfg && (
                 <Suspense fallback={<p role="status" className="text-sm text-slate-600">{t.common.loading}</p>}>
                   <RouteMap
@@ -504,7 +537,7 @@ export default function OrdersPage() {
                 </h3>
                 <div className="divide-y divide-slate-100 text-xs">
                   {selectedOrder.items.map((it, idx) => (
-                    <div key={idx} className="py-2 flex items-center justify-between gap-2">
+                    <div key={idx} className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         {it.slug ? (
                           <Link to={`/${lang}/products/${it.slug}`} className="font-bold text-slate-900 hover:text-brand-700 hover:underline">
@@ -515,7 +548,7 @@ export default function OrdersPage() {
                         )}
                         <div className="text-slate-500">HS {it.hsCode} • {it.sellerName} ({it.originProvince})</div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center justify-between gap-3 shrink-0">
                         {selectedOrder.status === 'delivered' && it.slug && (
                           <Link to={`/${lang}/products/${it.slug}#product-reviews`} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100">
                             <Star size={11} /> {vi ? 'Đánh giá' : 'Review'}
@@ -559,7 +592,7 @@ export default function OrdersPage() {
                       : (vi ? 'Đang tạo chứng từ · Tải lại trạng thái' : 'Generating documents · Refresh')}
                   </button>
                 ) : null}
-                <button type="button" onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
+                <button type="button" disabled={buyingAgain} onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
                 {selectedOrder.items?.[0]?.sellerId && (
                   <Link
                     to={`/${lang}/messages?sellerId=${encodeURIComponent(selectedOrder.items[0].sellerId)}${selectedOrder.items[0].productId ? `&productId=${encodeURIComponent(selectedOrder.items[0].productId)}` : ''}`}
@@ -583,9 +616,11 @@ export default function OrdersPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const suggested = Math.min(remainingRefundableUSD, Number(selectedOrder.subtotalUSD || remainingRefundableUSD));
-                      setReturnForm((f) => ({ ...f, requestedRefundUSD: suggested.toFixed(2) }));
-                      setReturnOpen((v) => !v);
+                      const suggested = selectedOrder.status === 'delivered'
+                        ? Math.min(remainingRefundableUSD, Number(selectedOrder.subtotalUSD || remainingRefundableUSD))
+                        : remainingRefundableUSD;
+                      setReturnForm((f) => ({ ...f, reason: selectedOrder.status === 'in_transit' ? 'shipment_issue' : selectedOrder.status === 'delivered' ? 'damaged_in_transit' : 'customs_issue', requestedRefundUSD: suggested.toFixed(2) }));
+                      setReturnOpen((v) => v ? false : selectedId);
                     }}
                     className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50"
                   >
@@ -598,10 +633,10 @@ export default function OrdersPage() {
                 {canCancel && (
                   <button
                     type="button"
-                    onClick={() => setCancelOpen((v) => !v)}
+                    onClick={() => setCancelOpen((v) => v ? false : selectedId)}
                     className="shop-button-outline !border-rose-300 !text-rose-700 hover:!bg-rose-50"
                   >
-                    {vi ? 'Hủy đơn hàng' : 'Cancel order'}
+                    {requestOnly ? (vi ? 'Yêu cầu hủy' : 'Request cancellation') : (vi ? 'Hủy đơn hàng' : 'Cancel order')}
                   </button>
                 )}
               </div>
@@ -684,15 +719,18 @@ export default function OrdersPage() {
                   })}
                 </div>
               )}
-              {returnOpen && canReturn && (
+              {returnOpen === selectedId && canReturn && (
                 <form onSubmit={handleOpenReturn} className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3 text-sm">
                   <h4 className="font-bold text-amber-950">{vi ? 'Gửi yêu cầu đổi trả / hoàn tiền' : 'Open a return / refund request'}</h4>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <select value={returnForm.reason} onChange={(e) => setReturnForm({ ...returnForm, reason: e.target.value })} className="shop-field">
+                      {selectedOrder.status === 'in_transit' && <option value="shipment_issue">{vi ? 'Thất lạc hoặc sự cố vận chuyển' : 'Lost parcel or shipping issue'}</option>}
+                      {selectedOrder.status === 'delivered' && <>
                       <option value="damaged_in_transit">{vi ? 'Hư hỏng khi vận chuyển' : 'Damaged in transit'}</option>
                       <option value="wrong_item">{vi ? 'Giao sai sản phẩm' : 'Wrong item'}</option>
                       <option value="not_as_described">{vi ? 'Không đúng mô tả' : 'Not as described'}</option>
                       <option value="missing_parts">{vi ? 'Thiếu món / phụ kiện' : 'Missing parts'}</option>
+                      </>}
                       <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>
                     </select>
                     <input type="number" step="0.01" min="0.01" max={remainingRefundableUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} placeholder={vi ? `Số tiền đề nghị hoàn (tối đa $${remainingRefundableUSD.toFixed(2)})` : `Requested refund (max $${remainingRefundableUSD.toFixed(2)})`} className="shop-field" />
@@ -739,10 +777,11 @@ export default function OrdersPage() {
                   </div>
                 </form>
               )}
-              {cancelOpen && canCancel && (
+              {cancelOpen === selectedId && canCancel && (
                 <form onSubmit={handleCancelOrder} className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 space-y-3 text-sm">
                   <p className="font-semibold text-rose-900">
-                    {vi ? `Xác nhận hủy đơn ${selectedOrder.orderNumber}? Tồn kho sẽ được hoàn tự động.` : `Cancel order ${selectedOrder.orderNumber}? Stock will be restored.`}
+                    {requestOnly ? (vi ? 'Gửi yêu cầu hủy để vận hành kiểm tra kiện hàng' : 'Request a parcel check and cancellation')
+                      : (vi ? 'Xác nhận hủy và hoàn khoản đã trả' : 'Confirm cancellation and refund')} · {selectedOrder.orderNumber}
                   </p>
                   <input
                     value={cancelReason}
@@ -752,7 +791,7 @@ export default function OrdersPage() {
                   />
                   <div className="flex gap-2">
                     <button type="submit" disabled={cancelling} className="shop-button !bg-rose-700 !border-rose-700 hover:!bg-rose-800">
-                      {cancelling ? (vi ? 'Đang hủy…' : 'Cancelling…') : (vi ? 'Xác nhận hủy' : 'Confirm cancel')}
+                      {cancelling ? (vi ? 'Đang hủy…' : 'Cancelling…') : requestOnly ? (vi ? 'Gửi yêu cầu' : 'Send request') : (vi ? 'Xác nhận hủy' : 'Confirm cancel')}
                     </button>
                     <button type="button" onClick={() => setCancelOpen(false)} className="shop-button-outline">
                       {vi ? 'Đóng' : 'Keep order'}

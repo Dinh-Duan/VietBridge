@@ -13,6 +13,8 @@ const STATUS_LABELS = {
   processing: { vi: 'Đang xử lý', en: 'Processing' },
   packed: { vi: 'Đã đóng gói', en: 'Packed' },
   customs_clearance: { vi: 'Đang thông quan', en: 'Customs clearance' },
+  lost: {vi:'Thất lạc',en:'Lost'},
+  cancel_requested: {vi:'Chờ duyệt hủy',en:'Cancellation requested'},
   cleared: { vi: 'Đã thông quan', en: 'Customs cleared' },
   in_transit: { vi: 'Đang vận chuyển', en: 'In transit' },
   delivered: { vi: 'Đã giao', en: 'Delivered' },
@@ -28,6 +30,8 @@ const STATUS_BADGE_CLASSES = {
   cleared: 'bg-teal-50 text-teal-800 border border-teal-200',
   in_transit: 'bg-sky-50 text-sky-800 border border-sky-200',
   delivered: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+  lost: 'bg-rose-50 text-rose-800 border border-rose-200',
+  cancel_requested: 'bg-amber-50 text-amber-900 border border-amber-200',
   cancelled: 'bg-rose-50 text-rose-800 border border-rose-200'
 };
 
@@ -157,7 +161,8 @@ export default function AdminOperationsPanel() {
                       minimumFractionDigits: decimals,
                       maximumFractionDigits: decimals
                     });
-                    const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
+                    const displayStatus = o.cancellationMode === 'pending' ? 'cancel_requested' : o.status;
+                    const badgeCls = STATUS_BADGE_CLASSES[displayStatus] || 'bg-slate-100 text-slate-700';
                     return (
                       <tr key={o._id} role="row" className="portal-record hover:bg-slate-50">
                         <td role="cell" className="portal-record-primary p-3">
@@ -176,18 +181,30 @@ export default function AdminOperationsPanel() {
                         </td>
                         <td role="cell" className="p-3 font-semibold text-[#1d4d3a] tabular-nums lg:whitespace-nowrap">
                           <span className="portal-record-label">{t('Tổng đơn', 'Order total')}</span>
-                          ${Number(o.totalUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          <div className="text-xs font-normal text-slate-500">{localFormatted} {o.currency}</div>
+                          {Number(o.refundedUSD || 0) > 0 ? (
+                            <div className="space-y-0.5">
+                              <div>{t('Đã thu', 'Collected')} ${Number(o.totalUSD || 0).toFixed(2)}</div>
+                              <div className="text-[11px] font-medium text-rose-700">
+                                {t('Đã hoàn', 'Refunded')} ${Number(o.refundedUSD).toFixed(2)} · {t('Còn', 'Net')} ${Number(o.netUSD ?? Math.max(0, o.totalUSD - o.refundedUSD)).toFixed(2)}
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              ${Number(o.totalUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              <div className="text-xs font-normal text-slate-500">{localFormatted} {o.currency}</div>
+                            </>
+                          )}
                         </td>
                         <td role="cell" className="portal-record-status p-3 lg:whitespace-nowrap">
                           <span className={`px-2.5 py-0.5 rounded-full font-medium ${badgeCls}`}>
-                            {statusLabel(o.status)}
+                            {statusLabel(displayStatus)}
                           </span>
                         </td>
                         <td role="cell" className="portal-record-actions p-3">
+                          {o.status === 'cancelled' || ['pending','failed'].includes(o.postCheckout?.documentStatus) ? '—' :
                           <a href={`/api/documents/${docNum}/pdf`} className="inline-flex items-center gap-1 font-medium text-[#1d4d3a] hover:underline">
                             <FileDown size={13} /> PDF
-                          </a>
+                          </a>}
                         </td>
                       </tr>
                     );

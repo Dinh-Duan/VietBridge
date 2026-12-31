@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import Order from '../models/Order.js';
+import {getRefundedCentsByOrderIds, toCents, fromCents} from '../services/settlementService.js';
 import express from 'express';
 import AffiliatePartner from '../models/AffiliatePartner.js';
 import AffiliateClick from '../models/AffiliateClick.js';
@@ -80,6 +82,25 @@ router.get('/', requireAuth, requireRoles('admin'), async (_req, res) => {
       AffiliatePartner.find().sort({ revenueUSD: -1, createdAt: -1 }).lean(),
       AffiliateClick.find().sort({ createdAt: -1 }).limit(30).lean()
     ]);
+
+    // Keep historical gross counters, derive eligible credits from the refund ledger.
+    const credited = await Order.find({affiliateCode:{$gt:''}, 'postCheckout.affiliateRecorded':true})
+      .select('status subtotalUSD totalUSD affiliateCode affiliateCommissionUSD').lean();
+    const refunds = await getRefundedCentsByOrderIds(credited.map(o => o._id));
+    const byCode = new Map(partners.map(p => {
+      p.gross = { conversions:p.conversions, revenueUSD:p.revenueUSD, commissionUSD:p.commissionUSD };
+      return [p.code,p];
+    }));
+    for (const o of credited) {
+      const p = byCode.get(o.affiliateCode);
+      if (!p) continue;
+      const ratio = o.status === 'cancelled' ? 1 :
+        Math.min(1, (refunds.get(String(o._id)) || 0) / Math.max(1,toCents(o.totalUSD)));
+      if (ratio === 1) p.conversions = Math.max(0, p.conversions - 1);
+      p.revenueUSD = fromCents(Math.max(0,toCents(p.revenueUSD) - Math.round(toCents(o.subtotalUSD)*ratio)));
+      p.commissionUSD = fromCents(Math.max(0,toCents(p.commissionUSD) - Math.round(toCents(o.affiliateCommissionUSD)*ratio)));
+    }
+    partners.sort((x,y)=>y.revenueUSD-x.revenueUSD);
 
     const summary = partners.reduce(
       (acc, p) => ({

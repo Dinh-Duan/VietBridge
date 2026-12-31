@@ -969,6 +969,10 @@ export async function runSeed({ force = false } = {}) {
       totalLocal,
       shippingToOrderRatio,
       status,
+      ...(isCancelled && {
+        cancelledAt: timeline.at(-1).timestamp,
+        cancellation: {state:'completed', refundUSD: totalUSD, refundedAt: timeline.at(-1).timestamp}
+      }),
       customsHours: isCancelled ? 0 : customsHours,
       transitHours: isCancelled ? 0 : transitHours,
       timeline,
@@ -984,7 +988,7 @@ export async function runSeed({ force = false } = {}) {
         }),
         integrityVerified: true,
         paidAt: createdAt,
-        status: isCancelled ? 'failed' : 'succeeded'
+        status: 'succeeded'
       },
       utm: { source: utm.source, medium: utm.medium, campaign: utm.campaign },
       createdAt,
@@ -1348,7 +1352,7 @@ export async function runSeed({ force = false } = {}) {
         rating: tpl.rating,
         title: tpl.title,
         comment: tpl.comment,
-        verifiedPurchase: rIdx === 0,
+        verifiedPurchase: insertedOrders.some(o => o.status === 'delivered' && String(o.userId) === String(u._id) && o.items.some(i => String(i.productId) === String(prod._id))),
         createdAt: new Date(nowMs - Math.floor(rng() * 60 * 24 * 3600 * 1000))
       });
     }

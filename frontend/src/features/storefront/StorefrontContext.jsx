@@ -56,9 +56,12 @@ export function StorefrontProvider({ children }) {
   const [countries, setCountries] = useState([]);
   const [fx, setFx] = useState(null);
   const [utm, setUtm] = useState(() => captureUtmParams());
+  // Provider remounts on account change. Never attach an unowned legacy cart to another buyer.
+  const cartKey = 'vb_cart:' + (user?.id || 'guest');
+  const savedKey = 'vb_saved_for_later:' + (user?.id || 'guest');
   const [cart, setCart] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('vb_cart') || '[]');
+      const saved = JSON.parse(localStorage.getItem(cartKey) || '[]');
       return Array.isArray(saved)
         ? saved.filter((item) => item?.productId && item.name && Number.isFinite(Number(item.priceUSD)) && Number(item.qty) >= 1)
             .map((item) => ({
@@ -73,7 +76,7 @@ export function StorefrontProvider({ children }) {
   });
   const [savedForLater, setSavedForLater] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('vb_saved_for_later') || '[]');
+      const saved = JSON.parse(localStorage.getItem(savedKey) || '[]');
       return Array.isArray(saved)
         ? saved.filter((item) => item?.productId && item.name && Number.isFinite(Number(item.priceUSD)))
         : [];
@@ -170,7 +173,7 @@ export function StorefrontProvider({ children }) {
             });
           }
           const next = [...seen.values()];
-          localStorage.setItem('vb_cart', JSON.stringify(next));
+          localStorage.setItem(cartKey, JSON.stringify(next));
           return next;
         });
 
@@ -195,7 +198,7 @@ export function StorefrontProvider({ children }) {
             });
           }
           const next = [...seen.values()];
-          localStorage.setItem('vb_saved_for_later', JSON.stringify(next));
+          localStorage.setItem(savedKey, JSON.stringify(next));
           return next;
         });
 
@@ -433,11 +436,11 @@ export function StorefrontProvider({ children }) {
 
   // Persist cart & saved-for-later
   useEffect(() => {
-    localStorage.setItem('vb_cart', JSON.stringify(cart));
+    localStorage.setItem(cartKey, JSON.stringify(cart));
   }, [cart]);
 
   useEffect(() => {
-    localStorage.setItem('vb_saved_for_later', JSON.stringify(savedForLater));
+    localStorage.setItem(savedKey, JSON.stringify(savedForLater));
   }, [savedForLater]);
 
   // Dynamic Client-side International SEO (hreflang) sync on navigation
@@ -516,7 +519,7 @@ export function StorefrontProvider({ children }) {
         if (existing) {
           return prev.map((i) =>
             i.productId === product._id
-              ? { ...i, stock: product.stock, qty: Math.min(limit, i.qty + added), selected: true }
+              ? { ...i, stock: product.stock, name:product.name, priceUSD:product.priceUSD, tierPricing:product.tierPricing, image:product.images?.[0] || '', qty: Math.min(limit, i.qty + added), selected: true }
               : i
           );
         }

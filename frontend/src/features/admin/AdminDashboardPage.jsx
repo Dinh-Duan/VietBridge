@@ -210,9 +210,9 @@ export default function AdminDashboardPage({ activeTab }) {
       ],
       [],
       [t('Chỉ số KPI', 'KPI Metric'), t('Giá trị', 'Value'), t('Cỡ mẫu / Ghi chú', 'Sample Size / Notes')],
-      [t('Doanh thu xuất khẩu (USD)', 'Export revenue (USD)'), data.kpis.totalRevenueUSD, t(`${data.kpis.totalOrders} đơn hợp lệ`, `${data.kpis.totalOrders} valid orders`)],
-      [t('Số đơn xuất khẩu', 'Export orders'), data.kpis.totalOrders, t('Không tính đơn hủy', 'Excludes cancelled orders')],
-      [t('Giá trị đơn TB (USD)', 'Avg order value (USD)'), data.kpis.avgOrderValueUSD, 'AOV'],
+      [t('Doanh thu xuất khẩu ròng (USD)', 'Net export revenue (USD)'), data.kpis.totalRevenueUSD, t(`${data.kpis.totalOrders} đơn hợp lệ (sau hoàn tiền)`, `${data.kpis.totalOrders} valid orders (after refunds)`)],
+      [t('Số đơn xuất khẩu', 'Export orders'), data.kpis.totalOrders, t('Không tính đơn hủy và thất lạc', 'Excludes cancelled and lost orders')],
+      [t('Giá trị đơn TB (USD)', 'Avg order value (USD)'), data.kpis.avgOrderValueUSD, t('AOV theo doanh thu ròng', 'AOV based on net revenue')],
       [t('Thông quan thực đo (giờ)', 'Actual customs clearance (hrs)'), fmtNullable(data.kpis.actualCustomsHours, 'h'), t(`n = ${data.kpis.measuredCustomsOrders ?? 0} đơn đủ mốc customs_clearance → cleared`, `n = ${data.kpis.measuredCustomsOrders ?? 0} orders with customs_clearance → cleared timestamps`)],
       [t('Thông quan ước tính báo giá (giờ)', 'Quoted customs estimate (hrs)'), `${data.kpis.estimatedCustomsHours ?? data.kpis.avgCustomsHours}h`, t('Ước tính lúc đặt', 'Estimated at checkout')],
       [t('Vận chuyển thực đo (ngày)', 'Actual transit time (days)'), fmtNullable(data.kpis.actualTransitDays, dayUnit), t(`n = ${data.kpis.measuredTransitOrders ?? 0} đơn đủ mốc in_transit → delivered`, `n = ${data.kpis.measuredTransitOrders ?? 0} orders with in_transit → delivered timestamps`)],
@@ -738,14 +738,23 @@ export default function AdminDashboardPage({ activeTab }) {
                   <div className="text-xl font-semibold text-[#1d4d3a] mt-1.5 tabular-nums">
                     ${Number(data.kpis.totalRevenueUSD || 0).toLocaleString(locale)}
                   </div>
+                  <div className="text-xs text-slate-500 mt-1">
+                    {t('Ròng sau hoàn tiền', 'Net after refunds')}
+                  </div>
                 </div>
                 <div className="card-glass p-4">
                   <div className="text-xs font-medium text-slate-500">{t('Đơn xuất khẩu', 'Export orders')}</div>
                   <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">{data.kpis.totalOrders}</div>
+                  <div className="text-xs text-slate-500 mt-1">
+                    {t('Không tính đơn hủy & thất lạc', 'Excludes cancelled & lost')}
+                  </div>
                 </div>
                 <div className="card-glass p-4">
                   <div className="text-xs font-medium text-slate-500">{t('Giá trị đơn TB (AOV)', 'Avg order value (AOV)')}</div>
                   <div className="text-xl font-semibold text-slate-900 mt-1.5 tabular-nums">${data.kpis.avgOrderValueUSD}</div>
+                  <div className="text-xs text-slate-500 mt-1">
+                    {t('Tính theo doanh thu ròng', 'Based on net revenue')}
+                  </div>
                 </div>
                 <div className="card-glass p-4">
                   <div className="text-xs font-medium text-slate-500">{t('Thông quan TB', 'Avg customs time')}</div>
@@ -1438,13 +1447,26 @@ export default function AdminDashboardPage({ activeTab }) {
                           {o.buyerName} • UTM: {o.utm?.source} • {t('Thông quan ước tính:', 'Est. customs:')} {o.customsHours}h
                         </div>
                       </div>
-                      <div className="text-right">
-                        <div className="font-semibold text-[#1d4d3a]">
-                          ${o.totalUSD.toFixed(2)} ({o.totalLocal.toLocaleString(locale)} {o.currency})
-                        </div>
-                        <a href={`/api/documents/${docNum}/pdf`} className="text-brand-600 font-bold hover:underline inline-flex items-center gap-1">
+                      <div className="text-right space-y-0.5">
+                        {Number(o.refundedUSD || 0) > 0 ? (
+                          <>
+                            <div className="font-semibold text-[#1d4d3a] tabular-nums">
+                              {t('Đã thu', 'Collected')} ${Number(o.totalUSD || 0).toFixed(2)} ·{' '}
+                              <span className="text-rose-700">{t('Đã hoàn', 'Refunded')} ${Number(o.refundedUSD).toFixed(2)}</span> ·{' '}
+                              {t('Còn', 'Net')} ${Number(o.netUSD ?? Math.max(0, o.totalUSD - o.refundedUSD)).toFixed(2)}
+                            </div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              ({o.totalLocal.toLocaleString(locale)} {o.currency})
+                            </div>
+                          </>
+                        ) : (
+                          <div className="font-semibold text-[#1d4d3a] tabular-nums">
+                            {t('Đã thu', 'Collected')} ${Number(o.totalUSD || 0).toFixed(2)} ({o.totalLocal.toLocaleString(locale)} {o.currency})
+                          </div>
+                        )}
+                        {o.status !== 'cancelled' && !['failed','pending'].includes(o.postCheckout?.documentStatus) && <a href={`/api/documents/${docNum}/pdf`} className="text-brand-600 font-bold hover:underline inline-flex items-center gap-1">
                           <FileDown className="w-3 h-3" /> {docNum}.pdf
-                        </a>
+                        </a>}
                       </div>
                     </div>
                   );

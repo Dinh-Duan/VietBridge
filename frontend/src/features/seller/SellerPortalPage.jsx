@@ -24,6 +24,7 @@ const orderStatusMeta = {
   cleared: { vi: 'Đã thông quan', en: 'Cleared', cls: 'bg-teal-100 text-teal-800' },
   in_transit: { vi: 'Đang vận chuyển', en: 'In transit', cls: 'bg-blue-100 text-blue-800' },
   delivered: { vi: 'Đã giao', en: 'Delivered', cls: 'bg-emerald-100 text-emerald-800' },
+  lost: { vi: 'Thất lạc', en: 'Lost', cls:'bg-rose-100 text-rose-800' },
   cancelled: { vi: 'Đã hủy', en: 'Cancelled', cls: 'bg-rose-100 text-rose-800' }
 };
 
@@ -211,6 +212,21 @@ export default function SellerPortalPage({ section }) {
     }
   };
 
+  const respondToRecall = async (order, canRecall) => {
+    setReadyBusyId(order._id);
+    try {
+      await apiRequest('/api/orders/' + order._id + '/recall', {
+        method: 'PATCH', body: { canRecall, requestedAt: order.recallRequestedAt }
+      });
+      showToast(t('Đã gửi phản hồi cho vận hành.', 'Response sent to operations.'));
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setReadyBusyId('');
+    }
+  };
+
   const handleMarkReadyToShip = async (order) => {
     setReadyBusyId(order._id);
     try {
@@ -266,7 +282,7 @@ export default function SellerPortalPage({ section }) {
       length: p.dimensionsCm?.length ?? 25,
       width: p.dimensionsCm?.width ?? 20,
       height: p.dimensionsCm?.height ?? 12,
-      stock: p.stock ?? 0,
+      stock: p.stock ?? 0, originalStock:p.stock, stockVersion:p.__v ?? 0,
       imagesText: (p.images || []).join('\n'),
       isActive: p.isActive !== false
     });
@@ -305,7 +321,8 @@ export default function SellerPortalPage({ section }) {
       ...(tierPricing ? { tierPricing } : {}),
       weightKg: Number(form.weightKg),
       dimensionsCm: { length: Number(form.length), width: Number(form.width), height: Number(form.height) },
-      stock: Number(form.stock),
+      ...(!editingId || Number(form.stock) !== form.originalStock
+        ? {stock:Number(form.stock), ...(editingId && {stockVersion:form.stockVersion})} : {}),
       isActive: Boolean(form.isActive),
       ...(images.length > 0 ? { images } : {})
     };
@@ -364,7 +381,7 @@ export default function SellerPortalPage({ section }) {
     try {
       await apiRequest(`/api/products/${prod._id}`, {
         method: 'PUT',
-        body: { stock: Math.max(0, prod.stock + delta) }
+        body: { stockDelta: delta }
       });
       await loadData();
     } catch (err) {
@@ -849,8 +866,21 @@ export default function SellerPortalPage({ section }) {
                       </div>
                     </td>
                     <td role="cell" className="portal-record-actions p-3">
-                      <div className="flex flex-wrap gap-1.5 lg:flex-nowrap lg:whitespace-nowrap">
-                      {['paid', 'processing'].includes(o.status) && (
+                      <div className="flex flex-wrap gap-1.5">
+                      {o.cancellationPending && o.sellerReady && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {[true, false].map(value => (
+                            <button key={String(value)} type="button" aria-pressed={o.canRecall === value}
+                              className="rounded-lg border px-2 py-1 aria-pressed:bg-emerald-900 aria-pressed:text-white"
+                              disabled={o.canRecall === value || readyBusyId === o._id}
+                              onClick={() => respondToRecall(o, value)}>
+                              {value ? t('Có thể thu hồi', 'Can recall') : t('Không thể thu hồi', 'Cannot recall')}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {o.cancellationPending && <span className="font-semibold text-amber-800">{t('Dừng đóng gói · Chờ duyệt hủy', 'On hold · Cancellation requested')}</span>}
+                      {!o.cancellationPending && ['paid', 'processing'].includes(o.status) && (
                         o.sellerReady ? (
                           <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-medium text-emerald-800">
                             <PackageCheck size={12} /> {t('Xưởng đã bàn giao', 'Handed over')}
@@ -868,7 +898,7 @@ export default function SellerPortalPage({ section }) {
                       )}
                       <button
                         type="button"
-                        onClick={() => setPackingOrder(o)}
+                        disabled={o.cancellationPending || ['lost','cancelled'].includes(o.status)} onClick={() => setPackingOrder(o)}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-semibold hover:bg-slate-100"
                       >
                         <Printer size={12} /> {t('Phiếu đóng gói', 'Packing Slip')}

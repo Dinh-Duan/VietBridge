@@ -7,7 +7,7 @@ const returnRequestSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     reason: {
       type: String,
-      enum: ['damaged_in_transit', 'wrong_item', 'not_as_described', 'missing_parts', 'customs_issue'],
+      enum: ['shipment_issue', 'damaged_in_transit', 'wrong_item', 'not_as_described', 'missing_parts', 'customs_issue'],
       required: true
     },
     description: { type: String, required: true, trim: true, maxlength: 1500 },

@@ -15,6 +15,7 @@ const shipmentStatusLabels = {
   cleared: ['Đã thông quan', 'Cleared customs'],
   in_transit: ['Đang vận chuyển', 'In transit'],
   delivered: ['Đã giao', 'Delivered'],
+  lost: ['Thất lạc','Lost'],
   cancelled: ['Đã hủy', 'Cancelled']
 };
 
@@ -131,9 +132,9 @@ export default function TrackOrderPage() {
           </div>
 
           <div className="flex flex-wrap gap-2 border-t pt-4">
-            <Link to={`/${lang}/verify/${shipment.documentNumber}`} className="shop-button-outline">
+            {shipment.documentNumber && <Link to={`/${lang}/verify/${shipment.documentNumber}`} className="shop-button-outline">
               <ShieldCheck size={16} /> {vi ? 'Xác minh chữ ký chứng từ QR' : 'Verify RSA invoice'}
-            </Link>
+            </Link>}
           </div>
         </section>
       )}

@@ -38,8 +38,36 @@ export default function CheckoutPage() {
     const quantity = searchParams.get('qty');
     return <BuyNowCheckout key={JSON.stringify([slug, quantity])} slug={slug} quantity={quantity} />;
   }
-  const acceptedInquiryId = searchParams.get('inquiryId') || '';
-  return <CheckoutForm key={`cart:${acceptedInquiryId}`} acceptedInquiryId={acceptedInquiryId} />;
+  if (searchParams.has('inquiryId')) {
+    const id = searchParams.get('inquiryId');
+    return <InquiryCheckout key={id} id={id} />;
+  }
+  return <CheckoutForm />;
+}
+
+function InquiryCheckout({id}) {
+  const {user,lang,t} = useStorefront();
+  const [inquiry,setInquiry] = useState(null);
+  const [failed,setFailed] = useState(false);
+  const vi = lang === 'vi';
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    apiRequest('/api/inquiries/mine', {signal:controller.signal}).then(({inquiries}) => {
+      if (controller.signal.aborted) return;
+      const match = inquiries.find(i => i._id === id && i.status === 'accepted' && ['DDP','DAP'].includes(i.incoterms));
+      if (match) setInquiry(match);
+      else setFailed(true);
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [id,user?.id]);
+  if (!user || failed) return (
+    <div className="shop-container py-12">
+      <p role="alert">{vi ? 'Vui lòng kiểm tra lại báo giá trong Đơn hàng.' : 'Check this quote in My orders.'}</p>
+      <Link className="shop-button mt-4" to={'/'+lang+'/orders'}>{t.nav.orders}</Link>
+    </div>
+  );
+  return inquiry ? <CheckoutForm inquiry={inquiry} /> : <p role="status" className="shop-container py-12">{t.common.loading}</p>;
 }
 
 function BuyNowCheckout({ slug, quantity }) {
@@ -89,19 +117,23 @@ function BuyNowCheckout({ slug, quantity }) {
   );
 }
 
-function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
-  const { user, lang, t, country, setCountry, countries, currency, cart, selectedCartItems, removeCartItems, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
+function CheckoutForm({ buyNowItem, inquiry }) {
+  const { user, lang, t, country:market, setCountry, countries, currency, cart, selectedCartItems, removeCartItems, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
   const { search } = useLocation();
   const isBuyNow = Boolean(buyNowItem);
-  const checkoutItems = isBuyNow ? [buyNowItem] : selectedCartItems.length > 0 ? selectedCartItems : (acceptedInquiryId ? cart : []);
-  const backPath = isBuyNow ? `${prefix}/products/${encodeURIComponent(buyNowItem.slug)}` : `${prefix}/cart`;
+  const acceptedInquiryId = inquiry?._id;
+  const country = inquiry?.destinationCountry || market;
+  const checkoutItems = inquiry ? [{
+    productId:inquiry.productId, qty:inquiry.requestedQty, name:{vi:inquiry.productName,en:inquiry.productName}
+  }] : isBuyNow ? [buyNowItem] : selectedCartItems;
+  const backPath = inquiry ? prefix + '/orders' : isBuyNow ? `${prefix}/products/${encodeURIComponent(buyNowItem.slug)}` : `${prefix}/cart`;
   const backState = isBuyNow ? { quantity: buyNowItem.qty } : undefined;
-  const [initialMarket] = useState(() => isBuyNow ? country : '');
+
   const [preferences] = useState(checkoutPreferences);
   const [carrierCode, setCarrierCode] = useState(isBuyNow ? 'DHL' : preferences.carrierCode || 'DHL');
-  const [incoterms, setIncoterms] = useState(!isBuyNow && preferences.incoterms === 'DAP' ? 'DAP' : 'DDP');
+  const [incoterms, setIncoterms] = useState(inquiry?.incoterms || (!isBuyNow && preferences.incoterms === 'DAP' ? 'DAP' : 'DDP'));
   const [voucherInput, setVoucherInput] = useState(() => sessionStorage.getItem('vb_campaign_voucher') || preferences.voucherCode || '');
   const [voucherCode, setVoucherCode] = useState(voucherInput);
   const [availableVouchers, setAvailableVouchers] = useState([]);
@@ -118,33 +150,21 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
   const completedRef = useRef(false);
   const latestQuoteRef = useRef(null);
   const idempotencyKeyRef = useRef(`idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-  const [address, setAddress] = useState(() => {
-    const src = defaultDeliveryAddress(user, initialMarket) || {};
+  const [address, setAddress] = useState(() => addressFor(country));
+  function addressFor(code, source = defaultDeliveryAddress(user, code)) {
     return {
-      fullName: src.fullName || user?.name || '',
-      street: src.street || '',
-      city: src.city || '',
-      postalCode: src.postalCode || '',
-      phone: src.phone || ''
+      country:code, fullName:source?.fullName || user?.name || '', street:source?.street || '',
+      city:source?.city || '', postalCode:source?.postalCode || '', phone:source?.phone || ''
     };
-  });
-
-  useEffect(() => {
-    if (!user) return;
-    const src = defaultDeliveryAddress(user, initialMarket);
-    if (!src) return;
-    setAddress((prev) => {
-      if (prev.street || prev.city || prev.postalCode) return prev;
-      return {
-        fullName: src.fullName || user.name || prev.fullName,
-        street: src.street || '',
-        city: src.city || '',
-        postalCode: src.postalCode || '',
-        phone: src.phone || ''
-      };
-    });
-    if (!isBuyNow && src.country) setCountry(src.country);
-  }, [user, setCountry, initialMarket, isBuyNow]);
+  }
+  function selectAddress(src) {
+    const code = src.country || user.country;
+    if (!code || (inquiry && code !== country)) return;
+    setAddress(addressFor(code, src));
+    if (!inquiry && code !== country) setCountry(code);
+  }
+  // Changing market from either header or checkout must discard incompatible fields.
+  if (address.country !== country) setAddress(addressFor(country));
 
   const request = JSON.stringify({
     items: checkoutItems.map(({ productId, qty }) => ({ productId, qty })),
@@ -163,6 +183,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
   const stockIssue = quote?.items.find((item) => item.qty > item.stock);
 
   useEffect(() => {
+    if (inquiry) return;
     if (completed) {
       sessionStorage.removeItem('vb_checkout_preferences');
       return;
@@ -171,7 +192,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
   }, [carrierCode, incoterms, voucherCode, provider, completed]);
 
   useEffect(() => {
-    if (checkoutItems.length === 0) return;
+    if (completed || checkoutItems.length === 0) return;
     const controller = new AbortController();
     const path = userId ? '/api/orders/prepare-payment' : '/api/pricing/estimate';
     apiRequest(path, { method: 'POST', body: request, signal: controller.signal })
@@ -182,7 +203,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
         if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message });
       });
     return () => controller.abort();
-  }, [checkoutItems.length, request, requestKey, userId]);
+  }, [completed, checkoutItems.length, request, requestKey, userId]);
 
   useEffect(() => {
     completedRef.current = Boolean(completed);
@@ -214,7 +235,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
   // Track real cart abandonment if shopper leaves checkout without placing order
   useEffect(() => {
     return () => {
-      if (isBuyNow || completedRef.current || !latestQuoteRef.current) return;
+      if (inquiry || isBuyNow || completedRef.current || !latestQuoteRef.current) return;
       const q = latestQuoteRef.current;
       try {
         fetch('/api/marketing/events', {
@@ -247,6 +268,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
   const placeOrder = async (event) => {
     event.preventDefault();
     if (submitLock.current || !currentPricing?.payment || stockIssue) return;
+    if (address.country !== country) return;
     const shippingAddress = Object.fromEntries(Object.entries(address).map(([key, value]) => [key, value.trim()]));
     if (Object.values(shippingAddress).some((value) => !value)) {
       setOrderError(vi ? 'Vui lòng điền đầy đủ thông tin nhận hàng.' : 'Please fill in all delivery details.');
@@ -275,7 +297,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
       });
       sessionStorage.removeItem('vb_campaign_voucher');
       setCompleted(response);
-      if (!isBuyNow) removeCartItems(checkoutItems.map((i) => i.productId));
+      if (!isBuyNow && !inquiry) removeCartItems(checkoutItems.map((i) => i.productId));
       window.scrollTo({ top: 0, behavior: 'instant' });
     } catch (err) {
       if (err.code === 'PAYMENT_INTEGRITY_FAILED') {
@@ -381,7 +403,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
   return (
     <div className="shop-container py-8 sm:py-12">
       <Link to={backPath} state={backState} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
-        <ChevronLeft size={16} aria-hidden="true" /> {isBuyNow ? (vi ? 'Về trang sản phẩm' : 'Back to product') : (vi ? 'Về giỏ hàng' : 'Back to cart')}
+        <ChevronLeft size={16} aria-hidden="true" /> {inquiry ? t.nav.orders : isBuyNow ? (vi ? 'Về trang sản phẩm' : 'Back to product') : (vi ? 'Về giỏ hàng' : 'Back to cart')}
       </Link>
       <h1 className="shop-title mb-6 text-4xl sm:text-5xl">
         {isBuyNow ? (vi ? 'Thanh toán mua ngay' : 'Buy now checkout') : (vi ? 'Thanh toán' : 'Checkout')}
@@ -389,7 +411,7 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
       {acceptedInquiryId && (
         <div role="status" className="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <strong>{vi ? 'Đang áp dụng báo giá sỉ (RFQ) đã chốt.' : 'Negotiated wholesale RFQ quote active.'}</strong>{' '}
-          {vi ? 'Hệ thống sẽ tự động lấy đơn giá thương lượng trực tiếp từ máy chủ.' : 'Unit pricing is authoritatively overridden from your accepted inquiry.'}
+          {inquiry.requestedQty} × USD {inquiry.quotedUnitPriceUSD.toFixed(2)} · {country} · {incoterms}
         </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_23rem]">
@@ -402,34 +424,18 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
                   <button
                     key={addr._id || idx}
                     type="button"
-                    onClick={() => {
-                      setAddress({
-                        fullName: addr.fullName || user.name || '',
-                        phone: addr.phone || '',
-                        street: addr.street || '',
-                        city: addr.city || '',
-                        postalCode: addr.postalCode || ''
-                      });
-                      if (addr.country) setCountry(addr.country);
-                    }}
-                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700"
+                    disabled={submitting || Boolean(inquiry && addr.country !== country)}
+                    onClick={() => selectAddress(addr)}
+                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {addr.label || (vi ? 'Địa chỉ' : 'Address')} · {addr.city} ({addr.country})
                   </button>
                 )) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setAddress({
-                        fullName: user.shippingAddress.fullName || user.name || '',
-                        phone: user.shippingAddress.phone || '',
-                        street: user.shippingAddress.street || '',
-                        city: user.shippingAddress.city || '',
-                        postalCode: user.shippingAddress.postalCode || ''
-                      });
-                      if (user.shippingAddress.country) setCountry(user.shippingAddress.country);
-                    }}
-                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700"
+                    disabled={submitting || Boolean(inquiry && (user.shippingAddress.country || user.country) !== country)}
+                    onClick={() => selectAddress(user.shippingAddress)}
+                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {vi ? 'Địa chỉ hồ sơ' : 'Profile address'} · {user.shippingAddress.city} ({user.shippingAddress.country || user.country})
                   </button>
@@ -440,14 +446,14 @@ function CheckoutForm({ buyNowItem, acceptedInquiryId = '' }) {
             <fieldset disabled={submitting} className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm font-semibold">
                 <span>{t.common.shipTo}</span>
-                <select className="shop-field" value={country} onChange={(e) => setCountry(e.target.value)} autoComplete="country">
+                <select disabled={Boolean(inquiry)} className="shop-field disabled:opacity-60 disabled:cursor-not-allowed" value={country} onChange={(e) => setCountry(e.target.value)} autoComplete="country">
                   {!countries.length && <option value={country}>{country}</option>}
                   {countries.map((market) => <option key={market.code} value={market.code}>{market.name[lang]}</option>)}
                 </select>
               </label>
               <label className="space-y-1 text-sm font-semibold">
                 <span>{vi ? 'Thuế tại điểm đến' : 'Destination duties'}</span>
-                <select className="shop-field" value={incoterms} onChange={(e) => setIncoterms(e.target.value)}>
+                <select disabled={Boolean(inquiry)} className="shop-field disabled:opacity-60 disabled:cursor-not-allowed" value={incoterms} onChange={(e) => setIncoterms(e.target.value)}>
                   <option value="DDP">{vi ? 'DDP · Thuế tính vào đơn' : 'DDP · Pay estimated duties now'}</option>
                   <option value="DAP">{vi ? 'DAP · Nộp thuế khi nhận' : 'DAP · Pay duties on arrival'}</option>
                 </select>

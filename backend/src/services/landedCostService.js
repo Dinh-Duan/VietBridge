@@ -1,7 +1,8 @@
 import CountryConfig from '../models/CountryConfig.js';
+import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Voucher from '../models/Voucher.js';
-import WholesaleInquiry from '../models/WholesaleInquiry.js';
+import WholesaleInquiry, {quoteExpiresAt} from '../models/WholesaleInquiry.js';
 import { getExchangeRates, convertFromUSD } from './exchangeRateService.js';
 
 export function resolveUnitPriceUSD(product, qty) {
@@ -43,14 +44,33 @@ export async function calculateLandedCost({
     throw new Error(`Unsupported destination country: ${countryCode}`);
   }
 
+  if (!Array.isArray(items) || !items.length) throw new Error('Cart is empty');
+  const totals = new Map();
+  for (const item of items) {
+    const id = String(item?.productId || '').toLowerCase();
+    const qty = item?.qty;
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty + (totals.get(id) || 0) > 200) {
+      throw new Error('Quantity must be a whole number from 1 to 200 per product.');
+    }
+    totals.set(id, qty + (totals.get(id) || 0));
+  }
+  items = Array.from(totals, ([productId,qty]) => ({productId,qty}));
+  if (!['DDP','DAP'].includes(incoterms)) throw new Error('Only DDP and DAP are available at checkout.');
   let acceptedInquiry = null;
-  if (acceptedInquiryId && buyerId) {
+  if (acceptedInquiryId) {
+    if (!buyerId || typeof acceptedInquiryId !== 'string') throw new Error('Invalid RFQ.');
     acceptedInquiry = await WholesaleInquiry.findOne({
       _id: acceptedInquiryId,
       buyerId,
       status: 'accepted',
       quotedUnitPriceUSD: { $gt: 0 }
     }).lean();
+    if (!acceptedInquiry || quoteExpiresAt(acceptedInquiry) <= new Date() || items.length !== 1 ||
+        totals.get(String(acceptedInquiry.productId)) !== acceptedInquiry.requestedQty ||
+        country.code !== acceptedInquiry.destinationCountry || incoterms !== acceptedInquiry.incoterms ||
+        await Order.exists({inquiryId:acceptedInquiry._id})) {
+      throw new Error('Báo giá đã sử dụng hoặc không khớp sản phẩm, số lượng, thị trường và điều kiện giao hàng.');
+    }
   }
 
   const productIds = items.map((i) => i.productId);
@@ -71,7 +91,8 @@ export async function calculateLandedCost({
     if (!product) {
       throw new Error(`Product not found or inactive: ${reqItem.productId}`);
     }
-    const qty = Math.max(1, Math.min(200, Number(reqItem.qty) || 1));
+    const qty = reqItem.qty;
+    if (qty > product.stock) throw new Error('Insufficient stock for ' + product.name.en + ' (' + product.stock + ')');
     const isInquiryProduct =
       acceptedInquiry && String(acceptedInquiry.productId) === String(product._id);
     const unitPriceUSD = isInquiryProduct

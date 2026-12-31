@@ -12,8 +12,20 @@ import {
   computeSessionAbandonment,
   computeOrderActualDurations
 } from '../services/analyticsService.js';
+import { getRefundedCentsByOrderIds, toCents, fromCents } from '../services/settlementService.js';
 
 const router = express.Router();
+
+// Financial charts use the cash retained after confirmed refunds. Keep original order totals intact.
+const netRevenue = [
+  { $lookup: {
+    from: 'returnrequests', localField: '_id', foreignField: 'orderId',
+    pipeline: [{ $match: {status:'refunded'} }, { $project: {amount:{$ifNull:['$refundedAmountUSD','$requestedRefundUSD']}} }],
+    as: 'refunds'
+  }},
+  { $set: { netUSD: { $max: [0, {$subtract:['$totalUSD', {$sum:'$refunds.amount'}]}] } } },
+  { $set: { netLocal: {$cond:[{$gt:['$totalUSD',0]}, {$multiply:['$totalLocal',{$divide:['$netUSD','$totalUSD']}]}, 0]} } }
+];
 
 function addDurations(groups, key, customs, transit) {
   const row = groups.get(key) || { cSum: 0, cCount: 0, tSum: 0, tCount: 0 };
@@ -61,16 +73,16 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
     const now = new Date();
     const since = new Date(now.getTime() - days * 24 * 3600 * 1000);
 
-    // Base order match (excluding cancelled for revenue KPIs)
+    // Base order match (excluding cancelled & lost for revenue/order KPIs)
     const orderMatchAll = { createdAt: { $gte: since } };
     if (countryFilter) orderMatchAll.destinationCountry = countryFilter;
     if (categoryFilter) orderMatchAll['items.category'] = categoryFilter;
     if (utmFilter) orderMatchAll['utm.source'] = utmFilter;
 
-    const orderMatchValid = { ...orderMatchAll, status: { $ne: 'cancelled' } };
+    const orderMatchValid = { ...orderMatchAll, status: { $nin: ['cancelled', 'lost'] } };
 
     // World map always keeps all countries (respecting days/category/utm) so clicking any country cross-filters cleanly
-    const worldMapMatch = { createdAt: { $gte: since }, status: { $ne: 'cancelled' } };
+    const worldMapMatch = { createdAt: { $gte: since }, status: { $nin: ['cancelled', 'lost'] } };
     if (categoryFilter) worldMapMatch['items.category'] = categoryFilter;
     if (utmFilter) worldMapMatch['utm.source'] = utmFilter;
 
@@ -97,6 +109,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       funnelAgg,
       timelineOrders,
       cancelledOrdersCount,
+      lostOrdersCount,
       failedPaymentsCount,
       suspiciousBotsCount,
       bruteForceCount,
@@ -107,12 +120,13 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       getExchangeRates(),
       Order.aggregate([
         { $match: orderMatchValid },
+        ...netRevenue,
         {
           $group: {
             _id: null,
-            totalRevenueUSD: { $sum: '$totalUSD' },
+            totalRevenueUSD: { $sum: '$netUSD' },
             totalOrders: { $sum: 1 },
-            avgOrderValueUSD: { $avg: '$totalUSD' },
+            avgOrderValueUSD: { $avg: '$netUSD' },
             avgCustomsHours: { $avg: '$customsHours' },
             avgTransitHours: { $avg: '$transitHours' },
             avgShippingRatio: { $avg: '$shippingToOrderRatio' }
@@ -121,11 +135,12 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       ]),
       Order.aggregate([
         { $match: worldMapMatch },
+        ...netRevenue,
         {
           $group: {
             _id: '$destinationCountry',
-            revenueUSD: { $sum: '$totalUSD' },
-            revenueLocal: { $sum: '$totalLocal' },
+            revenueUSD: { $sum: '$netUSD' },
+            revenueLocal: { $sum: '$netLocal' },
             orders: { $sum: 1 },
             avgCustomsHours: { $avg: '$customsHours' }
           }
@@ -133,14 +148,15 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       ]),
       Order.aggregate([
         { $match: orderMatchValid },
+        ...netRevenue,
         {
           $group: {
             _id: {
               $dateToString: { format: days <= 45 ? '%Y-%m-%d' : '%Y-%m', date: '$createdAt' }
             },
-            revenueUSD: { $sum: '$totalUSD' },
+            revenueUSD: { $sum: '$netUSD' },
             orders: { $sum: 1 },
-            avgOrderValueUSD: { $avg: '$totalUSD' }
+            avgOrderValueUSD: { $avg: '$netUSD' }
           }
         },
         { $sort: { _id: 1 } }
@@ -180,11 +196,12 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
         .lean(),
       Order.aggregate([
         { $match: orderMatchValid },
+        ...netRevenue,
         {
           $group: {
             _id: '$utm.source',
             orders: { $sum: 1 },
-            revenueUSD: { $sum: '$totalUSD' }
+            revenueUSD: { $sum: '$netUSD' }
           }
         }
       ]),
@@ -227,12 +244,13 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       ]),
       Order.aggregate([
         { $match: orderMatchValid },
+        ...netRevenue,
         {
           $group: {
             _id: '$currency',
             orders: { $sum: 1 },
-            revenueUSD: { $sum: '$totalUSD' },
-            revenueLocalActual: { $sum: '$totalLocal' }
+            revenueUSD: { $sum: '$netUSD' },
+            revenueLocalActual: { $sum: '$netLocal' }
           }
         },
         { $sort: { revenueUSD: -1 } }
@@ -255,6 +273,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       ]),
       Order.find(worldMapMatch).select('-_id destinationCountry carrier timeline.status timeline.timestamp').lean(),
       Order.countDocuments({ ...orderMatchAll, status: 'cancelled' }),
+      Order.countDocuments({ ...orderMatchAll, status: 'lost' }),
       AuditLog.countDocuments({ action: 'PAYMENT_TAMPER_DETECTED' }),
       EventLog.countDocuments({ isSuspiciousBot: true }),
       AuditLog.countDocuments({ action: { $in: ['BRUTE_FORCE_LOCK', 'LOGIN_FAILED'] } }),
@@ -415,7 +434,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       avgShippingRatio: 0
     };
 
-    const totalAllOrdersCount = kpi.totalOrders + cancelledOrdersCount;
+    const totalAllOrdersCount = kpi.totalOrders + cancelledOrdersCount + lostOrdersCount;
     const estimatedCustomsHours = Number((kpi.avgCustomsHours || 0).toFixed(1));
     const actualCustomsHours = globalCustomsCount > 0 ? Number((globalCustomsSum / globalCustomsCount).toFixed(1)) : null;
     const estimatedTransitDays = Number(((kpi.avgTransitHours || 0) / 24).toFixed(1));
@@ -488,6 +507,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
         cancellationRatePct:
           totalAllOrdersCount > 0 ? Number(((cancelledOrdersCount / totalAllOrdersCount) * 100).toFixed(1)) : 0,
         cancelledOrdersCount,
+        lostOrdersCount,
         paymentTamperAttempts: failedPaymentsCount,
         suspiciousBotClicks: suspiciousBotsCount,
         authAnomalyAlerts: bruteForceCount,
@@ -505,7 +525,7 @@ router.get('/drilldown', requireAuth, requireRoles('admin'), async (req, res) =>
   try {
     const days = Math.min(365, Math.max(7, Number(req.query.days) || 180));
     const since = new Date(Date.now() - days * 24 * 3600 * 1000);
-    const filter = { createdAt: { $gte: since }, status: { $ne: 'cancelled' } };
+    const filter = { createdAt: { $gte: since }, status: { $nin: ['cancelled', 'lost'] } };
 
     if (req.query.country && req.query.country !== 'all') {
       filter.destinationCountry = String(req.query.country).toUpperCase();
@@ -517,7 +537,18 @@ router.get('/drilldown', requireAuth, requireRoles('admin'), async (req, res) =>
       filter['utm.source'] = String(req.query.utmSource);
     }
 
-    const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    const rawOrders = await Order.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    const refunds = await getRefundedCentsByOrderIds(rawOrders.map((o) => o._id));
+    const orders = rawOrders.map((o) => {
+      const refundedCents = refunds.get(String(o._id)) || 0;
+      const totalCents = toCents(o.totalUSD);
+      const netCents = Math.max(0, totalCents - refundedCents);
+      return {
+        ...o,
+        refundedUSD: fromCents(refundedCents),
+        netUSD: fromCents(netCents)
+      };
+    });
     res.json({ count: orders.length, orders });
   } catch (err) {
     res.status(500).json({ message: err.message });

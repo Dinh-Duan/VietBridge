@@ -521,7 +521,7 @@ export default function ProductDetailPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Số lượng (tối thiểu 5)' : 'Qty (min 5)'}</label>
-                    <input type="number" min={5} required value={rfqForm.requestedQty} onChange={(e) => setRfqForm({ ...rfqForm, requestedQty: e.target.value })} className="shop-field" />
+                    <input type="number" min={5} max={200} required value={rfqForm.requestedQty} onChange={(e) => setRfqForm({ ...rfqForm, requestedQty: e.target.value })} className="shop-field" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Giá mong muốn ($/sp)' : 'Target $/unit'}</label>
@@ -533,8 +533,8 @@ export default function ProductDetailPage() {
                   <select value={rfqForm.incoterms} onChange={(e) => setRfqForm({ ...rfqForm, incoterms: e.target.value })} className="shop-field">
                     <option value="DDP">DDP (Delivered Duty Paid)</option>
                     <option value="DAP">DAP (Delivered At Place)</option>
-                    <option value="FOB">FOB (Free On Board Vietnam)</option>
                   </select>
+                  <span className="text-xs text-slate-600">{lang === 'vi' ? 'FOB cần thỏa thuận riêng với xưởng.' : 'Arrange FOB directly with the workshop.'}</span>
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">{lang === 'vi' ? 'Yêu cầu đóng gói / logo riêng' : 'Packing / customization notes'}</label>

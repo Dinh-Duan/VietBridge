@@ -235,6 +235,7 @@ export async function computeSellerFinance(sellerId, { excludePayoutId = null } 
     if (!w) continue;
 
     const isDelivered = o.status === 'delivered';
+    const fullyRefunded = orderRefundedCents >= toCents(o.totalUSD);
     if (isDelivered) {
       grossDeliveredCents += w.grossCents;
       platformFeeDeliveredCents += w.feeCents;
@@ -244,7 +245,7 @@ export async function computeSellerFinance(sellerId, { excludePayoutId = null } 
       netDeliveredAfterRefundCents += w.netAfterRefundCents;
       deliveredOrdersCount += 1;
       if (w.refundedDeductionCents > 0) refundedOrdersCount += 1;
-    } else {
+    } else if (!fullyRefunded) {
       pendingEscrowGrossCents += w.grossCents;
       pendingEscrowNetCents += w.netAfterRefundCents;
       escrowOrdersCount += 1;
@@ -256,7 +257,7 @@ export async function computeSellerFinance(sellerId, { excludePayoutId = null } 
         orderNumber: o.orderNumber,
         destinationCountry: o.destinationCountry,
         status: o.status,
-        settled: isDelivered,
+        settled: isDelivered || fullyRefunded,
         createdAt: o.createdAt,
         grossUSD: fromCents(w.grossCents),
         platformFeeUSD: fromCents(w.feeCents),
