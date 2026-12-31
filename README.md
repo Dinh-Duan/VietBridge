@@ -115,7 +115,7 @@ npm run build           # Build production cho frontend
 npm run seed            # Nạp lại dữ liệu seed vào MongoDB
 ```
 
-Dự án có 5 bộ kiểm thử tự động trong `scripts/` chạy trực tiếp bằng Node.js khi backend đang hoạt động:
+Dự án có 6 bộ kiểm thử tự động trong `scripts/`. Chạy từng bộ với dữ liệu mẫu trên máy chủ tạm vì kiểm thử có tạo và cập nhật đơn hàng.
 
 ```bash
 # 1. Toàn luồng E2E (110 assertions: Auth, Storefront, RFQ, Checkout, PDF/QR, Ops, Returns, BI, SEO)
@@ -132,7 +132,19 @@ node scripts/test_analytics_kpis.mjs
 
 # 5. Phân trang & lọc hàng đợi đơn hàng cho Operator và Admin
 node scripts/test_order_queue_pagination.mjs
+
+# 6. Hủy, thu hồi nhiều xưởng, hoàn, phục hồi, tồn kho và RFQ
+# Backend tạm với USE_MEMORY_DB=true ENABLE_CHECKOUT_TEST_HOOKS=true PORT=5095
+node scripts/test_order_lifecycle.mjs
 ```
+
+### Quy tắc xử lý đơn hàng
+
+- Giỏ hàng, Mua ngay và báo giá dùng ba nguồn sản phẩm riêng. Mỗi báo giá DDP hoặc DAP dùng một lần trong 30 ngày kể từ khi xưởng báo giá. FOB cần thỏa thuận riêng.
+- Buyer có thể hủy trực tiếp trước khi xưởng đầu tiên bàn giao. Sau bàn giao, yêu cầu hủy tạm dừng xử lý. Xưởng có thể báo khả năng thu hồi. Ops phải xác nhận đã nhận lại và kiểm tra hàng trước khi duyệt hủy. Khi đã vào thông quan, Buyer chuyển sang kênh khiếu nại.
+- Hủy đơn đã thu tiền giữ nguyên giao dịch gốc và ghi riêng khoản hoàn mô phỏng. Tác vụ phục hồi tiếp tục hoàn tồn, trả lượt voucher và gửi thông báo nếu bị gián đoạn.
+- Hoàn đủ tiền khi hàng đang đi sẽ kết thúc tạm giữ tài chính. Ops vẫn ghi nhận hành trình thực tế, bao gồm thất lạc có lý do. Không tự cộng tồn nếu chưa thu hồi hàng.
+- Khóa theo đơn hoạt động trong một tiến trình backend. Khi triển khai nhiều tiến trình, cần cơ chế phối hợp liên tiến trình cho các thao tác trên nhiều collection.
 
 **Phạm vi mô phỏng:** Thanh toán thẻ (`stripe_sandbox`), VietQR và trạng thái chuyển khoản rút tiền (`paid`) được mô phỏng nội bộ để chứng minh luồng toàn vẹn HMAC và sổ cái đối soát. Hệ thống email tính múi giờ thật bằng `luxon` và lưu trạng thái gửi trong MongoDB + Socket.IO (chưa gắn SMTP ngoài). Ảnh tải lên được lưu cục bộ trong `backend/uploads/` qua `multer`.
 

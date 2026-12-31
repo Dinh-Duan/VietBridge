@@ -71,8 +71,11 @@ async function main() {
   const adminCookie = adminLogin.cookie;
   const opCookie = opLogin.cookie;
 
-  const prods = await req('/api/products?limit=20');
-  const prod = prods.data.products.find((p) => p.stock >= 20);
+  const sellerCookie = (await req('/api/auth/login/seller', {
+    method:'POST', body:{email:'seller@vietbridge.vn', password:'Seller@123'}
+  })).cookie;
+  const prods = await req('/api/products/seller/mine', {}, sellerCookie);
+  const prod = prods.data.products.find((p) => p.isActive && p.stock >= 40);
   assert(Boolean(prod), `Selected test product ${prod?.slug} (stock=${prod?.stock})`);
 
   async function getStock() {
@@ -820,6 +823,7 @@ async function main() {
     const order = result.data.order;
     const path = `/api/orders/${order._id}`;
     return {
+      ready: () => req(path + '/seller-ready', {method:'PATCH',body:{}},sellerCookie),
       cancel: (headers) => req(`${path}/cancel`, { method: 'POST', headers }, buyerCookie),
       confirm: (headers) => req(`${path}/confirm-delivery`, { method: 'POST', headers }, buyerCookie),
       update: (status, headers) => req(`${path}/status`, { method: 'PATCH', body: { status }, headers }, opCookie),
@@ -844,6 +848,10 @@ async function main() {
   );
 
   const delivered = await transitionOrder();
+  await delivered.retry();
+  await delivered.ready();
+  await delivered.update('customs_clearance');
+  await delivered.update('cleared');
   await delivered.update('in_transit');
   const [confirmed, lateCancel] = await raceTransitions(delivered.confirm, delivered.cancel);
   const lateUpdate = await delivered.update('processing');
@@ -851,19 +859,19 @@ async function main() {
   assert(
     confirmed.status === 200 && lateCancel.status === 400 && lateUpdate.status === 400 &&
       finalDelivery.status === 'delivered' && !finalDelivery.cancelledAt &&
-      finalDelivery.timeline.map((t) => t.status).join() === 'paid,in_transit,delivered' &&
+      finalDelivery.timeline.map((t) => t.status).join() === 'paid,packed,customs_clearance,cleared,in_transit,delivered' &&
       await getStock() === initialStock - 1 && await voucherUses() === 1,
     'BUG-10: delivery wins, cancellation and Ops update cannot reopen the order or restore stock'
   );
 
   const parcel = await transitionOrder();
-  await parcel.update('cleared');
+  await parcel.update('processing');
   if (await voucherUses() !== 2) throw new Error('Expected both voucher uses to be reserved');
   const [opsCancel, lateConfirmation] = await raceTransitions((headers) => parcel.update('cancelled', headers), parcel.confirm);
   const finalParcel = await parcel.read();
   assert(
     opsCancel.status === 200 && lateConfirmation.status === 400 && lateConfirmation.data.error === 'INVALID_DELIVERY_STATE' &&
-      finalParcel.status === 'cancelled' && finalParcel.timeline.map((t) => t.status).join() === 'paid,cleared,cancelled' &&
+      finalParcel.status === 'cancelled' && finalParcel.timeline.map((t) => t.status).join() === 'paid,processing,cancelled' &&
       await getStock() === initialStock - 1 && await voucherUses() === 1,
     'BUG-10: Ops cancellation beats delivery and preserves the other order’s voucher use'
   );

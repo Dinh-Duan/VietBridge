@@ -229,7 +229,7 @@ async function main() {
   );
   const updatedProd = await req(`/api/products/${createdProd.data.product._id}`, {
     method: 'PUT',
-    body: { priceUSD: 40, stock: 20 }
+    body: { priceUSD: 40, stock: 20, stockVersion:createdProd.data.product.__v }
   }, sellerCookie);
   const t5 = updatedProd.data.product.tierPricing?.find((t) => t.minQty === 5);
   const t15 = updatedProd.data.product.tierPricing?.find((t) => t.minQty === 15);
@@ -463,14 +463,15 @@ async function main() {
   assert(helpfulToggle.status === 200 && helpfulToggle.data.helpful === true && helpfulToggle.data.helpfulCount === 1, 'Review helpful vote toggled ON (count=1)');
 
   // Buyer Confirm Delivery + Return with Evidence Image on a fresh live order
+  const shippingProduct = (await req('/api/products/seller/mine',{},sellerCookie)).data.products.find(p => p.isActive && p.stock > 0);
   const delPrep = await req('/api/orders/prepare-payment', {
     method: 'POST',
-    body: { items: [{ productId: sampleProd._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
+    body: { items: [{ productId: shippingProduct._id, qty: 1 }], countryCode: 'US', carrierCode: 'DHL', currency: 'USD', provider: 'stripe_sandbox' }
   }, fbCookie);
   const delOrder = await req('/api/orders/checkout', {
     method: 'POST',
     body: {
-      items: [{ productId: sampleProd._id, qty: 1 }],
+      items: [{ productId: shippingProduct._id, qty: 1 }],
       countryCode: 'US',
       carrierCode: 'DHL',
       currency: 'USD',
@@ -484,6 +485,13 @@ async function main() {
   }, fbCookie);
   assert(delOrder.status === 201 && delOrder.data.order?._id, 'Created fresh order for delivery confirmation + return evidence test');
 
+  const shippingPath = '/api/orders/' + delOrder.data.order._id;
+  const packed = await req(shippingPath + '/seller-ready',{method:'PATCH',body:{}},sellerCookie);
+  assert(packed.data.order?.status === 'packed','Workshop packed the parcel');
+  for (const status of ['customs_clearance','cleared']) {
+    const moved = await req(shippingPath + '/status',{method:'PATCH',body:{status}},opCookie);
+    assert(moved.data.order?.status === status,'Operator advanced to ' + status);
+  }
   const moveTransit = await req(`/api/orders/${delOrder.data.order._id}/status`, {
     method: 'PATCH',
     body: { status: 'in_transit', location: 'LAX Hub', note: 'Arrived in destination country' }
