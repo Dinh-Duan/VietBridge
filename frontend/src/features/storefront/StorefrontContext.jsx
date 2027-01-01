@@ -726,10 +726,26 @@ export function StorefrontProvider({ children }) {
     setCart((prev) => prev.filter((i) => !match(i)));
   }, []);
 
-  const removeCartItems = useCallback((productIds) => {
-    const idSet = new Set((productIds || []).map(String));
-    if (idSet.size === 0) return;
-    setCart((prev) => prev.filter((i) => !idSet.has(String(i.productId))));
+  const removeCartItems = useCallback((targets) => {
+    const list = Array.isArray(targets) ? targets : [];
+    if (list.length === 0) return;
+    const keySet = new Set();
+    const idSet = new Set();
+    for (const entry of list) {
+      if (entry && typeof entry === 'object' && entry.productId !== undefined) {
+        keySet.add(`${String(entry.productId)}::${String(entry.variantSku || '')}`);
+      } else if (entry !== undefined && entry !== null) {
+        idSet.add(String(entry));
+      }
+    }
+    setCart((prev) =>
+      prev.filter((i) => {
+        const key = `${String(i.productId)}::${String(i.variantSku || '')}`;
+        if (keySet.has(key)) return false;
+        if (idSet.has(String(i.productId))) return false;
+        return true;
+      })
+    );
   }, []);
 
   const toggleCartItemSelected = useCallback((productId, variantSku = '') => {
@@ -744,13 +760,14 @@ export function StorefrontProvider({ children }) {
   }, []);
 
   const saveForLater = useCallback(
-    (productId) => {
+    (productId, variantSku = '') => {
       if (!requireBuyerAuth('quản lý giỏ hàng', 'manage your cart')) return;
-      const target = cart.find((i) => i.productId === productId);
+      const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(variantSku || '');
+      const target = cart.find(match);
       if (!target) return;
-      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      setCart((prev) => prev.filter((i) => !match(i)));
       setSavedForLater((prev) => {
-        const rest = prev.filter((i) => i.productId !== productId);
+        const rest = prev.filter((i) => !match(i));
         return [{ ...target, selected: undefined }, ...rest];
       });
       showToast(lang === 'vi' ? 'Đã chuyển sang mục Lưu mua sau' : 'Moved to Saved for later');
@@ -759,9 +776,10 @@ export function StorefrontProvider({ children }) {
   );
 
   const moveSavedToCart = useCallback(
-    (productId) => {
+    (productId, variantSku = '') => {
       if (!requireBuyerAuth('quản lý giỏ hàng', 'manage your cart')) return;
-      const target = savedForLater.find((i) => i.productId === productId);
+      const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(variantSku || '');
+      const target = savedForLater.find(match);
       if (!target) return;
       const limit = quantityLimit(target.stock);
       if (limit <= 0) {
@@ -771,7 +789,7 @@ export function StorefrontProvider({ children }) {
         );
         return;
       }
-      const existing = cart.find((i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(target.variantSku || ''));
+      const existing = cart.find(match);
       if (existing && existing.qty >= limit) {
         showToast(
           lang === 'vi' ? 'Giỏ hàng đã có đủ số lượng tồn kho của sản phẩm này.' : 'Your cart already holds the maximum available stock for this item.',
@@ -779,9 +797,8 @@ export function StorefrontProvider({ children }) {
         );
         return;
       }
-      setSavedForLater((prev) => prev.filter((i) => i.productId !== productId));
+      setSavedForLater((prev) => prev.filter((i) => !match(i)));
       setCart((prev) => {
-        const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(target.variantSku || '');
         if (prev.some(match)) {
           return prev.map((i) =>
             match(i) ? { ...i, qty: Math.min(limit, i.qty + (target.qty || 1)), selected: true } : i
@@ -794,8 +811,9 @@ export function StorefrontProvider({ children }) {
     [cart, lang, requireBuyerAuth, savedForLater, showToast]
   );
 
-  const removeSavedForLater = useCallback((productId) => {
-    setSavedForLater((prev) => prev.filter((i) => i.productId !== productId));
+  const removeSavedForLater = useCallback((productId, variantSku = '') => {
+    const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(variantSku || '');
+    setSavedForLater((prev) => prev.filter((i) => !match(i)));
   }, []);
 
   const clearCart = useCallback(() => setCart([]), []);

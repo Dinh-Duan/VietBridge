@@ -105,7 +105,7 @@ export default function CartPage() {
                       <p className="mt-1 text-xs text-slate-600">{item.sellerName} · {formatPrice(price)} {vi ? '/ món' : '/ item'}</p>
                       <button
                         type="button"
-                        onClick={() => saveForLater(item.productId)}
+                        onClick={() => saveForLater(item.productId, item.variantSku)}
                         className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand-800 hover:underline"
                       >
                         <Bookmark size={13} aria-hidden="true" />
@@ -168,7 +168,7 @@ export default function CartPage() {
               const name = item.name[lang];
               const fallback = getFallbackProductImage(item.category);
               return (
-                <article key={item.productId} className="shop-panel flex gap-3 p-4">
+                <article key={cartItemKey(item)} className="shop-panel flex gap-3 p-4">
                   <Link to={`${prefix}/products/${item.slug}`} className="shrink-0">
                     <img
                       src={item.image || fallback}
@@ -180,20 +180,25 @@ export default function CartPage() {
                   <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
                     <div>
                       <Link to={`${prefix}/products/${item.slug}`} className="line-clamp-2 text-sm font-bold hover:underline">{name}</Link>
+                      {item.variantLabel && (
+                        <span className="mt-1 inline-block rounded bg-[#e7ecdf] px-1.5 py-0.5 text-[11px] font-semibold text-[#1d3026]">
+                          {item.variantLabel}
+                        </span>
+                      )}
                       <div className="mt-0.5 text-xs font-semibold text-brand-800">{formatPrice(item.priceUSD)}</div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         disabled={quantityLimit(item.stock) <= 0}
-                        onClick={() => moveSavedToCart(item.productId)}
+                        onClick={() => moveSavedToCart(item.productId, item.variantSku)}
                         className="shop-button-outline !min-h-8 !px-2.5 !py-1 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <ShoppingCart size={13} aria-hidden="true" /> {quantityLimit(item.stock) <= 0 ? (vi ? 'Hết hàng' : 'Sold out') : (vi ? 'Chuyển vào giỏ' : 'Move to cart')}
                       </button>
                       <button
                         type="button"
-                        onClick={() => removeSavedForLater(item.productId)}
+                        onClick={() => removeSavedForLater(item.productId, item.variantSku)}
                         className="text-xs font-semibold text-slate-500 hover:text-rose-700"
                       >
                         {vi ? 'Xóa' : 'Remove'}
