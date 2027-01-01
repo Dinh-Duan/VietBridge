@@ -14,17 +14,20 @@ export default function SellerReviewsPanel() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [starFilter, setStarFilter] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [drafts, setDrafts] = useState({});
   const [savingId, setSavingId] = useState('');
   const [lightbox, setLightbox] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const data = await apiRequest('/api/products/seller/reviews');
       setReviews(data.reviews || []);
       setSummary(data.summary || { total: 0, avg: 0, unrepliedCount: 0, repliedCount: 0 });
     } catch (err) {
+      setLoadError(err.message || 'Failed to load reviews.');
       showToast(err.message, 'error');
     } finally {
       setLoading(false);
@@ -51,6 +54,20 @@ export default function SellerReviewsPanel() {
         delete next[rev._id];
         return next;
       });
+      await load();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSavingId('');
+    }
+  };
+
+  const deleteReply = async (rev) => {
+    if (!window.confirm(t('Xóa phản hồi của xưởng cho đánh giá này?', 'Delete your workshop reply to this review?'))) return;
+    setSavingId(rev._id);
+    try {
+      await apiRequest(`/api/products/reviews/${rev._id}/reply`, { method: 'DELETE' });
+      showToast(t('Đã xóa phản hồi.', 'Reply deleted.'));
       await load();
     } catch (err) {
       showToast(err.message, 'error');
@@ -110,6 +127,11 @@ export default function SellerReviewsPanel() {
       <div className="space-y-3">
         {loading ? (
           <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải đánh giá sản phẩm…', 'Loading product reviews…')}</div>
+        ) : loadError ? (
+          <div role="alert" className="card-glass p-6 text-sm text-rose-800 flex items-center justify-between gap-3">
+            <span>{loadError}</span>
+            <button type="button" onClick={load} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white">{t('Thử lại', 'Retry')}</button>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Không có đánh giá nào khớp bộ lọc.', 'No reviews match the current filter.')}</div>
         ) : (
@@ -173,17 +195,28 @@ export default function SellerReviewsPanel() {
                       <div className="font-bold">{t('Phản hồi của xưởng', 'Workshop reply')} ({r.sellerReply.repliedByName}):</div>
                       <p className="text-sm">{r.sellerReply.text}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setDrafts((prev) => ({ ...prev, [r._id]: r.sellerReply.text }))}
-                      className="text-xs font-bold text-amber-800 hover:underline"
-                    >
-                      {t('Chỉnh sửa', 'Edit')}
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setDrafts((prev) => ({ ...prev, [r._id]: r.sellerReply.text }))}
+                        className="text-xs font-bold text-amber-800 hover:underline"
+                      >
+                        {t('Chỉnh sửa', 'Edit')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingId === r._id}
+                        onClick={() => deleteReply(r)}
+                        className="text-xs font-bold text-rose-700 hover:underline disabled:opacity-50"
+                      >
+                        {t('Xóa phản hồi', 'Delete')}
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     <input
+                      maxLength={1000}
                       value={drafts[r._id] ?? ''}
                       onChange={(e) => setDrafts((prev) => ({ ...prev, [r._id]: e.target.value }))}
                       placeholder={t('Cảm ơn khách hàng hoặc giải đáp thêm về bảo quản, đóng gói…', 'Thank the buyer or share care and packaging details…')}

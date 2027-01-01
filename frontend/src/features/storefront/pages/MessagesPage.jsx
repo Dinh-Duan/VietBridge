@@ -105,6 +105,9 @@ export default function MessagesPage() {
       if (!message?._id) return;
       if (String(conversationId) === String(activeConvRef.current)) {
         setMessages((prev) => (prev.some((m) => String(m._id) === String(message._id)) ? prev : [...prev, message]));
+        if (message.senderRole !== 'customer') {
+          apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'PATCH' }).catch(() => {});
+        }
       }
       loadConversations();
     });

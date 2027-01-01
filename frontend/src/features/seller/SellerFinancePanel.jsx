@@ -9,7 +9,8 @@ const payoutStatusMeta = {
   pending: { vi: 'Chờ duyệt', en: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
   approved: { vi: 'Đã duyệt chi', en: 'Approved', cls: 'bg-sky-100 text-sky-800' },
   paid: { vi: 'Đã chuyển khoản', en: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
-  rejected: { vi: 'Từ chối', en: 'Rejected', cls: 'bg-rose-100 text-rose-800' }
+  rejected: { vi: 'Từ chối', en: 'Rejected', cls: 'bg-rose-100 text-rose-800' },
+  cancelled: { vi: 'Đã hủy', en: 'Cancelled', cls: 'bg-slate-100 text-slate-600' }
 };
 
 const fmtUSD = (val) => `$${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -64,10 +65,22 @@ export default function SellerFinancePanel() {
     }
   };
 
+  const handleCancelPayout = async (payout) => {
+    if (!window.confirm(t(`Hủy yêu cầu rút tiền $${Number(payout.amountUSD).toFixed(2)} đang chờ duyệt?`, `Cancel pending payout request of $${Number(payout.amountUSD).toFixed(2)}?`))) return;
+    try {
+      await apiRequest(`/api/payouts/seller/${payout._id}/cancel`, { method: 'POST' });
+      showToast(t('Đã hủy yêu cầu rút tiền.', 'Payout request cancelled.'));
+      await load();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const s = data?.summary || {};
   const payouts = data?.payouts || [];
   const ledger = data?.ledger || [];
   const feePct = Math.round((s.platformFeeRate || 0.08) * 100);
+  const maxSafePayout = s.safeWithdrawableUSD !== undefined ? s.safeWithdrawableUSD : (s.availableBalanceUSD || 0);
 
   return (
     <div className="portal-content space-y-6">
@@ -127,6 +140,16 @@ export default function SellerFinancePanel() {
             </div>
           </div>
 
+          {(s.disputeHoldUSD || 0) > 0 && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+              <strong>{t('Đang tạm phong tỏa do khiếu nại mở:', 'Dispute hold active:')} {fmtUSD(s.disputeHoldUSD)} ({s.openDisputesCount || 0} {t('khiếu nại', 'open claim(s)')}).</strong>{' '}
+              {t(
+                `Số tiền rút an toàn tối đa hiện tại là ${fmtUSD(maxSafePayout)}. Khoản phong tỏa sẽ được mở ngay khi khiếu nại hoàn tất.`,
+                `Maximum safe withdrawal right now is ${fmtUSD(maxSafePayout)}. Held funds release once open claims close.`
+              )}
+            </div>
+          )}
+
           {(s.deficitUSD || 0) > 0 && (
             <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900">
               <strong>{t('Khoản cần bù trừ sau hoàn tiền:', 'Refund deficit balance:')} {fmtUSD(s.deficitUSD)}.</strong>{' '}
@@ -142,13 +165,13 @@ export default function SellerFinancePanel() {
             <form onSubmit={handleRequestPayout} className="lg:col-span-5 card-glass p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold text-slate-900">{t('Tạo yêu cầu rút tiền (Payout)', 'Request Payout')}</h2>
-                {s.availableBalanceUSD >= 10 && (
+                {maxSafePayout >= 10 && (
                   <button
                     type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, amountUSD: String(s.availableBalanceUSD) }))}
+                    onClick={() => setForm((prev) => ({ ...prev, amountUSD: String(maxSafePayout) }))}
                     className="font-bold text-amber-800 hover:underline"
                   >
-                    {t('Rút tối đa', 'Withdraw max')} ({fmtUSD(s.availableBalanceUSD)})
+                    {t('Rút tối đa', 'Withdraw max')} ({fmtUSD(maxSafePayout)})
                   </button>
                 )}
               </div>
@@ -159,7 +182,7 @@ export default function SellerFinancePanel() {
                   type="number"
                   step="0.01"
                   min="10"
-                  max={Math.max(10, s.availableBalanceUSD || 0)}
+                  max={Math.max(10, maxSafePayout)}
                   required
                   value={form.amountUSD}
                   onChange={(e) => setForm({ ...form, amountUSD: e.target.value })}
@@ -187,7 +210,7 @@ export default function SellerFinancePanel() {
               </div>
               <button
                 type="submit"
-                disabled={submitting || (s.availableBalanceUSD || 0) < 10}
+                disabled={submitting || maxSafePayout < 10}
                 className="portal-primary w-full justify-center !py-2.5 disabled:opacity-50"
               >
                 {submitting ? t('Đang gửi yêu cầu…', 'Submitting request…') : t('Gửi yêu cầu rút tiền', 'Submit Payout Request')}
@@ -224,7 +247,20 @@ export default function SellerFinancePanel() {
                             <div className="text-slate-500">{p.accountHolder}{p.note ? ` — ${p.note}` : ''}</div>
                           </td>
                           <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums">{fmtUSD(p.amountUSD)}</td>
-                          <td className="p-3"><span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${cls}`}>{label}</span></td>
+                          <td className="p-3 space-y-1">
+                            <span className={`inline-block px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${cls}`}>{label}</span>
+                            {p.status === 'pending' && (
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelPayout(p)}
+                                  className="text-[11px] font-semibold text-rose-700 hover:underline"
+                                >
+                                  {t('Hủy yêu cầu', 'Cancel')}
+                                </button>
+                              </div>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

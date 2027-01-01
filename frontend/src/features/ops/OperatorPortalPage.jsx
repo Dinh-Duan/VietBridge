@@ -115,14 +115,30 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     const reason = window.prompt((decline ? t('Lý do từ chối hủy', 'Reason for declining cancellation')
       : t('Lý do hủy và hoàn tiền', 'Cancellation and refund reason')) + ' · ' + order.orderNumber);
     if (!reason?.trim()) return;
+    const hasUnrecalled = !decline && pending && (order.cancellation?.recallResponses || []).some((r) => r.canRecall === false);
     if (checkStock && !window.confirm(order.orderNumber + ' · ' + t(
       'Xác nhận toàn bộ kiện đã thu hồi, kiểm tra và đủ điều kiện nhập lại kho?',
       'Confirm all goods were recovered, inspected and can be restocked?'))) return;
+    let overrideUnrecalled = false;
+    if (hasUnrecalled) {
+      overrideUnrecalled = window.confirm(
+        order.orderNumber + ' · ' + t(
+          'CẢNH BÁO: Có xưởng đã báo KHÔNG thể thu hồi kiện hàng! Vẫn ghi đè duyệt hủy và bỏ qua hoàn kho cho xưởng đó?',
+          'WARNING: A workshop reported goods CANNOT be recalled! Override approval and skip restocking for that workshop?'
+        )
+      );
+      if (!overrideUnrecalled) return;
+    }
     try {
       const result = await apiRequest('/api/orders/' + order._id + '/cancel', {
-        method:'POST',
-        body:{ reason, expectedStatus:order.status, inventoryConfirmed:checkStock,
-          ...(pending && { decision: decline ? 'decline' : 'approve', requestedAt: order.cancellation.requestedAt }) }
+        method: 'POST',
+        body: {
+          reason,
+          expectedStatus: order.status,
+          inventoryConfirmed: checkStock,
+          ...(overrideUnrecalled ? { overrideUnrecalled: true } : {}),
+          ...(pending && { decision: decline ? 'decline' : 'approve', requestedAt: order.cancellation.requestedAt })
+        }
       });
       showToast(
         decline
@@ -222,7 +238,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                 const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
                 const isTerminal = !o.allowedNext?.length;
                 const canCancel = Boolean(o.cancellationMode);
-                const docPending = ['pending','failed'].includes(o.postCheckout?.documentStatus);
+                const docPending = !o.documentNumber || ['pending', 'failed'].includes(o.postCheckout?.documentStatus);
                 const wp = o.workshopProgress;
                 const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
                 return (

@@ -72,7 +72,7 @@ export default function OrdersPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
-  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [] });
+  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [], selectedItemIds: [] });
   const [returnUploading, setReturnUploading] = useState(false);
   const [returnSaving, setReturnSaving] = useState(false);
   const [confirmingDelivery, setConfirmingDelivery] = useState(false);
@@ -144,7 +144,7 @@ export default function OrdersPage() {
     try {
       const res = await apiRequest(`/api/orders/${order._id}/retry-post-actions`, { method: 'POST' });
       if (res?.order) {
-        setOrders((prev) => prev.map((o) => (o._id === order._id ? res.order : o)));
+        setOrders((prev) => prev.map((o) => (o._id === order._id ? { ...o, ...res.order } : o)));
       }
       if (res?.postCheckoutStatus?.documentStatus === 'ready') {
         showToast(vi ? 'Chứng từ hải quan đã sẵn sàng.' : 'Customs documents are ready.');
@@ -217,6 +217,9 @@ export default function OrdersPage() {
     e.preventDefault();
     if (!selectedOrder || returnSaving || returnOpen !== selectedId || returnUploading) return;
     setReturnSaving(true);
+    const claimedItems = (selectedOrder.items || [])
+      .filter((it) => (returnForm.selectedItemIds || []).includes(String(it.productId)))
+      .map((it) => ({ productId: it.productId, qty: it.qty }));
     try {
       await apiRequest('/api/returns', {
         method: 'POST',
@@ -225,12 +228,13 @@ export default function OrdersPage() {
           reason: returnForm.reason,
           description: returnForm.description,
           evidenceImages: returnForm.evidenceImages,
+          ...(claimedItems.length > 0 ? { claimedItems } : {}),
           requestedRefundUSD: Number(returnForm.requestedRefundUSD || remainingRefundableUSD)
         }
       });
       showToast(vi ? 'Đã gửi yêu cầu đổi trả / hoàn tiền.' : 'Return request submitted.');
       setReturnOpen(false);
-      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [] });
+      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [], selectedItemIds: [] });
       setAttempt((v) => v + 1);
     } catch (err) {
       if (err.status === 409 || err.code === 'ACTIVE_RETURN_EXISTS') {
@@ -252,10 +256,27 @@ export default function OrdersPage() {
 
   const checkoutAcceptedRfq = inq => navigate('/' + lang + '/checkout?inquiryId=' + encodeURIComponent(inq._id));
 
-  const respondRfq = async (inqId, decision) => {
+  const respondRfq = async (inq, decision) => {
     try {
-      await apiRequest(`/api/inquiries/${inqId}/respond`, { method: 'PATCH', body: { decision } });
+      await apiRequest(`/api/inquiries/${inq._id}/respond`, {
+        method: 'PATCH',
+        body: {
+          decision,
+          ...(decision === 'accepted' ? { expectedQuotedUnitPriceUSD: inq.quotedUnitPriceUSD } : {})
+        }
+      });
       showToast(decision === 'accepted' ? (vi ? 'Đã chấp nhận báo giá sỉ.' : 'Quote accepted.') : (vi ? 'Đã từ chối báo giá.' : 'Quote declined.'));
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const cancelRfq = async (inq) => {
+    if (!window.confirm(vi ? `Hủy yêu cầu báo giá sỉ cho "${inq.productName}"?` : `Cancel RFQ for "${inq.productName}"?`)) return;
+    try {
+      await apiRequest(`/api/inquiries/${inq._id}/cancel`, { method: 'POST' });
+      showToast(vi ? 'Đã hủy yêu cầu báo giá sỉ.' : 'RFQ cancelled.');
       setAttempt((v) => v + 1);
     } catch (err) {
       showToast(err.message, 'error');
@@ -368,17 +389,25 @@ export default function OrdersPage() {
               )}
               {inq.expiresAt && <p className="text-xs">{vi ? 'Áp dụng một lần, hết hạn ' : 'Single use, expires '}{date(inq.expiresAt)}</p>}
               {inq.incoterms === 'FOB' && <p>{vi ? 'Liên hệ xưởng để thỏa thuận FOB.' : 'Contact the workshop for FOB.'}</p>}
+              {inq.status === 'open' && (
+                <div className="pt-2">
+                  <button type="button" onClick={() => cancelRfq(inq)} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">{vi ? 'Hủy yêu cầu' : 'Cancel request'}</button>
+                </div>
+              )}
               {inq.status === 'quoted' && (
-                <div className="flex gap-2 pt-2">
-                  <button type="button" disabled={inq.incoterms === 'FOB'} onClick={() => respondRfq(inq._id, 'accepted')} className="shop-button !py-1.5 text-xs">{vi ? 'Chấp nhận báo giá' : 'Accept quote'}</button>
-                  <button type="button" onClick={() => respondRfq(inq._id, 'declined')} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">{vi ? 'Từ chối' : 'Decline'}</button>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <button type="button" disabled={inq.incoterms === 'FOB'} onClick={() => respondRfq(inq, 'accepted')} className="shop-button !py-1.5 text-xs">{vi ? 'Chấp nhận báo giá' : 'Accept quote'}</button>
+                  <button type="button" onClick={() => respondRfq(inq, 'declined')} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">{vi ? 'Từ chối' : 'Decline'}</button>
                 </div>
               )}
               {inq.status === 'converted' && <p className="font-mono text-sm">{inq.orderNumber}</p>}
               {inq.status === 'accepted' && inq.incoterms !== 'FOB' && (
-                <div className="pt-2">
+                <div className="flex flex-wrap gap-2 pt-2">
                   <button type="button" onClick={() => checkoutAcceptedRfq(inq)} className="shop-button !py-1.5 text-xs">
                     {vi ? 'Thanh toán theo giá sỉ đã chốt' : 'Checkout with negotiated price'}
+                  </button>
+                  <button type="button" onClick={() => cancelRfq(inq)} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">
+                    {vi ? 'Hủy báo giá' : 'Cancel RFQ'}
                   </button>
                 </div>
               )}
@@ -593,14 +622,21 @@ export default function OrdersPage() {
                   </button>
                 ) : null}
                 <button type="button" disabled={buyingAgain} onClick={handleBuyAgain} className="shop-button-outline"><Repeat size={16} /> {vi ? 'Mua lại' : 'Buy again'}</button>
-                {selectedOrder.items?.[0]?.sellerId && (
-                  <Link
-                    to={`/${lang}/messages?sellerId=${encodeURIComponent(selectedOrder.items[0].sellerId)}${selectedOrder.items[0].productId ? `&productId=${encodeURIComponent(selectedOrder.items[0].productId)}` : ''}`}
-                    className="shop-button-outline"
-                  >
-                    <MessageCircle size={16} /> {vi ? 'Nhắn tin xưởng' : 'Chat workshop'}
-                  </Link>
-                )}
+                {(() => {
+                  const uniqueSellers = [...new Map((selectedOrder.items || []).filter((it) => it.sellerId).map((it) => [String(it.sellerId), it])).values()];
+                  return uniqueSellers.map((it) => (
+                    <Link
+                      key={String(it.sellerId)}
+                      to={`/${lang}/messages?sellerId=${encodeURIComponent(it.sellerId)}${it.productId ? `&productId=${encodeURIComponent(it.productId)}` : ''}`}
+                      className="shop-button-outline"
+                    >
+                      <MessageCircle size={16} />{' '}
+                      {uniqueSellers.length > 1
+                        ? (vi ? `Chat: ${it.sellerName}` : `Chat: ${it.sellerName}`)
+                        : (vi ? 'Nhắn tin xưởng' : 'Chat workshop')}
+                    </Link>
+                  ));
+                })()}
                 {canConfirmDelivery && (
                   <button
                     type="button"
@@ -619,7 +655,7 @@ export default function OrdersPage() {
                       const suggested = selectedOrder.status === 'delivered'
                         ? Math.min(remainingRefundableUSD, Number(selectedOrder.subtotalUSD || remainingRefundableUSD))
                         : remainingRefundableUSD;
-                      setReturnForm((f) => ({ ...f, reason: selectedOrder.status === 'in_transit' ? 'shipment_issue' : selectedOrder.status === 'delivered' ? 'damaged_in_transit' : 'customs_issue', requestedRefundUSD: suggested.toFixed(2) }));
+                      setReturnForm((f) => ({ ...f, reason: selectedOrder.status === 'in_transit' ? 'shipment_issue' : selectedOrder.status === 'delivered' ? 'damaged_in_transit' : 'customs_issue', requestedRefundUSD: suggested.toFixed(2), selectedItemIds: [] }));
                       setReturnOpen((v) => v ? false : selectedId);
                     }}
                     className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50"
@@ -723,18 +759,65 @@ export default function OrdersPage() {
                 <form onSubmit={handleOpenReturn} className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3 text-sm">
                   <h4 className="font-bold text-amber-950">{vi ? 'Gửi yêu cầu đổi trả / hoàn tiền' : 'Open a return / refund request'}</h4>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <select value={returnForm.reason} onChange={(e) => setReturnForm({ ...returnForm, reason: e.target.value })} className="shop-field">
-                      {selectedOrder.status === 'in_transit' && <option value="shipment_issue">{vi ? 'Thất lạc hoặc sự cố vận chuyển' : 'Lost parcel or shipping issue'}</option>}
-                      {selectedOrder.status === 'delivered' && <>
-                      <option value="damaged_in_transit">{vi ? 'Hư hỏng khi vận chuyển' : 'Damaged in transit'}</option>
-                      <option value="wrong_item">{vi ? 'Giao sai sản phẩm' : 'Wrong item'}</option>
-                      <option value="not_as_described">{vi ? 'Không đúng mô tả' : 'Not as described'}</option>
-                      <option value="missing_parts">{vi ? 'Thiếu món / phụ kiện' : 'Missing parts'}</option>
-                      </>}
-                      <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>
-                    </select>
-                    <input type="number" step="0.01" min="0.01" max={remainingRefundableUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} placeholder={vi ? `Số tiền đề nghị hoàn (tối đa $${remainingRefundableUSD.toFixed(2)})` : `Requested refund (max $${remainingRefundableUSD.toFixed(2)})`} className="shop-field" />
+                    <label className="space-y-1 text-xs font-semibold text-amber-950">
+                      <span>{vi ? 'Lý do khiếu nại' : 'Claim reason'}</span>
+                      <select value={returnForm.reason} onChange={(e) => setReturnForm({ ...returnForm, reason: e.target.value })} className="shop-field">
+                        {selectedOrder.status === 'in_transit' && <option value="shipment_issue">{vi ? 'Thất lạc hoặc sự cố vận chuyển' : 'Lost parcel or shipping issue'}</option>}
+                        {selectedOrder.status === 'delivered' && <>
+                        <option value="damaged_in_transit">{vi ? 'Hư hỏng khi vận chuyển' : 'Damaged in transit'}</option>
+                        <option value="wrong_item">{vi ? 'Giao sai sản phẩm' : 'Wrong item'}</option>
+                        <option value="not_as_described">{vi ? 'Không đúng mô tả' : 'Not as described'}</option>
+                        <option value="missing_parts">{vi ? 'Thiếu món / phụ kiện' : 'Missing parts'}</option>
+                        </>}
+                        <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1 text-xs font-semibold text-amber-950">
+                      <span>{vi ? `Số tiền hoàn (USD, tối đa $${remainingRefundableUSD.toFixed(2)})` : `Refund amount (USD, max $${remainingRefundableUSD.toFixed(2)})`}</span>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold">$</span>
+                        <input required type="number" step="0.01" min="0.01" max={remainingRefundableUSD} value={returnForm.requestedRefundUSD} onChange={(e) => setReturnForm({ ...returnForm, requestedRefundUSD: e.target.value })} className="shop-field !pl-7" />
+                      </div>
+                    </label>
                   </div>
+                  {(selectedOrder.items || []).length > 1 && (
+                    <div className="rounded-lg border border-amber-200 bg-white p-3 space-y-1.5 text-xs">
+                      <div className="font-bold text-amber-950">
+                        {vi ? 'Chọn sản phẩm bị lỗi (tùy chọn — để tránh trừ nhầm xưởng khác):' : 'Select affected items (optional — avoids charging other workshops):'}
+                      </div>
+                      {(selectedOrder.items || []).map((it) => {
+                        const pid = String(it.productId);
+                        const checked = (returnForm.selectedItemIds || []).includes(pid);
+                        return (
+                          <label key={pid} className="flex items-center justify-between gap-2 text-slate-700">
+                            <span className="inline-flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const nextIds = e.target.checked
+                                    ? [...(returnForm.selectedItemIds || []), pid]
+                                    : (returnForm.selectedItemIds || []).filter((id) => id !== pid);
+                                  const selectedSum = (selectedOrder.items || [])
+                                    .filter((x) => nextIds.includes(String(x.productId)))
+                                    .reduce((s, x) => s + Number(x.lineTotalUSD || 0), 0);
+                                  setReturnForm((prev) => ({
+                                    ...prev,
+                                    selectedItemIds: nextIds,
+                                    requestedRefundUSD: nextIds.length
+                                      ? Math.min(remainingRefundableUSD, selectedSum).toFixed(2)
+                                      : prev.requestedRefundUSD
+                                  }));
+                                }}
+                              />
+                              <span>{vi ? it.nameVi : it.nameEn} × {it.qty} <span className="text-slate-400">({it.sellerName})</span></span>
+                            </span>
+                            <span className="font-mono font-semibold">${Number(it.lineTotalUSD || 0).toFixed(2)}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                   <textarea required rows={2} value={returnForm.description} onChange={(e) => setReturnForm({ ...returnForm, description: e.target.value })} placeholder={vi ? 'Mô tả tình trạng kiện hàng…' : 'Describe the issue…'} className="shop-field min-h-[4.5rem] py-2" />
                   <div className="space-y-2">
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50">

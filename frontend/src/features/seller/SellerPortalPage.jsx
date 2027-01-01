@@ -114,10 +114,10 @@ export default function SellerPortalPage({ section }) {
   const archivedProductsCount = products.length - activeProductsCount;
 
   const validOrdersCount = useMemo(
-    () => (orderData.orders || []).filter((o) => o.status !== 'cancelled').length,
+    () => (orderData.orders || []).filter((o) => o.status !== 'cancelled' && o.status !== 'lost').length,
     [orderData.orders]
   );
-  const cancelledOrdersCount = (orderData.orders || []).length - validOrdersCount;
+  const cancelledOrdersCount = (orderData.orders || []).filter((o) => o.status === 'cancelled').length;
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -132,7 +132,13 @@ export default function SellerPortalPage({ section }) {
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return (orderData.orders || []).filter((o) => {
-      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+      if (orderStatusFilter === 'cancel_requested') {
+        if (!o.cancellationPending) return false;
+      } else if (orderStatusFilter === 'open_return') {
+        if (!o.hasOpenReturn) return false;
+      } else if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) {
+        return false;
+      }
       if (!q) return true;
       const itemText = (o.sellerItems || []).map((it) => `${it.nameVi} ${it.nameEn} ${it.sku || ''}`).join(' ');
       return `${o.orderNumber} ${o.destinationCountry} ${o.carrierName} ${itemText}`.toLowerCase().includes(q);
@@ -292,18 +298,39 @@ export default function SellerPortalPage({ section }) {
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     const numericPrice = Number(form.priceUSD);
+    if (!Number.isFinite(numericPrice) || numericPrice < 1) {
+      showToast(t('Giá lẻ phải từ $1.00 USD trở lên.', 'Retail price must be at least $1.00 USD.'), 'error');
+      return;
+    }
+    const weightVal = Number(form.weightKg);
+    if (!Number.isFinite(weightVal) || weightVal < 0.01) {
+      showToast(t('Cân nặng thực phải từ 0.01 kg trở lên.', 'Net weight must be at least 0.01 kg.'), 'error');
+      return;
+    }
+
+    const hasCustomTier = form.tier5USD !== '' || form.tier15USD !== '';
+    let tierPricing;
+    if (hasCustomTier) {
+      const t5 = Number(form.tier5USD !== '' ? form.tier5USD : (numericPrice * 0.92).toFixed(2));
+      const t15 = Number(form.tier15USD !== '' ? form.tier15USD : (numericPrice * 0.85).toFixed(2));
+      if (!Number.isFinite(t5) || t5 <= 0 || t5 > numericPrice) {
+        showToast(t('Giá sỉ từ 5 sp phải > $0 và không cao hơn giá lẻ.', 'Wholesale 5+ price must be > $0 and not exceed retail price.'), 'error');
+        return;
+      }
+      if (!Number.isFinite(t15) || t15 <= 0 || t15 > t5) {
+        showToast(t('Giá sỉ từ 15 sp phải > $0 và không cao hơn giá sỉ 5+.', 'Wholesale 15+ price must be > $0 and not exceed the 5+ tier price.'), 'error');
+        return;
+      }
+      tierPricing = [
+        { minQty: 5, priceUSD: Number(t5.toFixed(2)) },
+        { minQty: 15, priceUSD: Number(t15.toFixed(2)) }
+      ];
+    }
+
     const images = form.imagesText
       .split(/[\n,]+/)
       .map((s) => s.trim())
       .filter(Boolean);
-
-    const hasCustomTier = form.tier5USD !== '' || form.tier15USD !== '';
-    const tierPricing = hasCustomTier
-      ? [
-          { minQty: 5, priceUSD: Number(form.tier5USD || (numericPrice * 0.92).toFixed(2)) },
-          { minQty: 15, priceUSD: Number(form.tier15USD || (numericPrice * 0.85).toFixed(2)) }
-        ]
-      : undefined;
 
     const payload = {
       name: { en: form.nameEn.trim(), vi: (form.nameVi || form.nameEn).trim() },
@@ -386,6 +413,7 @@ export default function SellerPortalPage({ section }) {
       await loadData();
     } catch (err) {
       showToast(err.message, 'error');
+      await loadData().catch(() => {});
     }
   };
 
@@ -590,7 +618,7 @@ export default function SellerPortalPage({ section }) {
           </div>
           <div>
             <label htmlFor="prod-weight" className="block font-bold text-slate-700 mb-1">{t('Cân nặng thực (kg) *', 'Net Weight (kg) *')}</label>
-            <input id="prod-weight" type="number" step="0.05" min="0.05" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-weight" type="number" step="0.01" min="0.01" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
 
           <div>
@@ -814,6 +842,8 @@ export default function SellerPortalPage({ section }) {
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
             >
               <option value="all">{t(`Mọi trạng thái (${orderData.orders.length})`, `All statuses (${orderData.orders.length})`)}</option>
+              <option value="cancel_requested">{t('Chờ duyệt hủy', 'Cancellation requested')}</option>
+              <option value="open_return">{t('Có khiếu nại mở', 'Has open return')}</option>
               {Object.entries(orderStatusMeta).map(([key, meta]) => (
                 <option key={key} value={key}>{meta[lang]}</option>
               ))}
@@ -853,11 +883,24 @@ export default function SellerPortalPage({ section }) {
                     </td>
                     <td role="cell" className="p-3 font-semibold text-[#944320] tabular-nums">
                       <span className="portal-record-label">{t('Doanh thu xưởng', 'Workshop Revenue')}</span>
-                      ${Number(o.sellerRevenueUSD || 0).toFixed(2)}
+                      <div>${Number(o.sellerRevenueUSD || 0).toFixed(2)}</div>
+                      {Number(o.refundedDeductionUSD || 0) > 0 && (
+                        <div className="text-[10px] font-medium text-rose-700">
+                          {t('Trừ hoàn', 'Refund')}: -${Number(o.refundedDeductionUSD).toFixed(2)}
+                        </div>
+                      )}
                     </td>
                     <td role="cell" className="portal-record-status p-3">
                       <div className="space-y-1">
                         <div>{statusBadge(o.status)}</div>
+                        {o.hasOpenReturn && (
+                          <Link
+                            to="/seller/returns"
+                            className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-200"
+                          >
+                            {t(`Khiếu nại (${o.openReturnCount})`, `Dispute (${o.openReturnCount})`)}
+                          </Link>
+                        )}
                         {o.totalWorkshopsCount > 1 && ['paid', 'processing', 'packed'].includes(o.status) && (
                           <div className="text-xs font-medium text-slate-500">
                             {o.readyWorkshopsCount || 0}/{o.totalWorkshopsCount} {t('xưởng đã đóng gói', 'workshops packed')}
@@ -989,9 +1032,23 @@ export default function SellerPortalPage({ section }) {
               </tbody>
             </table>
 
-            <div className="flex items-center justify-between border-t border-slate-200 pt-3 font-bold text-sm">
-              <span>{t('Tổng doanh thu xưởng:', 'Total Workshop Revenue:')}</span>
-              <span className="text-brand-700">${Number(packingOrder.sellerRevenueUSD || 0).toFixed(2)}</span>
+            <div className="border-t border-slate-200 pt-3 space-y-1 text-xs">
+              {Number(packingOrder.refundedDeductionUSD || 0) > 0 && (
+                <>
+                  <div className="flex items-center justify-between text-slate-600 tabular-nums">
+                    <span>{t('Tổng giá trị hàng gốc:', 'Gross items subtotal:')}</span>
+                    <span>${Number(packingOrder.grossRevenueUSD || 0).toFixed(2)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-rose-700 tabular-nums">
+                    <span>{t('Khấu trừ hoàn tiền:', 'Refund deduction:')}</span>
+                    <span>-${Number(packingOrder.refundedDeductionUSD).toFixed(2)}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex items-center justify-between font-bold text-sm tabular-nums">
+                <span>{t('Tổng doanh thu xưởng:', 'Total Workshop Revenue:')}</span>
+                <span className="text-brand-700">${Number(packingOrder.sellerRevenueUSD || 0).toFixed(2)}</span>
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2 print:hidden">

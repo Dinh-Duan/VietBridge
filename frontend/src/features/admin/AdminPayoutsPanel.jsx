@@ -9,7 +9,8 @@ const PAYOUT_STATUS_META = {
   pending: { labelVi: 'Chờ duyệt', labelEn: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
   approved: { labelVi: 'Đã duyệt chi', labelEn: 'Approved', cls: 'bg-sky-100 text-sky-800' },
   paid: { labelVi: 'Đã chuyển khoản', labelEn: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
-  rejected: { labelVi: 'Từ chối', labelEn: 'Rejected', cls: 'bg-rose-100 text-rose-800' }
+  rejected: { labelVi: 'Từ chối', labelEn: 'Rejected', cls: 'bg-rose-100 text-rose-800' },
+  cancelled: { labelVi: 'Xưởng đã hủy', labelEn: 'Cancelled', cls: 'bg-slate-100 text-slate-600' }
 };
 
 const fmtUSD = (val) =>
@@ -204,6 +205,21 @@ export default function AdminPayoutsPanel() {
                     <td className="p-3 whitespace-nowrap">
                       <div className="font-bold text-slate-900">{p.sellerName}</div>
                       <div className="text-[11px] text-slate-500">{new Date(p.createdAt).toLocaleString(locale)}</div>
+                      {p.sellerFinance && (
+                        <div className="mt-1 space-y-0.5 text-[10px] tabular-nums">
+                          <div className="text-slate-600">{t('Khả dụng:', 'Avail:')} <strong>{fmtUSD(p.sellerFinance.availableBalanceUSD)}</strong></div>
+                          {(p.sellerFinance.disputeHoldUSD || 0) > 0 && (
+                            <div className="font-semibold text-amber-800">
+                              {t('Phong tỏa:', 'Dispute hold:')} {fmtUSD(p.sellerFinance.disputeHoldUSD)} ({p.sellerFinance.openDisputesCount})
+                            </div>
+                          )}
+                          {(p.sellerFinance.deficitUSD || 0) > 0 && (
+                            <div className="font-semibold text-rose-700">
+                              {t('Âm quỹ:', 'Deficit:')} {fmtUSD(p.sellerFinance.deficitUSD)}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="p-3">
                       <div className="font-semibold text-slate-900">
@@ -360,6 +376,14 @@ export default function AdminPayoutsPanel() {
                 <dt className="text-slate-500">{t('Ngày tạo', 'Created at')}</dt>
                 <dd>{new Date(detailPayout.createdAt).toLocaleString(locale)}</dd>
               </div>
+              {detailPayout.sellerFinance && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1 tabular-nums">
+                  <div className="font-bold text-slate-700">{t('Kiểm tra rủi ro xưởng', 'Workshop risk snapshot')}</div>
+                  <div className="flex justify-between"><span>{t('Số dư khả dụng', 'Available balance')}</span><strong>{fmtUSD(detailPayout.sellerFinance.availableBalanceUSD)}</strong></div>
+                  <div className="flex justify-between"><span>{t('Phong tỏa khiếu nại', 'Open dispute hold')}</span><strong className={detailPayout.sellerFinance.disputeHoldUSD > 0 ? 'text-amber-800' : ''}>{fmtUSD(detailPayout.sellerFinance.disputeHoldUSD)} ({detailPayout.sellerFinance.openDisputesCount})</strong></div>
+                  <div className="flex justify-between"><span>{t('Khoản âm cần bù trừ', 'Deficit balance')}</span><strong className={detailPayout.sellerFinance.deficitUSD > 0 ? 'text-rose-700' : ''}>{fmtUSD(detailPayout.sellerFinance.deficitUSD)}</strong></div>
+                </div>
+              )}
               {detailPayout.note && (
                 <div>
                   <dt className="text-slate-500 mb-0.5">{t('Ghi chú của xưởng', 'Workshop note')}</dt>
