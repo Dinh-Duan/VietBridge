@@ -25,6 +25,7 @@ export default function AdminPayoutsPanel() {
     approvedCount: 0,
     paidCount: 0,
     rejectedCount: 0,
+    cancelledCount: 0,
     pendingHoldAmountUSD: 0,
     paidTotalUSD: 0
   });
@@ -38,6 +39,8 @@ export default function AdminPayoutsPanel() {
   const [notes, setNotes] = useState({});
   const [busyId, setBusyId] = useState('');
   const [detailPayout, setDetailPayout] = useState(null);
+  const [overrideTarget, setOverrideTarget] = useState(null);
+  const [overrideNote, setOverrideNote] = useState('');
 
   const statusLabel = (status) => {
     const meta = PAYOUT_STATUS_META[status];
@@ -67,14 +70,28 @@ export default function AdminPayoutsPanel() {
     load();
   }, [load]);
 
-  const handleResolve = async (payout, nextStatus) => {
+  const handleResolve = async (payout, nextStatus, opts = {}) => {
     if (busyId) return;
+    const noteText = String(opts.note ?? notes[payout._id] ?? '').trim();
+    if (nextStatus === 'rejected' && noteText.length < 3) {
+      showToast(
+        t(
+          'Vui lòng nhập lý do từ chối yêu cầu rút tiền (tối thiểu 3 ký tự).',
+          'Please enter a rejection reason (at least 3 characters).'
+        ),
+        'error'
+      );
+      return;
+    }
     setBusyId(payout._id);
     try {
-      const noteText = (notes[payout._id] || '').trim();
       const res = await apiRequest(`/api/payouts/${payout._id}`, {
         method: 'PATCH',
-        body: { status: nextStatus, resolutionNote: noteText }
+        body: {
+          status: nextStatus,
+          resolutionNote: noteText,
+          ...(opts.overrideDisputeHold ? { overrideDisputeHold: true } : {})
+        }
       });
       const label = statusLabel(nextStatus);
       showToast(
@@ -84,12 +101,22 @@ export default function AdminPayoutsPanel() {
         )
       );
       setNotes((prev) => ({ ...prev, [payout._id]: '' }));
+      setOverrideTarget(null);
+      setOverrideNote('');
       if (detailPayout?._id === payout._id && res?.payout) {
         setDetailPayout({ ...detailPayout, ...res.payout });
       }
       await load();
     } catch (err) {
-      showToast(err.message, 'error');
+      if (err.code === 'DISPUTE_HOLD_EXCEEDED') {
+        setOverrideTarget({ payout, nextStatus, message: err.message });
+        setOverrideNote(noteText);
+      } else {
+        showToast(err.message, 'error');
+        if (err.status === 400 || err.status === 409) {
+          await load();
+        }
+      }
     } finally {
       setBusyId('');
     }
@@ -160,6 +187,7 @@ export default function AdminPayoutsPanel() {
           <option value="approved">{t('Đã duyệt chi', 'Approved')}</option>
           <option value="paid">{t('Đã chuyển khoản', 'Paid')}</option>
           <option value="rejected">{t('Từ chối', 'Rejected')}</option>
+          <option value="cancelled">{t('Xưởng đã hủy', 'Cancelled by workshop')}</option>
         </select>
         <button
           type="button"
@@ -409,6 +437,51 @@ export default function AdminPayoutsPanel() {
               </button>
             </div>
           </div>
+        </ModalDialog>
+      )}
+      {overrideTarget && (
+        <ModalDialog onClose={() => setOverrideTarget(null)} aria-labelledby="payout-override-title" className="portal-modal max-w-md">
+          <form
+            className="space-y-4 p-4 text-xs sm:p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (overrideNote.trim().length < 3) {
+                showToast(t('Cần nhập lý do ghi đè (tối thiểu 3 ký tự).', 'Override justification is required (min 3 characters).'), 'error');
+                return;
+              }
+              handleResolve(overrideTarget.payout, overrideTarget.nextStatus, {
+                overrideDisputeHold: true,
+                note: overrideNote
+              });
+            }}
+          >
+            <div className="space-y-1">
+              <h2 id="payout-override-title" className="text-base font-semibold text-amber-900">
+                {t('Xác nhận ghi đè phong tỏa tranh chấp', 'Confirm Dispute-Hold Override')}
+              </h2>
+              <p className="text-slate-600">{overrideTarget.message}</p>
+            </div>
+            <label className="block space-y-1 font-semibold">
+              <span>{t('Lý do ghi đè (bắt buộc ghi AuditLog)', 'Override justification (audited)')}</span>
+              <textarea
+                required
+                minLength={3}
+                rows={3}
+                value={overrideNote}
+                onChange={(e) => setOverrideNote(e.target.value)}
+                placeholder={t('VD: Đã xác minh lỗi thuộc hãng vận chuyển, cho phép chi trả.', 'e.g. Verified carrier fault; approved release.')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOverrideTarget(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
+                {t('Hủy', 'Cancel')}
+              </button>
+              <button type="submit" disabled={Boolean(busyId)} className="rounded-lg bg-amber-700 px-3 py-1.5 font-bold text-white hover:bg-amber-800">
+                {t('Ghi đè & Tiếp tục', 'Override & Continue')}
+              </button>
+            </div>
+          </form>
         </ModalDialog>
       )}
     </div>

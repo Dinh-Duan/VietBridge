@@ -171,7 +171,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
     countryCode: country,
     carrierCode,
     currency,
-    voucherCode,
+    voucherCode: acceptedInquiryId ? '' : voucherCode,
     incoterms,
     provider,
     ...(acceptedInquiryId ? { acceptedInquiryId } : {})
@@ -180,7 +180,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   const requestKey = JSON.stringify([userId || null, request, attempt]);
   const currentPricing = pricing?.key === requestKey ? pricing : null;
   const quote = currentPricing?.quote;
-  const stockIssue = quote?.items.find((item) => item.qty > item.stock);
+  const stockIssue = currentPricing?.stockIssue || quote?.items.find((item) => item.qty > item.stock);
 
   useEffect(() => {
     if (inquiry) return;
@@ -200,7 +200,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
         if (!controller.signal.aborted) setPricing({ key: requestKey, quote: userId ? data.quote : data, payment: userId ? data : null });
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message });
+        if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message, stockIssue: err.stockIssue || null });
       });
     return () => controller.abort();
   }, [completed, checkoutItems.length, request, requestKey, userId]);
@@ -506,6 +506,13 @@ function CheckoutForm({ buyNowItem, inquiry }) {
           <ul className="space-y-1 text-sm text-slate-700">
             {checkoutItems.map((item) => <li key={item.productId} className="flex justify-between gap-3"><span>{item.name[lang]}</span><span className="shrink-0">× {item.qty}</span></li>)}
           </ul>
+          {acceptedInquiryId ? (
+            <p className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs text-slate-700">
+              {vi
+                ? 'Đơn báo giá sỉ RFQ đã áp dụng giá thương lượng riêng, không áp dụng cộng dồn mã ưu đãi.'
+                : 'Wholesale RFQ orders use negotiated pricing and cannot be stacked with promo codes.'}
+            </p>
+          ) : (
           <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-2">
             <label htmlFor="voucher" className="text-sm font-semibold">{vi ? 'Mã ưu đãi' : 'Promo code'}</label>
             <div className="flex gap-2">
@@ -554,6 +561,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
             {voucherRejected && <p role="status" className="text-xs text-amber-800">{vi ? 'Mã ưu đãi chưa đáp ứng điều kiện cho đơn này.' : 'This order does not qualify for the promo code.'}</p>}
             {quote?.appliedVoucher && <p role="status" className="text-xs font-semibold text-brand-800">{vi ? 'Đã áp dụng' : 'Applied'} · {quote.appliedVoucher.code}</p>}
           </form>
+          )}
           {currentPricing?.error && (
             <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
               <p>{vi ? 'Chưa tính được chi phí.' : 'Could not calculate the total.'} {currentPricing.error}</p>

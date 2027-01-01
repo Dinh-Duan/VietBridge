@@ -138,12 +138,21 @@ export function StorefrontProvider({ children }) {
     }
   });
 
-  // Reconcile localStorage cart/wishlist/compare against live active catalog (fixes BUG-07!)
+  // Reconcile localStorage cart/wishlist/compare against exact live active products via batch lookup
   useEffect(() => {
-    apiRequest('/api/products?limit=100')
+    const ids = new Set();
+    for (const it of cart) if (it?.productId) ids.add(String(it.productId));
+    for (const it of savedForLater) if (it?.productId) ids.add(String(it.productId));
+    for (const it of compareItems) if (it?._id) ids.add(String(it._id));
+    for (const id of wishlistIds) if (id) ids.add(String(id));
+    if (ids.size === 0) return;
+
+    apiRequest('/api/products/by-ids', {
+      method: 'POST',
+      body: { ids: [...ids] }
+    })
       .then((data) => {
         const live = data.products || [];
-        if (live.length === 0) return;
         const byId = new Map(live.map((p) => [String(p._id), p]));
         const bySlug = new Map(live.map((p) => [p.slug, p]));
 
@@ -238,6 +247,7 @@ export function StorefrontProvider({ children }) {
         });
       })
       .catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Sync wishlist directly with authenticated buyer account (guests cannot persist wishlist)
@@ -416,6 +426,18 @@ export function StorefrontProvider({ children }) {
 
   // Capture Affiliate / KOL referral (?ref=CODE) and report click with anti-fraud check
   const [affiliateCode, setAffiliateCode] = useState(() => sessionStorage.getItem('vb_affiliate_ref') || '');
+
+  // Reset shared browser-scoped storefront state on logout / account switch
+  useEffect(() => {
+    const onAuthChanged = () => {
+      setCompareItems([]);
+      setRecentlyViewed([]);
+      setWishlistIds([]);
+      setAffiliateCode('');
+    };
+    window.addEventListener('vb:auth-changed', onAuthChanged);
+    return () => window.removeEventListener('vb:auth-changed', onAuthChanged);
+  }, []);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const ref = (params.get('ref') || '').trim().toUpperCase();

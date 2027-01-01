@@ -72,7 +72,7 @@ export default function OrdersPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
-  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [], selectedItemIds: [] });
+  const [returnForm, setReturnForm] = useState({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [], selectedItemIds: [], selectedItemQty: {} });
   const [returnUploading, setReturnUploading] = useState(false);
   const [returnSaving, setReturnSaving] = useState(false);
   const [confirmingDelivery, setConfirmingDelivery] = useState(false);
@@ -105,7 +105,7 @@ export default function OrdersPage() {
     setCancelReason('');
     setReturnOpen(false);
     setReturnUploading(false);
-    setReturnForm({reason:'damaged_in_transit', description:'', requestedRefundUSD:'', evidenceImages:[]});
+    setReturnForm({reason:'damaged_in_transit', description:'', requestedRefundUSD:'', evidenceImages:[], selectedItemIds:[], selectedItemQty:{}});
     setEvidenceLightbox(null);
   }, [selectedId]);
   useEffect(() => {
@@ -132,11 +132,36 @@ export default function OrdersPage() {
   const requestOnly = selectedOrder?.cancellationMode === 'request';
   const canCancel = requestOnly || selectedOrder?.cancellationMode === 'direct';
   const canConfirmDelivery = selectedOrder?.status === 'in_transit' && remainingRefundableUSD > 0;
+  const rejectedReturnsCount = orderReturns.filter((r) => r.status === 'rejected').length;
+  const resolveOrderDeliveredMs = (ord) => {
+    if (!ord) return null;
+    if (ord.deliveredAt) {
+      const ms = new Date(ord.deliveredAt).getTime();
+      if (Number.isFinite(ms)) return ms;
+    }
+    const tl = Array.isArray(ord.timeline) ? ord.timeline : [];
+    for (let i = tl.length - 1; i >= 0; i -= 1) {
+      if (tl[i]?.status === 'delivered' && tl[i]?.timestamp) {
+        const ms = new Date(tl[i].timestamp).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+    return null;
+  };
+  const deliveredAtMs = resolveOrderDeliveredMs(selectedOrder);
+  const returnWindowExpired = Boolean(
+    selectedOrder?.status === 'delivered' &&
+    deliveredAtMs &&
+    Date.now() - deliveredAtMs > 14 * 24 * 60 * 60 * 1000
+  );
+  const returnLimitReached = rejectedReturnsCount >= 2;
   const canReturn =
     selectedOrder &&
     ['delivered', 'in_transit', 'cleared','customs_clearance'].includes(selectedOrder.status) &&
     !hasActiveReturn &&
-    remainingRefundableUSD >= 0.01;
+    remainingRefundableUSD >= 0.01 &&
+    !returnWindowExpired &&
+    !returnLimitReached;
 
   const handleRetryDocument = async (order) => {
     if (!order?._id || retryingDocId) return;
@@ -219,7 +244,11 @@ export default function OrdersPage() {
     setReturnSaving(true);
     const claimedItems = (selectedOrder.items || [])
       .filter((it) => (returnForm.selectedItemIds || []).includes(String(it.productId)))
-      .map((it) => ({ productId: it.productId, qty: it.qty }));
+      .map((it) => {
+        const pid = String(it.productId);
+        const chosenQty = Math.min(it.qty, Math.max(1, Number(returnForm.selectedItemQty?.[pid] || it.qty)));
+        return { productId: it.productId, qty: chosenQty };
+      });
     try {
       await apiRequest('/api/returns', {
         method: 'POST',
@@ -234,7 +263,7 @@ export default function OrdersPage() {
       });
       showToast(vi ? 'Đã gửi yêu cầu đổi trả / hoàn tiền.' : 'Return request submitted.');
       setReturnOpen(false);
-      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [], selectedItemIds: [] });
+      setReturnForm({ reason: 'damaged_in_transit', description: '', requestedRefundUSD: '', evidenceImages: [], selectedItemIds: [], selectedItemQty: {} });
       setAttempt((v) => v + 1);
     } catch (err) {
       if (err.status === 409 || err.code === 'ACTIVE_RETURN_EXISTS') {
@@ -655,7 +684,7 @@ export default function OrdersPage() {
                       const suggested = selectedOrder.status === 'delivered'
                         ? Math.min(remainingRefundableUSD, Number(selectedOrder.subtotalUSD || remainingRefundableUSD))
                         : remainingRefundableUSD;
-                      setReturnForm((f) => ({ ...f, reason: selectedOrder.status === 'in_transit' ? 'shipment_issue' : selectedOrder.status === 'delivered' ? 'damaged_in_transit' : 'customs_issue', requestedRefundUSD: suggested.toFixed(2), selectedItemIds: [] }));
+                      setReturnForm((f) => ({ ...f, reason: selectedOrder.status === 'in_transit' ? 'shipment_issue' : selectedOrder.status === 'delivered' ? 'damaged_in_transit' : 'customs_issue', requestedRefundUSD: suggested.toFixed(2), selectedItemIds: [], selectedItemQty: {} }));
                       setReturnOpen((v) => v ? false : selectedId);
                     }}
                     className="shop-button-outline !border-amber-500 !text-amber-800 hover:!bg-amber-50"
@@ -665,6 +694,13 @@ export default function OrdersPage() {
                       ? (vi ? 'Yêu cầu hoàn phần còn lại' : 'Request remaining refund')
                       : (vi ? 'Đổi trả / Hoàn tiền' : 'Return / Refund')}
                   </button>
+                )}
+                {!hasActiveReturn && remainingRefundableUSD >= 0.01 && selectedOrder?.status === 'delivered' && (returnWindowExpired || returnLimitReached) && (
+                  <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
+                    {returnLimitReached
+                      ? (vi ? 'Đã đạt giới hạn 2 lần khiếu nại bị từ chối' : 'Reached max 2 rejected return attempts')
+                      : (vi ? 'Đã quá thời hạn đổi trả 14 ngày' : '14-day return window expired')}
+                  </span>
                 )}
                 {canCancel && (
                   <button
@@ -769,7 +805,7 @@ export default function OrdersPage() {
                         <option value="not_as_described">{vi ? 'Không đúng mô tả' : 'Not as described'}</option>
                         <option value="missing_parts">{vi ? 'Thiếu món / phụ kiện' : 'Missing parts'}</option>
                         </>}
-                        <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>
+                        {['customs_clearance', 'cleared', 'delivered'].includes(selectedOrder.status) && <option value="customs_issue">{vi ? 'Sự cố hải quan' : 'Customs issue'}</option>}
                       </select>
                     </label>
                     <label className="space-y-1 text-xs font-semibold text-amber-950">
@@ -788,9 +824,20 @@ export default function OrdersPage() {
                       {(selectedOrder.items || []).map((it) => {
                         const pid = String(it.productId);
                         const checked = (returnForm.selectedItemIds || []).includes(pid);
+                        const chosenQty = Math.min(it.qty, Math.max(1, Number(returnForm.selectedItemQty?.[pid] || it.qty)));
+                        const unitPrice = Number(it.unitPriceUSD ?? (it.qty > 0 ? Number(it.lineTotalUSD || 0) / it.qty : 0));
+                        const lineSelectedUSD = unitPrice * chosenQty;
+                        const calcSum = (ids, qtyMap) => (selectedOrder.items || [])
+                          .filter((x) => ids.includes(String(x.productId)))
+                          .reduce((s, x) => {
+                            const xid = String(x.productId);
+                            const xq = Math.min(x.qty, Math.max(1, Number(qtyMap?.[xid] || x.qty)));
+                            const xu = Number(x.unitPriceUSD ?? (x.qty > 0 ? Number(x.lineTotalUSD || 0) / x.qty : 0));
+                            return s + xu * xq;
+                          }, 0);
                         return (
-                          <label key={pid} className="flex items-center justify-between gap-2 text-slate-700">
-                            <span className="inline-flex items-center gap-2">
+                          <div key={pid} className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
+                            <label className="inline-flex items-center gap-2 min-w-0 flex-1">
                               <input
                                 type="checkbox"
                                 checked={checked}
@@ -798,22 +845,46 @@ export default function OrdersPage() {
                                   const nextIds = e.target.checked
                                     ? [...(returnForm.selectedItemIds || []), pid]
                                     : (returnForm.selectedItemIds || []).filter((id) => id !== pid);
-                                  const selectedSum = (selectedOrder.items || [])
-                                    .filter((x) => nextIds.includes(String(x.productId)))
-                                    .reduce((s, x) => s + Number(x.lineTotalUSD || 0), 0);
+                                  const nextQtyMap = { ...(returnForm.selectedItemQty || {}), [pid]: chosenQty };
+                                  const selectedSum = calcSum(nextIds, nextQtyMap);
                                   setReturnForm((prev) => ({
                                     ...prev,
                                     selectedItemIds: nextIds,
+                                    selectedItemQty: nextQtyMap,
                                     requestedRefundUSD: nextIds.length
                                       ? Math.min(remainingRefundableUSD, selectedSum).toFixed(2)
                                       : prev.requestedRefundUSD
                                   }));
                                 }}
                               />
-                              <span>{vi ? it.nameVi : it.nameEn} × {it.qty} <span className="text-slate-400">({it.sellerName})</span></span>
-                            </span>
-                            <span className="font-mono font-semibold">${Number(it.lineTotalUSD || 0).toFixed(2)}</span>
-                          </label>
+                              <span className="truncate">{vi ? it.nameVi : it.nameEn} × {it.qty} <span className="text-slate-400">({it.sellerName})</span></span>
+                            </label>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {checked && it.qty > 1 && (
+                                <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                                  <span>{vi ? 'SL:' : 'Qty:'}</span>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max={it.qty}
+                                    value={chosenQty}
+                                    onChange={(e) => {
+                                      const val = Math.min(it.qty, Math.max(1, parseInt(e.target.value, 10) || 1));
+                                      const nextQtyMap = { ...(returnForm.selectedItemQty || {}), [pid]: val };
+                                      const selectedSum = calcSum(returnForm.selectedItemIds || [], nextQtyMap);
+                                      setReturnForm((prev) => ({
+                                        ...prev,
+                                        selectedItemQty: nextQtyMap,
+                                        requestedRefundUSD: Math.min(remainingRefundableUSD, selectedSum).toFixed(2)
+                                      }));
+                                    }}
+                                    className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-center font-mono"
+                                  />
+                                </label>
+                              )}
+                              <span className="font-mono font-semibold whitespace-nowrap shrink-0">${(checked ? lineSelectedUSD : Number(it.lineTotalUSD || 0)).toFixed(2)}</span>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>

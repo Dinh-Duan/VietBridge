@@ -211,6 +211,12 @@ export default function ProductReviews({ productSlug }) {
                   {vi ? 'Đăng nhập để đánh giá' : 'Sign in to review'}
                 </Link>
               </div>
+            ) : user.role !== 'customer' ? (
+              <p className="text-xs leading-relaxed text-slate-600 rounded-lg bg-[#f4f7f1] p-3">
+                {vi
+                  ? 'Chỉ tài khoản khách mua hàng mới có thể gửi đánh giá sản phẩm.'
+                  : 'Only customer accounts can submit product reviews.'}
+              </p>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-3">
                 <div className="flex items-center gap-1" role="group" aria-label={vi ? 'Chọn số sao' : 'Select rating'}>

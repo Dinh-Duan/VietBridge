@@ -17,6 +17,8 @@ export default function VoucherManagerPanel() {
     discountValue: 10,
     minOrderUSD: 60,
     applicableCountries: '',
+    maxUses: 1000,
+    maxUsesPerUser: 0,
     expiresAt: ''
   });
 
@@ -52,8 +54,10 @@ export default function VoucherManagerPanel() {
             en: form.descriptionEn || form.descriptionVi || form.code
           },
           discountType: form.discountType,
-          discountValue: Number(form.discountValue),
+          discountValue: form.discountType === 'free_shipping' ? 0 : Number(form.discountValue),
           minOrderUSD: Number(form.minOrderUSD),
+          maxUses: Number(form.maxUses || 1000),
+          maxUsesPerUser: Number(form.maxUsesPerUser || 0),
           applicableCountries: countries,
           expiresAt: form.expiresAt || undefined
         }
@@ -67,6 +71,8 @@ export default function VoucherManagerPanel() {
         discountValue: 10,
         minOrderUSD: 60,
         applicableCountries: '',
+        maxUses: 1000,
+        maxUsesPerUser: 0,
         expiresAt: ''
       });
       await loadVouchers();
@@ -113,7 +119,18 @@ export default function VoucherManagerPanel() {
         </label>
         <label className="space-y-1 font-semibold">
           <span>{t('Loại ưu đãi', 'Discount type')}</span>
-          <select value={form.discountType} onChange={(e) => setForm({ ...form, discountType: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white">
+          <select
+            value={form.discountType}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              setForm({
+                ...form,
+                discountType: nextType,
+                discountValue: nextType === 'free_shipping' ? 0 : nextType === 'percent' ? Math.min(100, Math.max(1, Number(form.discountValue) || 10)) : Math.max(1, Number(form.discountValue) || 10)
+              });
+            }}
+            className="w-full border rounded-lg px-2.5 py-1.5 bg-white"
+          >
             <option value="percent">{t('Giảm %', 'Percentage off')}</option>
             <option value="fixed_usd">{t('Giảm USD', 'Fixed USD off')}</option>
             <option value="free_shipping">{t('Miễn phí ship', 'Free shipping')}</option>
@@ -121,7 +138,16 @@ export default function VoucherManagerPanel() {
         </label>
         <label className="space-y-1 font-semibold">
           <span>{t('Giá trị (% / USD)', 'Value (% / USD)')}</span>
-          <input type="number" min="0" step="1" value={form.discountValue} onChange={(e) => setForm({ ...form, discountValue: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+          <input
+            type="number"
+            min={form.discountType === 'free_shipping' ? 0 : 1}
+            max={form.discountType === 'percent' ? 100 : undefined}
+            step="1"
+            disabled={form.discountType === 'free_shipping'}
+            value={form.discountType === 'free_shipping' ? 0 : form.discountValue}
+            onChange={(e) => setForm({ ...form, discountValue: e.target.value })}
+            className="w-full border rounded-lg px-2.5 py-1.5 bg-white disabled:bg-slate-100"
+          />
         </label>
         <label className="space-y-1 font-semibold">
           <span>{t('Đơn tối thiểu ($)', 'Min order ($)')}</span>
@@ -130,9 +156,17 @@ export default function VoucherManagerPanel() {
         <button type="submit" className="portal-primary !py-2 !px-3 text-xs justify-center">
           <Plus size={14} /> {t('Tạo mã', 'Create code')}
         </button>
-        <label className="sm:col-span-4 space-y-1 font-semibold">
-          <span>{t('Quốc gia áp dụng (phân cách bằng dấu phẩy; để trống = toàn cầu)', 'Applicable countries (comma-separated; blank = global)')}</span>
+        <label className="sm:col-span-2 space-y-1 font-semibold">
+          <span>{t('Quốc gia áp dụng (trống = toàn cầu)', 'Markets (blank = global)')}</span>
           <input value={form.applicableCountries} onChange={(e) => setForm({ ...form, applicableCountries: e.target.value })} placeholder="US,DE,JP" className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+        <label className="space-y-1 font-semibold">
+          <span>{t('Tổng lượt dùng', 'Max uses')}</span>
+          <input type="number" min="1" step="1" value={form.maxUses} onChange={(e) => setForm({ ...form, maxUses: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
+        </label>
+        <label className="space-y-1 font-semibold">
+          <span>{t('Lượt/khách (0=∞)', 'Per user (0=∞)')}</span>
+          <input type="number" min="0" step="1" value={form.maxUsesPerUser} onChange={(e) => setForm({ ...form, maxUsesPerUser: e.target.value })} className="w-full border rounded-lg px-2.5 py-1.5 bg-white" />
         </label>
         <label className="sm:col-span-2 space-y-1 font-semibold">
           <span>{t('Ngày hết hạn', 'Expiry date')}</span>
