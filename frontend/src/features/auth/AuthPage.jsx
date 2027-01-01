@@ -27,6 +27,8 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
   const [recoveryPassword, setRecoveryPassword] = useState('');
   const [demoCode, setDemoCode] = useState('');
   const [notice, setNotice] = useState('');
+  const [applicationSubmitted, setApplicationSubmitted] = useState(null);
+  const canApplyRole = role === 'seller' || role === 'operator';
 
   const title = portal ? portalText(portal.title, effectiveLang) : (vi ? 'Tài khoản mua hàng' : 'Buyer account');
 
@@ -40,6 +42,43 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
     const form = new FormData(event.currentTarget);
     const fields = { email: form.get('email').trim(), password: form.get('password') };
     if (register) {
+      if (canApplyRole) {
+        const payload = {
+          name: String(form.get('name') || '').trim(),
+          email: String(form.get('email') || '').trim(),
+          password: String(form.get('password') || ''),
+          phone: String(form.get('phone') || '').trim(),
+          taxOrLicenseCode: String(form.get('taxOrLicenseCode') || '').trim(),
+          description: String(form.get('description') || '').trim(),
+          portfolioOrDocsNote: String(form.get('portfolioOrDocsNote') || '').trim(),
+          preferredLang: effectiveLang
+        };
+        if (role === 'seller') {
+          Object.assign(payload, {
+            shopName: String(form.get('shopName') || '').trim(),
+            originProvince: String(form.get('originProvince') || '').trim(),
+            category: String(form.get('category') || 'handicrafts')
+          });
+        } else {
+          Object.assign(payload, {
+            department: String(form.get('department') || 'customs'),
+            experienceYears: Number(form.get('experienceYears') || 0)
+          });
+        }
+        setError('');
+        setNotice('');
+        setSubmitting(true);
+        try {
+          const data = await apiRequest(`/api/auth/register/${role}`, { method: 'POST', body: payload });
+          setApplicationSubmitted({ role, applicationId: data.applicationId, email: payload.email });
+          setRegister(false);
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
       const market = countries.find(({ code }) => code === country);
       Object.assign(fields, {
         name: form.get('name').trim(),
@@ -128,7 +167,11 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
     return <Navigate to={requested ? from : roleHome(user.role, effectiveLang)} replace />;
   }
 
-  const submitLabel = register ? (vi ? 'Tạo tài khoản' : 'Create account') : (vi ? 'Đăng nhập' : 'Sign in');
+  const submitLabel = register
+    ? (canApplyRole
+      ? (vi ? 'Gửi hồ sơ đăng ký (chờ duyệt)' : 'Submit application for review')
+      : (vi ? 'Tạo tài khoản' : 'Create account'))
+    : (vi ? 'Đăng nhập' : 'Sign in');
 
   return (
     <section className={portal ? `portal-login portal-${role}` : 'mx-auto max-w-md px-4 py-12'}>
@@ -171,6 +214,28 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
         </div>
         {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+        {applicationSubmitted && (
+          <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 space-y-1.5">
+            <div className="font-semibold">
+              {vi ? 'Đã gửi hồ sơ đăng ký thành công!' : 'Application submitted successfully!'}
+            </div>
+            <p className="text-xs leading-relaxed">
+              {vi
+                ? `Tài khoản ${applicationSubmitted.email} đang ở trạng thái Chờ Admin xét duyệt. Admin sẽ xác minh danh tính, liên hệ và giấy tờ trước khi kích hoạt đăng nhập.`
+                : `Your account ${applicationSubmitted.email} is pending Admin review. An administrator will verify your identity, contact details, and documents before activating sign-in.`}
+            </p>
+            <div className="font-mono text-[11px] text-emerald-800">
+              {vi ? 'Mã hồ sơ' : 'Application ID'}: {applicationSubmitted.applicationId}
+            </div>
+            <button
+              type="button"
+              onClick={() => setApplicationSubmitted(null)}
+              className="pt-1 text-xs font-semibold text-emerald-900 underline"
+            >
+              {vi ? 'Đóng thông báo' : 'Dismiss'}
+            </button>
+          </div>
+        )}
         {recovery ? (
           <form key="recovery-form" onSubmit={recovery === 'request' ? handleRequestCode : handleResetPassword} className="space-y-4 text-sm">
             <h2 className="text-base font-semibold text-slate-900">{vi ? 'Khôi phục mật khẩu' : 'Reset your password'}</h2>
@@ -242,6 +307,17 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
           </form>
         ) : (
         <form key="auth-form" onSubmit={handleSubmit} className="space-y-4 text-sm">
+          {register && canApplyRole && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 leading-relaxed">
+              {role === 'seller'
+                ? (vi
+                  ? 'Hồ sơ xưởng sản xuất cần được Admin xác minh kỹ (danh tính, SĐT, MST/GPKD, năng lực) trước khi mở quyền đăng nhập.'
+                  : 'Workshop seller applications require thorough Admin verification (identity, phone, business license/tax ID) before login is enabled.')
+                : (vi
+                  ? 'Hồ sơ nhân sự vận hành cần được Admin xác minh kỹ (danh tính, SĐT, CCCD/mã NV, kinh nghiệm) trước khi cấp quyền hệ thống.'
+                  : 'Operator applications require thorough Admin verification (identity, phone, ID/employee code, experience) before system access is granted.')}
+            </div>
+          )}
           {register && (
             <>
               <div className="space-y-1.5">
@@ -255,7 +331,82 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
                   className="auth-input"
                 />
               </div>
-              {countries.length > 0 && (
+              {canApplyRole ? (
+                <>
+                  <div className="space-y-1.5">
+                    <label htmlFor="auth-phone" className="block text-sm font-medium text-slate-700">{vi ? 'Số điện thoại liên hệ' : 'Contact phone'}</label>
+                    <input
+                      id="auth-phone"
+                      required
+                      type="tel"
+                      name="phone"
+                      placeholder="0912345678"
+                      className="auth-input"
+                    />
+                  </div>
+                  {role === 'seller' ? (
+                    <>
+                      <div className="space-y-1.5">
+                        <label htmlFor="auth-shopName" className="block text-sm font-medium text-slate-700">{vi ? 'Tên xưởng / Gian hàng' : 'Workshop / Shop name'}</label>
+                        <input id="auth-shopName" required name="shopName" placeholder={vi ? 'VD: Gốm sứ Bát Tràng Minh Phát' : 'e.g. Minh Phat Ceramics'} className="auth-input" />
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label htmlFor="auth-province" className="block text-sm font-medium text-slate-700">{vi ? 'Tỉnh / Thành phố' : 'Province / City'}</label>
+                          <input id="auth-province" required name="originProvince" placeholder={vi ? 'VD: Hà Nội' : 'e.g. Ha Noi'} className="auth-input" />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label htmlFor="auth-category" className="block text-sm font-medium text-slate-700">{vi ? 'Ngành hàng chính' : 'Primary category'}</label>
+                          <select id="auth-category" name="category" defaultValue="handicrafts" className="auth-input">
+                            <option value="handicrafts">{vi ? 'Mây tre & Thủ công' : 'Handicrafts'}</option>
+                            <option value="ceramics">{vi ? 'Gốm sứ mỹ nghệ' : 'Ceramics'}</option>
+                            <option value="coffee_tea">{vi ? 'Cà phê & Trà' : 'Coffee & Tea'}</option>
+                            <option value="silk_textiles">{vi ? 'Lụa & Thổ cẩm' : 'Silk & Textiles'}</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="auth-tax" className="block text-sm font-medium text-slate-700">{vi ? 'Mã số thuế / Số GPKD / Hộ kinh doanh' : 'Tax ID / Business license number'}</label>
+                        <input id="auth-tax" required minLength={5} name="taxOrLicenseCode" placeholder={vi ? 'VD: 0108123456' : 'e.g. 0108123456'} className="auth-input font-mono" />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label htmlFor="auth-dept" className="block text-sm font-medium text-slate-700">{vi ? 'Bộ phận ứng tuyển' : 'Department'}</label>
+                          <select id="auth-dept" name="department" defaultValue="customs" className="auth-input">
+                            <option value="customs">{vi ? 'Thông quan & Chứng từ' : 'Customs & Docs'}</option>
+                            <option value="warehouse">{vi ? 'Kho xuất khẩu' : 'Export Warehouse'}</option>
+                            <option value="logistics">{vi ? 'Điều phối vận tải' : 'Logistics'}</option>
+                            <option value="disputes">{vi ? 'Xử lý khiếu nại' : 'Returns & Disputes'}</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <label htmlFor="auth-exp" className="block text-sm font-medium text-slate-700">{vi ? 'Số năm kinh nghiệm' : 'Years of experience'}</label>
+                          <input id="auth-exp" required type="number" min={0} max={60} step={1} defaultValue={1} name="experienceYears" className="auth-input" />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="auth-tax" className="block text-sm font-medium text-slate-700">{vi ? 'Số CCCD / Mã nhân sự / Chứng chỉ XNK' : 'National ID / Employee code / Cert.'}</label>
+                        <input id="auth-tax" required minLength={5} name="taxOrLicenseCode" placeholder={vi ? 'VD: 001098012345' : 'e.g. OPS-2027-01'} className="auth-input font-mono" />
+                      </div>
+                    </>
+                  )}
+                  <div className="space-y-1.5">
+                    <label htmlFor="auth-description" className="block text-sm font-medium text-slate-700">
+                      {role === 'seller'
+                        ? (vi ? 'Mô tả xưởng sản xuất & sản phẩm (tối thiểu 20 ký tự)' : 'Workshop & product overview (min 20 chars)')
+                        : (vi ? 'Kinh nghiệm vận hành / xuất nhập khẩu (tối thiểu 20 ký tự)' : 'Operations / export experience (min 20 chars)')}
+                    </label>
+                    <textarea id="auth-description" required minLength={20} rows={3} name="description" className="auth-input py-2" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="auth-docs" className="block text-sm font-medium text-slate-700">{vi ? 'Link / ghi chú hồ sơ minh chứng (tùy chọn)' : 'Verification docs link / note (optional)'}</label>
+                    <input id="auth-docs" name="portfolioOrDocsNote" placeholder={vi ? 'Google Drive / Website / Fanpage xưởng…' : 'Drive link / Website / Portfolio…'} className="auth-input" />
+                  </div>
+                </>
+              ) : countries.length > 0 && (
                 <div className="space-y-1.5">
                   <label htmlFor="auth-country" className="block text-sm font-medium text-slate-700">{vi ? 'Quốc gia' : 'Country'}</label>
                   <select id="auth-country" value={country} onChange={(event) => setCountry(event.target.value)} className="auth-input">
@@ -285,7 +436,7 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
                 required
                 type={showPassword ? 'text' : 'password'}
                 name="password"
-                minLength={register ? 6 : undefined}
+                minLength={register ? (canApplyRole ? 8 : 6) : undefined}
                 autoComplete={register ? 'new-password' : 'current-password'}
                 placeholder="••••••••"
                 className="auth-input pr-10"
@@ -312,14 +463,20 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
           </button>
         </form>
         )}
-        {!portal && !recovery && (
+        {(!portal || canApplyRole) && !recovery && (
           <button
             type="button"
             disabled={submitting}
-            onClick={() => { setRegister(!register); setError(''); setNotice(''); }}
+            onClick={() => { setRegister(!register); setError(''); setNotice(''); setApplicationSubmitted(null); }}
             className="text-sm font-medium text-[#234c38] hover:underline"
           >
-            {register ? (vi ? 'Đã có tài khoản? Đăng nhập' : 'Already have an account? Sign in') : (vi ? 'Tạo tài khoản mua hàng' : 'Create a buyer account')}
+            {register
+              ? (vi ? 'Đã có tài khoản? Đăng nhập' : 'Already have an account? Sign in')
+              : role === 'seller'
+                ? (vi ? 'Đăng ký mở tài khoản người bán (cần Admin duyệt)' : 'Register a seller account (Admin approval)')
+                : role === 'operator'
+                  ? (vi ? 'Đăng ký tài khoản vận hành (cần Admin duyệt)' : 'Register an operator account (Admin approval)')
+                  : (vi ? 'Tạo tài khoản mua hàng' : 'Create a buyer account')}
           </button>
         )}
       </div>

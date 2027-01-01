@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import WholesaleInquiry from '../models/WholesaleInquiry.js';
+import WorkshopApplication from '../models/WorkshopApplication.js';
+import { createNotification } from '../services/notificationService.js';
 import {
   signAuthToken,
   setAuthCookie,
@@ -51,6 +53,11 @@ function sanitizeUser(u) {
     wishlist: (u.wishlist || []).map((id) => String(id._id || id)),
     followedWorkshops: (u.followedWorkshops || []).map((id) => String(id._id || id)),
     emailMarketingOptIn: u.emailMarketingOptIn,
+    approvalStatus: u.approvalStatus || 'approved',
+    approvalNote: u.approvalNote || '',
+    approvedByName: u.approvedByName || '',
+    approvedAt: u.approvedAt || null,
+    requestedRole: u.requestedRole || '',
     isActive: u.isActive,
     createdAt: u.createdAt
   };
@@ -75,7 +82,7 @@ router.post('/register', authRateLimiter, async (req, res) => {
     }
 
     if (role !== 'customer') {
-      return res.status(403).json({ error: 'FORBIDDEN_ROLE', message: 'Public registration is for buyer accounts.' });
+      return res.status(403).json({ error: 'FORBIDDEN_ROLE', message: 'Public registration is for buyer accounts. Use /api/auth/register/seller or /api/auth/register/operator to submit an application.' });
     }
 
     const existing = await User.findOne({ email: String(email).toLowerCase().trim() });
@@ -116,6 +123,147 @@ router.post('/register', authRateLimiter, async (req, res) => {
   }
 });
 
+router.post('/register/:portal', authRateLimiter, async (req, res) => {
+  try {
+    const portal = String(req.params.portal || '').toLowerCase();
+    if (!['seller', 'operator'].includes(portal)) {
+      return res.status(403).json({
+        error: 'FORBIDDEN_ROLE',
+        message: 'Only seller and operator applications can be submitted here.'
+      });
+    }
+
+    const name = String(req.body.name || '').trim().slice(0, 120);
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const password = String(req.body.password || '');
+    const phone = String(req.body.phone || '').trim().slice(0, 40);
+    const taxOrLicenseCode = String(req.body.taxOrLicenseCode || '').trim().slice(0, 80);
+    const description = String(req.body.description || '').trim().slice(0, 1500);
+    const portfolioOrDocsNote = String(req.body.portfolioOrDocsNote || '').trim().slice(0, 1000);
+
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Vui lòng nhập họ tên và email hợp lệ.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ message: 'Mật khẩu tài khoản người bán / vận hành cần tối thiểu 8 ký tự.' });
+    }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      return res.status(400).json({ message: 'Vui lòng nhập số điện thoại liên hệ hợp lệ (8–15 chữ số).' });
+    }
+    if (taxOrLicenseCode.length < 5) {
+      return res.status(400).json({
+        message: portal === 'seller'
+          ? 'Vui lòng nhập Mã số thuế / Số GPKD / đăng ký hộ kinh doanh (tối thiểu 5 ký tự).'
+          : 'Vui lòng nhập số CCCD / Mã nhân sự / Chứng chỉ XNK (tối thiểu 5 ký tự).'
+      });
+    }
+    if (description.length < 20) {
+      return res.status(400).json({
+        message: 'Vui lòng mô tả chi tiết xưởng sản xuất hoặc kinh nghiệm vận hành (tối thiểu 20 ký tự).'
+      });
+    }
+
+    const ALLOWED_CATEGORIES = new Set(['handicrafts', 'ceramics', 'coffee_tea', 'silk_textiles']);
+    const ALLOWED_DEPARTMENTS = new Set(['customs', 'warehouse', 'logistics', 'disputes']);
+    let roleFields = {};
+    if (portal === 'seller') {
+      const shopName = String(req.body.shopName || '').trim().slice(0, 140);
+      const originProvince = String(req.body.originProvince || '').trim().slice(0, 100);
+      const category = String(req.body.category || '').trim();
+      if (shopName.length < 2 || originProvince.length < 2) {
+        return res.status(400).json({ message: 'Vui lòng nhập tên xưởng và tỉnh/thành phố sản xuất.' });
+      }
+      if (!ALLOWED_CATEGORIES.has(category)) {
+        return res.status(400).json({ message: 'Vui lòng chọn danh mục ngành hàng hợp lệ.' });
+      }
+      roleFields = { shopName, originProvince, category };
+    } else {
+      const department = String(req.body.department || '').trim();
+      const experienceYears = Number(req.body.experienceYears ?? 0);
+      if (!ALLOWED_DEPARTMENTS.has(department)) {
+        return res.status(400).json({ message: 'Vui lòng chọn bộ phận vận hành ứng tuyển hợp lệ.' });
+      }
+      if (!Number.isInteger(experienceYears) || experienceYears < 0 || experienceYears > 60) {
+        return res.status(400).json({ message: 'Số năm kinh nghiệm phải là số nguyên từ 0 đến 60.' });
+      }
+      roleFields = { department, experienceYears, category: '' };
+    }
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ message: 'Email này đã được đăng ký trong hệ thống.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      name,
+      email,
+      passwordHash,
+      role: portal,
+      requestedRole: portal,
+      approvalStatus: 'pending',
+      shopName: portal === 'seller' ? roleFields.shopName : '',
+      originProvince: portal === 'seller' ? roleFields.originProvince : '',
+      country: 'VN',
+      timezone: 'Asia/Ho_Chi_Minh',
+      preferredLang: req.body.preferredLang === 'en' ? 'en' : 'vi',
+      preferredCurrency: 'VND',
+      isActive: true
+    });
+
+    const application = await WorkshopApplication.create({
+      userId: user._id,
+      applicationType: portal,
+      source: 'direct_register',
+      applicantEmail: email,
+      applicantName: name,
+      phone,
+      taxOrLicenseCode,
+      ...roleFields,
+      portfolioOrDocsNote,
+      description,
+      status: 'pending'
+    });
+
+    await recordAudit({
+      action: 'STAFF_APPLICATION_SUBMITTED',
+      severity: 'info',
+      actor: user,
+      ip: req.ip,
+      country: 'VN',
+      resource: `POST /api/auth/register/${portal}`,
+      details: { applicationId: String(application._id), applicationType: portal, taxOrLicenseCode }
+    });
+
+    const admins = await User.find({ role: 'admin', isActive: true }).select('_id').lean();
+    await Promise.allSettled(
+      admins.map((a) =>
+        createNotification({
+          userId: a._id,
+          type: 'system',
+          title: portal === 'seller'
+            ? `Hồ sơ đăng ký người bán mới: ${roleFields.shopName}`
+            : `Hồ sơ đăng ký vận hành mới: ${name}`,
+          message: `${name} (${email} · ${phone}) đang chờ Admin xác minh & xét duyệt.`,
+          link: '/admin/operations'
+        })
+      )
+    );
+
+    return res.status(201).json({
+      ok: true,
+      pendingApproval: true,
+      applicationId: String(application._id),
+      role: portal,
+      message: 'Đã gửi hồ sơ đăng ký. Admin sẽ xác minh thông tin và xét duyệt trước khi kích hoạt đăng nhập.'
+    });
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ message: 'Email này đã được đăng ký trong hệ thống.' });
+    return res.status(500).json({ message: err.message });
+  }
+});
+
 router.post('/login/:portal?', authRateLimiter, async (req, res) => {
   try {
     const portalRole = portalRoles.get(req.params.portal || 'customer');
@@ -147,6 +295,19 @@ router.post('/login/:portal?', authRateLimiter, async (req, res) => {
 
     if (!user.isActive) {
       return res.status(403).json({ message: 'Account has been suspended by administrator.' });
+    }
+    if (user.approvalStatus === 'pending') {
+      return res.status(403).json({
+        error: 'PENDING_APPROVAL',
+        message: 'Hồ sơ đăng ký của bạn đang chờ Admin xét duyệt. Vui lòng chờ thông báo kích hoạt trước khi đăng nhập.'
+      });
+    }
+    if (user.approvalStatus === 'rejected') {
+      const reason = user.approvalNote ? `: ${user.approvalNote}` : '.';
+      return res.status(403).json({
+        error: 'APPLICATION_REJECTED',
+        message: `Hồ sơ đăng ký đã bị từ chối${reason}`
+      });
     }
 
     const ok = await bcrypt.compare(password, user.passwordHash);

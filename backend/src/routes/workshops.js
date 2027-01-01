@@ -23,7 +23,7 @@ async function getFollowerCountMap() {
 router.get('/', optionalAuth, async (req, res) => {
   try {
     const [sellers, statsAgg, followerMap] = await Promise.all([
-      User.find({ role: 'seller', isActive: true })
+      User.find({ role: 'seller', isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } })
         .select('name shopName originProvince workshopBio workshopBanner workshopLogo moqPolicy createdAt')
         .lean(),
       Product.aggregate([
@@ -103,8 +103,13 @@ router.post('/apply', requireAuth, requireRoles('customer'), async (req, res) =>
     }
     const app = await WorkshopApplication.create({
       userId: req.user._id,
+      applicationType: 'seller',
+      source: 'customer_upgrade',
       applicantEmail: req.user.email,
       applicantName: req.user.name,
+      phone: String(req.body.phone || '').trim().slice(0, 40),
+      taxOrLicenseCode: String(req.body.taxOrLicenseCode || '').trim().slice(0, 80),
+      portfolioOrDocsNote: String(req.body.portfolioOrDocsNote || '').trim().slice(0, 1000),
       shopName,
       originProvince,
       category,
@@ -139,13 +144,27 @@ router.get('/applications/mine', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/applications', requireAuth, requireRoles('admin'), async (_req, res) => {
+router.get('/applications', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
-    const applications = await WorkshopApplication.find()
-      .sort({ status: 1, createdAt: -1 })
-      .limit(100)
-      .lean();
-    res.json({ applications });
+    const filter = {};
+    const typeFilter = String(req.query.type || '');
+    const statusFilter = String(req.query.status || '');
+    if (['seller', 'operator'].includes(typeFilter)) filter.applicationType = typeFilter;
+    if (['pending', 'approved', 'rejected'].includes(statusFilter)) filter.status = statusFilter;
+
+    const [applications, pendingSeller, pendingOperator] = await Promise.all([
+      WorkshopApplication.find(filter)
+        .sort({ status: 1, createdAt: -1 })
+        .limit(150)
+        .lean(),
+      WorkshopApplication.countDocuments({ status: 'pending', applicationType: { $ne: 'operator' } }),
+      WorkshopApplication.countDocuments({ status: 'pending', applicationType: 'operator' })
+    ]);
+    res.json({
+      applications,
+      pendingCount: pendingSeller + pendingOperator,
+      pendingByType: { seller: pendingSeller, operator: pendingOperator }
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -161,52 +180,118 @@ router.patch('/applications/:id', requireAuth, requireRoles('admin'), async (req
     if (!['approved', 'rejected'].includes(status)) {
       return res.status(400).json({ message: 'Status must be approved or rejected.' });
     }
-    if (status === 'rejected' && reviewNote.length < 3) {
-      return res.status(400).json({ message: 'Please enter a rejection reason (at least 3 characters).' });
-    }
+
     const app = await WorkshopApplication.findById(req.params.id);
     if (!app) return res.status(404).json({ message: 'Application not found.' });
     if (app.status !== 'pending') {
       return res.status(400).json({ message: 'Application has already been reviewed.' });
     }
+
+    const rawChecklist = req.body.verificationChecklist || {};
+    const checklist = {
+      identityVerified: Boolean(rawChecklist.identityVerified),
+      contactVerified: Boolean(rawChecklist.contactVerified),
+      documentsVerified: Boolean(rawChecklist.documentsVerified),
+      backgroundChecked: Boolean(rawChecklist.backgroundChecked)
+    };
+
+    if (status === 'approved') {
+      const allChecked = Object.values(checklist).every(Boolean);
+      if (!allChecked) {
+        return res.status(400).json({
+          error: 'CHECKLIST_INCOMPLETE',
+          message: 'Admin phải xác nhận đầy đủ cả 4 mục kiểm tra (danh tính, liên hệ, giấy tờ, rà soát chính sách) trước khi duyệt.'
+        });
+      }
+      if (reviewNote.length < 5) {
+        return res.status(400).json({
+          error: 'REVIEW_NOTE_REQUIRED',
+          message: 'Vui lòng ghi chú nội dung đã xác minh (tối thiểu 5 ký tự) trước khi duyệt.'
+        });
+      }
+    }
+    if (status === 'rejected' && reviewNote.length < 10) {
+      return res.status(400).json({
+        error: 'REVIEW_NOTE_REQUIRED',
+        message: 'Vui lòng ghi rõ lý do từ chối hồ sơ (tối thiểu 10 ký tự).'
+      });
+    }
+
     app.status = status;
     app.reviewNote = reviewNote;
+    app.verificationChecklist = checklist;
     app.reviewedByName = req.user.name;
     app.reviewedAt = new Date();
     await app.save();
 
+    const isOperator = app.applicationType === 'operator';
+    const isDirect = app.source === 'direct_register';
+
     if (status === 'approved') {
-      await User.updateOne(
-        { _id: app.userId },
-        {
-          $set: {
+      const userPatch = isOperator
+        ? {
+            role: 'operator',
+            approvalStatus: 'approved',
+            approvalNote: reviewNote,
+            approvedByName: req.user.name,
+            approvedAt: app.reviewedAt,
+            country: 'VN',
+            timezone: 'Asia/Ho_Chi_Minh'
+          }
+        : {
             role: 'seller',
+            approvalStatus: 'approved',
+            approvalNote: reviewNote,
+            approvedByName: req.user.name,
+            approvedAt: app.reviewedAt,
             shopName: app.shopName,
             originProvince: app.originProvince,
             country: 'VN',
             timezone: 'Asia/Ho_Chi_Minh'
+          };
+      await User.updateOne({ _id: app.userId }, { $set: userPatch });
+    } else if (isDirect) {
+      await User.updateOne(
+        { _id: app.userId },
+        {
+          $set: {
+            approvalStatus: 'rejected',
+            approvalNote: reviewNote,
+            approvedByName: req.user.name,
+            approvedAt: app.reviewedAt
           }
         }
       );
     }
 
+    const label = isOperator ? `vận hành "${app.applicantName}"` : `xưởng "${app.shopName}"`;
     await recordAudit({
-      action: 'WORKSHOP_APPLICATION_RESOLVED',
-      severity: 'info',
+      action: isOperator ? 'OPERATOR_APPLICATION_RESOLVED' : 'WORKSHOP_APPLICATION_RESOLVED',
+      severity: status === 'approved' ? 'info' : 'warn',
       actor: req.user,
       ip: req.ip,
-      resource: app.shopName,
-      details: { applicationId: String(app._id), status, applicantEmail: app.applicantEmail, reviewNote }
+      resource: isOperator ? app.applicantEmail : app.shopName,
+      details: {
+        applicationId: String(app._id),
+        applicationType: app.applicationType || 'seller',
+        source: app.source || 'customer_upgrade',
+        status,
+        applicantEmail: app.applicantEmail,
+        verificationChecklist: checklist,
+        reviewNote
+      }
     });
 
     await createNotification({
       userId: app.userId,
       type: 'system',
-      title: status === 'approved' ? `Hồ sơ xưởng "${app.shopName}" đã được duyệt!` : `Hồ sơ xưởng "${app.shopName}" chưa được duyệt`,
+      title: status === 'approved' ? `Hồ sơ ${label} đã được duyệt!` : `Hồ sơ ${label} chưa được duyệt`,
       message: status === 'approved'
-        ? 'Đăng nhập lại tại Kênh Người Bán (/seller/login) để bắt đầu đăng sản phẩm.'
+        ? (isOperator
+          ? 'Tài khoản vận hành đã được kích hoạt. Đăng nhập tại Trung tâm Vận hành (/operator/login).'
+          : 'Đăng nhập lại tại Kênh Người Bán (/seller/login) để bắt đầu đăng sản phẩm.')
         : reviewNote,
-      link: status === 'approved' ? '/seller/login' : '/vi/workshops'
+      link: status === 'approved' ? (isOperator ? '/operator/login' : '/seller/login') : '/vi/workshops'
     });
 
     res.json({ application: app });
@@ -224,7 +309,7 @@ router.get('/following/mine', requireAuth, async (req, res) => {
     }
 
     const [sellers, statsAgg, followerMap] = await Promise.all([
-      User.find({ _id: { $in: followedIds }, role: 'seller', isActive: true })
+      User.find({ _id: { $in: followedIds }, role: 'seller', isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } })
         .select('name shopName originProvince workshopBio workshopBanner workshopLogo createdAt')
         .lean(),
       Product.aggregate([
@@ -284,7 +369,7 @@ router.post('/:sellerId/follow', requireAuth, async (req, res) => {
     if (!mongoose.isValidObjectId(sellerId)) {
       return res.status(400).json({ message: 'Invalid workshop ID.' });
     }
-    const seller = await User.findOne({ _id: sellerId, role: 'seller', isActive: true }).select('_id name shopName').lean();
+    const seller = await User.findOne({ _id: sellerId, role: 'seller', isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } }).select('_id name shopName').lean();
     if (!seller) return res.status(404).json({ message: 'Workshop not found.' });
 
     const alreadyFollowing = (req.user.followedWorkshops || []).some((id) => String(id) === String(seller._id));
@@ -351,7 +436,7 @@ router.get('/:sellerId', optionalAuth, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.sellerId)) {
       return res.status(404).json({ message: 'Workshop not found' });
     }
-    const seller = await User.findOne({ _id: req.params.sellerId, role: 'seller', isActive: true })
+    const seller = await User.findOne({ _id: req.params.sellerId, role: 'seller', isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } })
       .select('name shopName originProvince workshopBio workshopBanner workshopLogo moqPolicy createdAt')
       .lean();
     if (!seller) return res.status(404).json({ message: 'Workshop not found' });

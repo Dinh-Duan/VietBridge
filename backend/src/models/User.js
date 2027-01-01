@@ -53,6 +53,16 @@ const userSchema = new mongoose.Schema(
     resetCodeExpiresAt: { type: Date, select: false, default: null },
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
+    approvalStatus: {
+      type: String,
+      enum: ['approved', 'pending', 'rejected'],
+      default: 'approved',
+      index: true
+    },
+    approvalNote: { type: String, default: '', maxlength: 600 },
+    approvedByName: { type: String, default: '' },
+    approvedAt: { type: Date, default: null },
+    requestedRole: { type: String, enum: ['', 'seller', 'operator'], default: '' },
     isActive: { type: Boolean, default: true }
   },
   { timestamps: true }

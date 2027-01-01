@@ -323,11 +323,121 @@ async function main() {
   }, 'POST', [409]);
   const adminApps = (await admin('workshops/applications')).data.applications;
   check(adminApps.some((a) => String(a._id) === String(wsApp._id)), 'Admin sees pending workshop application');
-  const approvedApp = (await admin(`workshops/applications/${wsApp._id}`, { status: 'approved', reviewNote: 'Welcome aboard!' }, 'PATCH')).data.application;
-  check(approvedApp.status === 'approved', 'Admin approves workshop application');
+  const fullChecklist = {
+    identityVerified: true,
+    contactVerified: true,
+    documentsVerified: true,
+    backgroundChecked: true
+  };
+  await admin(`workshops/applications/${wsApp._id}`, {
+    status: 'approved',
+    reviewNote: 'Missing checklist test',
+    verificationChecklist: { ...fullChecklist, documentsVerified: false }
+  }, 'PATCH', [400]);
+  const approvedApp = (await admin(`workshops/applications/${wsApp._id}`, {
+    status: 'approved',
+    reviewNote: 'Verified workshop identity, phone and docs.',
+    verificationChecklist: fullChecklist
+  }, 'PATCH')).data.application;
+  check(approvedApp.status === 'approved', 'Admin approves workshop application with mandatory 4-point checklist');
   const newSeller = await client('seller', applicantEmail, 'Password@123');
   const newSellerProds = (await newSeller('products/seller/mine')).data.products;
   check(Array.isArray(newSellerProds), 'Approved applicant can log in directly to Seller Portal');
+
+  // 8b. Direct Seller & Operator Registration with Thorough Admin Review
+  await rawRequest('auth/register/admin', {
+    body: { name: 'Bad Admin', email: `badadmin.${Date.now()}@test.local`, password: 'Password@123' },
+    expected: [403]
+  });
+  const directSellerEmail = `direct.seller.${Date.now()}@test.local`;
+  await rawRequest('auth/register/seller', {
+    body: { name: 'Short Pass', email: directSellerEmail, password: '123', phone: '0912345678', shopName: 'Test', originProvince: 'Ha Noi', category: 'ceramics', taxOrLicenseCode: '01', description: 'Too short' },
+    expected: [400]
+  });
+  const dsRes = await rawRequest('auth/register/seller', {
+    body: {
+      name: 'Tran Van Gom',
+      email: directSellerEmail,
+      password: 'Password@123',
+      phone: '0912345678',
+      shopName: 'Bat Trang Direct Test',
+      originProvince: 'Ha Noi',
+      category: 'ceramics',
+      taxOrLicenseCode: '0109988776',
+      description: 'Traditional hand-painted blue cobalt ceramic workshop with 15 years export history.',
+      portfolioOrDocsNote: 'https://example.com/battrang-docs'
+    },
+    expected: [201]
+  });
+  check(dsRes.data.pendingApproval === true && Boolean(dsRes.data.applicationId), 'Direct seller registration submits pending application without auto-login');
+  const pendingSellerLogin = await rawRequest('auth/login/seller', {
+    body: { email: directSellerEmail, password: 'Password@123' },
+    expected: [403]
+  });
+  check(pendingSellerLogin.data.error === 'PENDING_APPROVAL', 'Pending seller blocked from logging in (403 PENDING_APPROVAL)');
+  const wsPublicList = (await rawRequest('workshops')).data.workshops;
+  check(!wsPublicList.some((w) => w.sellerName === 'Bat Trang Direct Test'), 'Pending seller is hidden from public /api/workshops directory');
+  await admin(`workshops/applications/${dsRes.data.applicationId}`, {
+    status: 'approved',
+    reviewNote: 'Verified GPKD and called owner directly.',
+    verificationChecklist: fullChecklist
+  }, 'PATCH');
+  await rawRequest('auth/login/seller', { body: { email: directSellerEmail, password: 'Password@123' } });
+  check(true, 'Approved direct seller can log in to Seller Portal');
+
+  const directOpRejectEmail = `direct.op.rej.${Date.now()}@test.local`;
+  const opRejApp = (await rawRequest('auth/register/operator', {
+    body: {
+      name: 'Nguyen Van Ops Reject',
+      email: directOpRejectEmail,
+      password: 'Password@123',
+      phone: '0987654321',
+      department: 'customs',
+      experienceYears: 2,
+      taxOrLicenseCode: '001099012345',
+      description: 'Export documentation and HS code classification specialist applying for customs desk.'
+    },
+    expected: [201]
+  })).data;
+  const pendingOpLogin = await rawRequest('auth/login/operator', {
+    body: { email: directOpRejectEmail, password: 'Password@123' },
+    expected: [403]
+  });
+  check(pendingOpLogin.data.error === 'PENDING_APPROVAL', 'Pending operator blocked from logging in (403 PENDING_APPROVAL)');
+  await admin(`workshops/applications/${opRejApp.applicationId}`, { status: 'rejected', reviewNote: 'Short' }, 'PATCH', [400]);
+  await admin(`workshops/applications/${opRejApp.applicationId}`, {
+    status: 'rejected',
+    reviewNote: 'ID document number could not be verified with HR records.'
+  }, 'PATCH');
+  const rejOpLogin = await rawRequest('auth/login/operator', {
+    body: { email: directOpRejectEmail, password: 'Password@123' },
+    expected: [403]
+  });
+  check(rejOpLogin.data.error === 'APPLICATION_REJECTED', 'Rejected operator blocked from login with APPLICATION_REJECTED and reason');
+
+  const directOpApproveEmail = `direct.op.ok.${Date.now()}@test.local`;
+  const opOkApp = (await rawRequest('auth/register/operator', {
+    body: {
+      name: 'Le Thi Van Hanh',
+      email: directOpApproveEmail,
+      password: 'Password@123',
+      phone: '0909888777',
+      department: 'logistics',
+      experienceYears: 5,
+      taxOrLicenseCode: 'OPS-2027-088',
+      description: 'Five years managing DHL and VNPost EMS international airfreight customs clearance.'
+    },
+    expected: [201]
+  })).data;
+  const opAppsFiltered = (await admin('workshops/applications?type=operator&status=pending')).data.applications;
+  check(opAppsFiltered.some((a) => String(a._id) === String(opOkApp.applicationId)), 'Admin can filter applications by type=operator&status=pending');
+  await admin(`workshops/applications/${opOkApp.applicationId}`, {
+    status: 'approved',
+    reviewNote: 'Verified employee code, phone, and background.',
+    verificationChecklist: fullChecklist
+  }, 'PATCH');
+  await rawRequest('auth/login/operator', { body: { email: directOpApproveEmail, password: 'Password@123' } });
+  check(true, 'Approved direct operator can log in to Operations Hub');
 
   // 9. RFQ Business Logic Guards (qty > stock, targetPrice > retail, duplicate open, cancel status='cancelled', expired cancel 409)
   await buyer('inquiries', { productId: plainProdA._id, requestedQty: Math.min(200, plainProdA.stock + 10), incoterms: 'DAP' }, 'POST', [400]);

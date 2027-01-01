@@ -66,7 +66,11 @@ function validateTierPricing(priceUSD, tiers) {
 }
 
 async function getActiveSellerIds() {
-  const sellers = await User.find({ role: 'seller', isActive: true }).select('_id').lean();
+  const sellers = await User.find({
+    role: 'seller',
+    isActive: true,
+    approvalStatus: { $nin: ['pending', 'rejected'] }
+  }).select('_id').lean();
   return sellers.map((s) => s._id);
 }
 

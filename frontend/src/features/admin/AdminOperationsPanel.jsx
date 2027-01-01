@@ -56,7 +56,18 @@ export default function AdminOperationsPanel() {
   const [modLoading, setModLoading] = useState(false);
   const [modData, setModData] = useState({ products: [], reviews: [] });
   const [applications, setApplications] = useState([]);
-  const [appNotes, setAppNotes] = useState({});
+  const [pendingAppsCount, setPendingAppsCount] = useState(0);
+  const [appTypeFilter, setAppTypeFilter] = useState('all');
+  const [appStatusFilter, setAppStatusFilter] = useState('all');
+  const [reviewApp, setReviewApp] = useState(null);
+  const [reviewChecklist, setReviewChecklist] = useState({
+    identityVerified: false,
+    contactVerified: false,
+    documentsVerified: false,
+    backgroundChecked: false
+  });
+  const [reviewNoteInput, setReviewNoteInput] = useState('');
+  const [reviewError, setReviewError] = useState('');
   const [appBusyId, setAppBusyId] = useState('');
   const [deleteReviewTarget, setDeleteReviewTarget] = useState(null);
   const [retryingOrderId, setRetryingOrderId] = useState('');
@@ -65,49 +76,81 @@ export default function AdminOperationsPanel() {
     setModLoading(true);
     try {
       const qs = modSearch.trim() ? `?search=${encodeURIComponent(modSearch.trim())}` : '';
+      const appParams = new URLSearchParams();
+      if (appTypeFilter !== 'all') appParams.set('type', appTypeFilter);
+      if (appStatusFilter !== 'all') appParams.set('status', appStatusFilter);
+      const appQs = appParams.toString() ? `?${appParams.toString()}` : '';
       const [data, appData] = await Promise.all([
         apiRequest(`/api/products/admin/moderation${qs}`),
-        apiRequest('/api/workshops/applications').catch(() => ({ applications: [] }))
+        apiRequest(`/api/workshops/applications${appQs}`).catch(() => ({ applications: [], pendingCount: 0 }))
       ]);
       setModData({ products: data.products || [], reviews: data.reviews || [] });
       setApplications(appData.applications || []);
+      setPendingAppsCount(appData.pendingCount || 0);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
       setModLoading(false);
     }
-  }, [modSearch, showToast]);
+  }, [modSearch, appTypeFilter, appStatusFilter, showToast]);
 
-  const handleResolveApplication = async (app, status) => {
-    if (appBusyId) return;
-    const reviewNote = String(appNotes[app._id] || '').trim();
-    if (status === 'rejected' && reviewNote.length < 3) {
-      showToast(t('Vui lòng nhập lý do từ chối (tối thiểu 3 ký tự).', 'Please enter a rejection reason (at least 3 characters).'), 'error');
+  const openAppReview = (app) => {
+    setReviewApp(app);
+    setReviewChecklist({
+      identityVerified: Boolean(app.verificationChecklist?.identityVerified),
+      contactVerified: Boolean(app.verificationChecklist?.contactVerified),
+      documentsVerified: Boolean(app.verificationChecklist?.documentsVerified),
+      backgroundChecked: Boolean(app.verificationChecklist?.backgroundChecked)
+    });
+    setReviewNoteInput(app.reviewNote || '');
+    setReviewError('');
+  };
+
+  const handleResolveApplication = async (status) => {
+    if (!reviewApp || appBusyId) return;
+    const reviewNote = reviewNoteInput.trim();
+    const allChecked = Object.values(reviewChecklist).every(Boolean);
+    if (status === 'approved') {
+      if (!allChecked) {
+        setReviewError(t('Vui lòng tick xác nhận đầy đủ cả 4 mục kiểm tra trước khi duyệt.', 'Please confirm all 4 verification checks before approving.'));
+        return;
+      }
+      if (reviewNote.length < 5) {
+        setReviewError(t('Vui lòng nhập ghi chú xác minh tối thiểu 5 ký tự.', 'Please enter a verification note (at least 5 characters).'));
+        return;
+      }
+    }
+    if (status === 'rejected' && reviewNote.length < 10) {
+      setReviewError(t('Vui lòng ghi rõ lý do từ chối (tối thiểu 10 ký tự).', 'Please enter a clear rejection reason (at least 10 characters).'));
       return;
     }
-    setAppBusyId(app._id);
+    setReviewError('');
+    setAppBusyId(reviewApp._id);
     try {
-      await apiRequest(`/api/workshops/applications/${app._id}`, {
+      await apiRequest(`/api/workshops/applications/${reviewApp._id}`, {
         method: 'PATCH',
-        body: { status, reviewNote }
+        body: { status, reviewNote, verificationChecklist: reviewChecklist }
       });
+      const label = reviewApp.applicationType === 'operator' ? reviewApp.applicantName : reviewApp.shopName;
       showToast(
         status === 'approved'
-          ? t(`Đã duyệt hồ sơ xưởng "${app.shopName}".`, `Approved workshop "${app.shopName}".`)
-          : t(`Đã từ chối hồ sơ xưởng "${app.shopName}".`, `Rejected workshop "${app.shopName}".`)
+          ? t(`Đã xét duyệt và kích hoạt "${label}".`, `Verified and activated "${label}".`)
+          : t(`Đã từ chối hồ sơ "${label}".`, `Rejected application "${label}".`)
       );
-      setAppNotes((prev) => {
-        const next = { ...prev };
-        delete next[app._id];
-        return next;
-      });
+      setReviewApp(null);
       await loadModeration();
     } catch (err) {
-      showToast(err.message, 'error');
+      setReviewError(err.message);
     } finally {
       setAppBusyId('');
     }
   };
+
+  useEffect(() => {
+    apiRequest('/api/workshops/applications?status=pending')
+      .then((d) => setPendingAppsCount(d.pendingCount || 0))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (tab === 'moderation') loadModeration();
@@ -212,6 +255,11 @@ export default function AdminOperationsPanel() {
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${tab === 'moderation' ? 'bg-[#1d4d3a] text-white font-semibold' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             <ShieldCheck size={14} /> {t('Kiểm duyệt', 'Moderation')}
+            {pendingAppsCount > 0 && (
+              <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">
+                {pendingAppsCount}
+              </span>
+            )}
           </button>
         </div>
       </header>
@@ -245,29 +293,48 @@ export default function AdminOperationsPanel() {
           </div>
 
           <div className="card-glass overflow-x-auto">
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-slate-900">
-                {t(`Hồ sơ đăng ký mở xưởng (${applications.length})`, `Workshop Applications (${applications.length})`)}
+                {t(`Xét duyệt hồ sơ Người bán & Vận hành (${applications.length})`, `Seller & Operator Applications (${applications.length})`)}
+                {pendingAppsCount > 0 && (
+                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                    {pendingAppsCount} {t('chờ duyệt', 'pending')}
+                  </span>
+                )}
               </h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select aria-label={t('Lọc loại hồ sơ', 'Filter application type')} value={appTypeFilter} onChange={(e) => setAppTypeFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium">
+                  <option value="all">{t('Mọi vai trò', 'All roles')}</option>
+                  <option value="seller">{t('Người bán (Seller)', 'Seller')}</option>
+                  <option value="operator">{t('Vận hành (Operator)', 'Operator')}</option>
+                </select>
+                <select aria-label={t('Lọc trạng thái hồ sơ', 'Filter application status')} value={appStatusFilter} onChange={(e) => setAppStatusFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium">
+                  <option value="all">{t('Mọi trạng thái', 'All statuses')}</option>
+                  <option value="pending">{t('Chờ duyệt', 'Pending')}</option>
+                  <option value="approved">{t('Đã duyệt', 'Approved')}</option>
+                  <option value="rejected">{t('Từ chối', 'Rejected')}</option>
+                </select>
+              </div>
             </div>
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
-                  <th className="p-3">{t('Tên xưởng / Tỉnh', 'Workshop / Province')}</th>
+                  <th className="p-3">{t('Loại / Nguồn', 'Role / Source')}</th>
+                  <th className="p-3">{t('Thông tin chính', 'Primary Info')}</th>
                   <th className="p-3">{t('Người đăng ký', 'Applicant')}</th>
-                  <th className="p-3">{t('Danh mục / Mô tả', 'Category / Description')}</th>
+                  <th className="p-3">{t('MST / CCCD / Mã', 'Tax ID / ID Code')}</th>
                   <th className="p-3">{t('Trạng thái', 'Status')}</th>
                   <th className="p-3">{t('Xét duyệt', 'Review')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {modLoading ? (
-                  <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Đang tải hồ sơ mở xưởng…', 'Loading workshop applications…')}</td></tr>
+                  <tr><td colSpan={6} className="p-6 text-center text-slate-500">{t('Đang tải hồ sơ đăng ký…', 'Loading applications…')}</td></tr>
                 ) : applications.length === 0 ? (
-                  <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Chưa có hồ sơ đăng ký mở xưởng nào.', 'No workshop applications yet.')}</td></tr>
+                  <tr><td colSpan={6} className="p-6 text-center text-slate-500">{t('Chưa có hồ sơ đăng ký nào khớp bộ lọc.', 'No matching applications.')}</td></tr>
                 ) : applications.map((app) => {
                   const isPending = app.status === 'pending';
-                  const isBusy = appBusyId === app._id;
+                  const isOp = app.applicationType === 'operator';
                   const badgeCls = app.status === 'approved'
                     ? 'bg-emerald-100 text-emerald-800'
                     : app.status === 'rejected'
@@ -275,55 +342,38 @@ export default function AdminOperationsPanel() {
                       : 'bg-amber-100 text-amber-800';
                   return (
                     <tr key={app._id} className="hover:bg-slate-50">
+                      <td className="p-3 whitespace-nowrap">
+                        <span className={`inline-block rounded-full px-2 py-0.5 font-bold ${isOp ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-50 text-amber-900 border border-amber-200'}`}>
+                          {isOp ? 'Operator' : 'Seller'}
+                        </span>
+                        <div className="mt-1 text-[10px] text-slate-500">
+                          {app.source === 'direct_register' ? t('Đăng ký mới', 'Direct signup') : t('Nâng cấp buyer', 'Buyer upgrade')}
+                        </div>
+                      </td>
                       <td className="p-3">
-                        <div className="font-semibold text-slate-900">{app.shopName}</div>
-                        <div className="text-[11px] text-slate-500">{app.originProvince} · {new Date(app.createdAt).toLocaleDateString(locale)}</div>
+                        <div className="font-semibold text-slate-900">{isOp ? `${app.department || '—'} · ${app.experienceYears || 0} ${t('năm KN', 'yrs exp')}` : app.shopName}</div>
+                        <div className="text-[11px] text-slate-500">{isOp ? new Date(app.createdAt).toLocaleDateString(locale) : `${app.originProvince} · ${app.category} · ${new Date(app.createdAt).toLocaleDateString(locale)}`}</div>
                       </td>
                       <td className="p-3">
                         <div className="font-medium text-slate-800">{app.applicantName}</div>
                         <div className="text-[11px] text-slate-500">{app.applicantEmail}</div>
+                        {app.phone && <div className="text-[11px] font-mono text-slate-600">{app.phone}</div>}
                       </td>
-                      <td className="p-3 max-w-xs">
-                        <div className="font-mono text-[11px] text-slate-700">{app.category}</div>
-                        {app.description && <div className="text-slate-600 line-clamp-2">{app.description}</div>}
-                      </td>
+                      <td className="p-3 font-mono text-[11px] text-slate-700">{app.taxOrLicenseCode || '—'}</td>
                       <td className="p-3 whitespace-nowrap">
                         <span className={`px-2.5 py-0.5 rounded-full font-bold ${badgeCls}`}>
                           {app.status === 'approved' ? t('Đã duyệt', 'Approved') : app.status === 'rejected' ? t('Từ chối', 'Rejected') : t('Chờ duyệt', 'Pending')}
                         </span>
-                        {app.reviewNote && <div className="mt-1 max-w-44 whitespace-normal text-[11px] text-slate-500">{app.reviewNote}</div>}
+                        {app.reviewNote && <div className="mt-1 max-w-44 whitespace-normal text-[11px] text-slate-500 line-clamp-2">{app.reviewNote}</div>}
                       </td>
-                      <td className="p-3">
-                        {isPending ? (
-                          <div className="flex flex-wrap items-center gap-1.5 min-w-56">
-                            <input
-                              aria-label={t('Ghi chú xét duyệt', 'Review note')}
-                              value={appNotes[app._id] || ''}
-                              onChange={(e) => setAppNotes((prev) => ({ ...prev, [app._id]: e.target.value }))}
-                              placeholder={t('Ghi chú (bắt buộc khi từ chối)…', 'Note (required to reject)…')}
-                              disabled={isBusy}
-                              className="flex-1 min-w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResolveApplication(app, 'approved')}
-                              className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                            >
-                              {t('Duyệt', 'Approve')}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResolveApplication(app, 'rejected')}
-                              className="rounded-lg border border-rose-300 px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                            >
-                              {t('Từ chối', 'Reject')}
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-500">{app.reviewedByName || '—'}</span>
-                        )}
+                      <td className="p-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openAppReview(app)}
+                          className={`rounded-lg px-3 py-1.5 font-bold ${isPending ? 'bg-[#1d4d3a] text-white hover:bg-[#163d2e]' : 'border border-slate-300 text-slate-700 hover:bg-slate-50'}`}
+                        >
+                          {isPending ? t('Kiểm tra & Duyệt', 'Review & Decide') : t('Xem chi tiết', 'View details')}
+                        </button>
                       </td>
                     </tr>
                   );
@@ -331,6 +381,116 @@ export default function AdminOperationsPanel() {
               </tbody>
             </table>
           </div>
+
+          {reviewApp && (
+            <ModalDialog onClose={() => { if (!appBusyId) setReviewApp(null); }} aria-labelledby="review-app-title" className="portal-modal max-w-xl">
+              <div className="space-y-4 p-4 text-xs sm:p-6">
+                <div className="flex items-start justify-between gap-2 border-b pb-3">
+                  <div>
+                    <h2 id="review-app-title" className="text-base font-semibold text-slate-900">
+                      {reviewApp.applicationType === 'operator'
+                        ? t('Thẩm định hồ sơ Vận hành (Operator)', 'Review Operator Application')
+                        : t('Thẩm định hồ sơ Người bán (Seller)', 'Review Seller Application')}
+                    </h2>
+                    <p className="text-slate-500">{reviewApp.applicantName} · {reviewApp.applicantEmail}</p>
+                  </div>
+                  <span className={`rounded-full px-2.5 py-0.5 font-bold ${reviewApp.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : reviewApp.status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                    {reviewApp.status === 'approved' ? t('Đã duyệt', 'Approved') : reviewApp.status === 'rejected' ? t('Từ chối', 'Rejected') : t('Chờ duyệt', 'Pending')}
+                  </span>
+                </div>
+
+                <dl className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                  <div><dt className="text-slate-500">{t('SĐT liên hệ', 'Phone')}</dt><dd className="font-mono font-semibold text-slate-900">{reviewApp.phone || '—'}</dd></div>
+                  <div><dt className="text-slate-500">{reviewApp.applicationType === 'operator' ? t('CCCD / Mã NV / Chứng chỉ', 'ID / Employee code') : t('MST / Số GPKD', 'Tax ID / License')}</dt><dd className="font-mono font-semibold text-slate-900">{reviewApp.taxOrLicenseCode || '—'}</dd></div>
+                  {reviewApp.applicationType === 'operator' ? (
+                    <>
+                      <div><dt className="text-slate-500">{t('Bộ phận', 'Department')}</dt><dd className="font-semibold text-slate-900">{reviewApp.department || '—'}</dd></div>
+                      <div><dt className="text-slate-500">{t('Kinh nghiệm', 'Experience')}</dt><dd className="font-semibold text-slate-900">{reviewApp.experienceYears || 0} {t('năm', 'years')}</dd></div>
+                    </>
+                  ) : (
+                    <>
+                      <div><dt className="text-slate-500">{t('Tên xưởng', 'Workshop name')}</dt><dd className="font-semibold text-slate-900">{reviewApp.shopName}</dd></div>
+                      <div><dt className="text-slate-500">{t('Tỉnh / Danh mục', 'Province / Category')}</dt><dd className="font-semibold text-slate-900">{reviewApp.originProvince} · {reviewApp.category}</dd></div>
+                    </>
+                  )}
+                  <div className="sm:col-span-2"><dt className="text-slate-500">{t('Mô tả năng lực / giới thiệu', 'Description')}</dt><dd className="mt-0.5 text-slate-800 whitespace-pre-wrap">{reviewApp.description || '—'}</dd></div>
+                  {reviewApp.portfolioOrDocsNote && (
+                    <div className="sm:col-span-2"><dt className="text-slate-500">{t('Tài liệu minh chứng', 'Supporting docs')}</dt><dd className="mt-0.5 break-all text-[#1d4d3a] font-medium">{reviewApp.portfolioOrDocsNote}</dd></div>
+                  )}
+                </dl>
+
+                <fieldset disabled={reviewApp.status !== 'pending' || Boolean(appBusyId)} className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                  <legend className="px-1 font-bold text-amber-950">{t('Checklist thẩm định bắt buộc (cần đủ 4/4 để duyệt)', 'Mandatory Verification Checklist (4/4 required to approve)')}</legend>
+                  {[
+                    ['identityVerified', t('Đã xác minh danh tính người đăng ký', 'Verified applicant identity')],
+                    ['contactVerified', t('Đã gọi/xác minh email & số điện thoại liên hệ', 'Verified phone/email contact')],
+                    ['documentsVerified', t('Đã đối chiếu MST / GPKD / CCCD hoặc chứng chỉ', 'Verified tax ID / license / ID or certificates')],
+                    ['backgroundChecked', t('Đã rà soát lý lịch & phù hợp chính sách VietBridge', 'Passed background & policy compliance review')]
+                  ].map(([key, label]) => (
+                    <label key={key} className="flex items-start gap-2 text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(reviewChecklist[key])}
+                        onChange={(e) => setReviewChecklist((prev) => ({ ...prev, [key]: e.target.checked }))}
+                        className="mt-0.5 h-4 w-4 accent-[#1d4d3a]"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </fieldset>
+
+                <div className="space-y-1">
+                  <label htmlFor="review-app-note" className="block font-semibold text-slate-700">
+                    {t('Biên bản / ghi chú xét duyệt (≥5 ký tự khi duyệt, ≥10 ký tự khi từ chối)', 'Review note (≥5 chars to approve, ≥10 chars to reject)')}
+                  </label>
+                  <textarea
+                    id="review-app-note"
+                    rows={3}
+                    disabled={reviewApp.status !== 'pending' || Boolean(appBusyId)}
+                    value={reviewNoteInput}
+                    onChange={(e) => setReviewNoteInput(e.target.value)}
+                    placeholder={t('Ghi lại kết quả xác minh SĐT, giấy tờ, hoặc lý do từ chối…', 'Record phone/doc verification findings or rejection reason…')}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  />
+                </div>
+
+                {reviewError && <p role="alert" className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-rose-800">{reviewError}</p>}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                  {reviewApp.reviewedByName ? (
+                    <span className="text-[11px] text-slate-500">
+                      {t('Người duyệt', 'Reviewed by')}: <strong>{reviewApp.reviewedByName}</strong>
+                    </span>
+                  ) : <span />}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={Boolean(appBusyId)} onClick={() => setReviewApp(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
+                      {t('Đóng', 'Close')}
+                    </button>
+                    {reviewApp.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={Boolean(appBusyId)}
+                          onClick={() => handleResolveApplication('rejected')}
+                          className="rounded-lg border border-rose-300 px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          {t('Từ chối hồ sơ', 'Reject')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(appBusyId) || !Object.values(reviewChecklist).every(Boolean)}
+                          onClick={() => handleResolveApplication('approved')}
+                          className="rounded-lg bg-emerald-700 px-3.5 py-1.5 font-bold text-white hover:bg-emerald-800 disabled:opacity-45"
+                        >
+                          {appBusyId ? t('Đang lưu…', 'Saving…') : t('Duyệt & Kích hoạt', 'Approve & Activate')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </ModalDialog>
+          )}
 
           <div className="card-glass overflow-x-auto">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
