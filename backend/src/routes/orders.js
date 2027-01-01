@@ -11,6 +11,7 @@ import CustomsDocument from '../models/CustomsDocument.js';
 import AffiliatePartner from '../models/AffiliatePartner.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { calculateLandedCost } from '../services/landedCostService.js';
+import { computeOrderActualDurations } from '../services/analyticsService.js';
 import {
   createPaymentSignature,
   verifyPaymentSignature,
@@ -959,8 +960,11 @@ router.get('/', requireAuth, requireRoles('operator', 'admin'), async (req, res)
           : 0;
       const orderRefundedCents = Math.min(totalCents, returnRefundedCents + cancelRefundedCents);
       const netCents = Math.max(0, totalCents - orderRefundedCents);
+      const actualDurations = computeOrderActualDurations(o.timeline);
       return {
         ...o,
+        actualCustomsHours: actualDurations.actualCustomsHours,
+        actualTransitHours: actualDurations.actualTransitHours,
         refundedUSD: fromCents(orderRefundedCents),
         netUSD: fromCents(netCents),
         cancellationMode: cancellationMode(o),
@@ -1053,11 +1057,13 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
         const ch = Number(customsHours);
         if (!Number.isFinite(ch) || ch < 0) return res.status(400).json({ message: 'Số giờ thông quan không hợp lệ.' });
         changes.customsHours = ch;
+        changes.customsHoursConfirmed = true;
       }
       if (transitHours !== undefined && transitHours !== '') {
         const th = Number(transitHours);
         if (!Number.isFinite(th) || th < 0) return res.status(400).json({ message: 'Số giờ vận chuyển không hợp lệ.' });
         changes.transitHours = th;
+        changes.transitHoursConfirmed = true;
       }
 
       const order = await writeShipmentTransition(

@@ -39,11 +39,25 @@ const STATUS_BADGE_CLASSES = {
   cancelled: 'bg-rose-50 text-rose-800 border border-rose-200'
 };
 
+function getShipmentDuration(savedHours, confirmed, measuredHours) {
+  const actualHours = confirmed ? savedHours : measuredHours;
+  return { hours: actualHours ?? savedHours, isActual: actualHours != null };
+}
+
+function getShipmentDurations(order) {
+  return {
+    customs: getShipmentDuration(order.customsHours, order.customsHoursConfirmed, order.actualCustomsHours),
+    transit: getShipmentDuration(order.transitHours, order.transitHoursConfirmed, order.actualTransitHours)
+  };
+}
+
 export default function OperatorPortalPage({ customsOnly = false }) {
   const showToast = useNotice();
   const { confirm, prompt } = useDialog();
   const { lang, t } = usePortalLang();
   const statusLabel = (s) => STATUS_LABELS[s]?.[lang] || s;
+  const durationLabel = ({ isActual }) => isActual ? t('Thực tế', 'Actual') : t('Dự kiến', 'Est.');
+  const hoursPlaceholder = (duration) => duration.hours == null ? '' : `${durationLabel(duration)} · ${duration.hours} h`;
   const [countries, setCountries] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [countryFilter, setCountryFilter] = useState('all');
@@ -72,8 +86,8 @@ export default function OperatorPortalPage({ customsOnly = false }) {
       status: order.allowedNext[0],
       location: order.timeline?.[order.timeline.length - 1]?.location || 'VietBridge Export Hub (HCMC)',
       note: '',
-      customsHours: String(order.customsHours ?? ''),
-      transitHours: String(order.transitHours ?? ''),
+      customsHours: '',
+      transitHours: '',
       trackingNumber: order.trackingNumber || ''
     });
   };
@@ -202,6 +216,8 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     } catch (err) { showToast(err.message,'error'); }
   };
 
+  const activeDurations = activeOrder ? getShipmentDurations(activeOrder) : null;
+
   return (
     <div className="portal-content space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
@@ -283,6 +299,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                 const docPending = !o.documentNumber || ['pending', 'failed'].includes(o.postCheckout?.documentStatus);
                 const wp = o.workshopProgress;
                 const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
+                const { customs, transit } = getShipmentDurations(o);
                 return (
                   <tr key={o._id} role="row" className="portal-record hover:bg-slate-50">
                     <td role="cell" className="portal-record-primary p-3">
@@ -306,8 +323,20 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                       {o.actualWeightKg} / {o.volumetricWeightKg} / <strong className="text-slate-900">{o.chargeableWeightKg}kg</strong>
                     </td>
                     <td role="cell" className="p-3 text-slate-700 tabular-nums">
-                      {t('Thông quan', 'Customs')}: <strong>{o.customsHours}h</strong><br />
-                      {t('Vận chuyển', 'Transit')}: <strong>{(o.transitHours / 24).toFixed(1)} {t('ngày', 'days')}</strong>
+                      <div className="space-y-1">
+                        <div>
+                          {t('Thông quan', 'Customs')}: <strong>{customs.hours}h</strong>{' '}
+                          <span className={`text-[10px] font-medium ${customs.isActual ? 'text-emerald-700' : 'text-slate-400'}`}>
+                            ({durationLabel(customs)})
+                          </span>
+                        </div>
+                        <div>
+                          {t('Vận chuyển', 'Transit')}: <strong>{(transit.hours / 24).toFixed(1)} {t('ngày', 'days')}</strong>{' '}
+                          <span className={`text-[10px] font-medium ${transit.isActual ? 'text-emerald-700' : 'text-slate-400'}`}>
+                            ({durationLabel(transit)})
+                          </span>
+                        </div>
+                      </div>
                     </td>
                     <td role="cell" className="portal-record-status p-3">
                       <div className="space-y-1">
@@ -413,45 +442,63 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                       )}
                     </p>
                   )}
-                <select id="shipment-status" value={detailForm.status} onChange={(e) => setDetailForm({ ...detailForm, status: e.target.value })} className="w-full border rounded-xl px-3 py-2">
+                <select id="shipment-status" value={detailForm.status} onChange={(e) => setDetailForm({ ...detailForm, status: e.target.value })} className="w-full border rounded-lg px-3 py-2">
                   {activeOrder.allowedNext.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}
                 </select>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="shipment-location" className="block text-xs font-bold mb-1">{t('Vị trí hiện tại', 'Current location')}</label>
-                <input id="shipment-location" value={detailForm.location} onChange={(e) => setDetailForm({ ...detailForm, location: e.target.value })} placeholder={t('VD: Tan Son Nhat Customs / Narita Hub', 'e.g. Tan Son Nhat Customs / Narita Hub')} className="w-full border rounded-xl px-3 py-2" />
+                <input id="shipment-location" value={detailForm.location} onChange={(e) => setDetailForm({ ...detailForm, location: e.target.value })} placeholder={t('VD: Tan Son Nhat Customs / Narita Hub', 'e.g. Tan Son Nhat Customs / Narita Hub')} className="w-full border rounded-lg px-3 py-2" />
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="shipment-tracking" className="block text-xs font-bold mb-1">{t('Mã vận đơn / AWB (tùy chọn)', 'Tracking / AWB number (optional)')}</label>
-                <input id="shipment-tracking" maxLength={80} value={detailForm.trackingNumber} onChange={(e) => setDetailForm({ ...detailForm, trackingNumber: e.target.value })} placeholder={t('VD: EE123456789VN', 'e.g. EE123456789VN')} className="w-full border rounded-xl px-3 py-2 font-mono" />
+                <input id="shipment-tracking" maxLength={80} value={detailForm.trackingNumber} onChange={(e) => setDetailForm({ ...detailForm, trackingNumber: e.target.value })} placeholder={t('VD: EE123456789VN', 'e.g. EE123456789VN')} className="w-full border rounded-lg px-3 py-2 font-mono" />
                 <p className="mt-1 text-[11px] text-slate-500">{t('Người mua sẽ thấy mã này tại trang theo dõi đơn.', 'Buyers see this number on their order tracking page.')}</p>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="shipment-note" className="block text-xs font-bold mb-1">{t('Ghi chú vận hành', 'Operational note')}</label>
-                <input required={detailForm.status === 'lost'} id="shipment-note" value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder={t('VD: Đã niêm phong kiện hàng và thông quan xuất khẩu', 'e.g. Shipment sealed and cleared for export')} className="w-full border rounded-xl px-3 py-2" />
+                <input required={detailForm.status === 'lost'} id="shipment-note" value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder={t('VD: Đã niêm phong kiện hàng và thông quan xuất khẩu', 'e.g. Shipment sealed and cleared for export')} className="w-full border rounded-lg px-3 py-2" />
               </div>
               <details className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <summary className="cursor-pointer text-xs font-semibold text-slate-700">
-                  {t('Điều chỉnh số giờ thông quan / vận chuyển thủ công (tùy chọn)', 'Manual customs / transit hours override (optional)')}
+                  {t('Cập nhật số giờ thực tế (tùy chọn)', 'Update actual hours (optional)')}
                 </summary>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="shipment-customs-hours" className="block text-xs font-bold mb-1">{t('Số giờ thông quan', 'Customs hours')}</label>
-                    <input id="shipment-customs-hours" type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl bg-white px-3 py-2" />
+                    <input
+                      id="shipment-customs-hours"
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      placeholder={hoursPlaceholder(activeDurations.customs)}
+                      value={detailForm.customsHours}
+                      onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })}
+                      className="w-full border rounded-lg bg-white px-3 py-2"
+                    />
                   </div>
                   <div>
                     <label htmlFor="shipment-transit-hours" className="block text-xs font-medium mb-1">
                       {t('Số giờ vận chuyển', 'Transit hours')} {detailForm.transitHours !== '' && Number.isFinite(Number(detailForm.transitHours)) ? `(≈ ${(Number(detailForm.transitHours) / 24).toFixed(1)} ${t('ngày', 'days')})` : ''}
                     </label>
-                    <input id="shipment-transit-hours" type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-lg bg-white px-3 py-2" />
+                    <input
+                      id="shipment-transit-hours"
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      placeholder={hoursPlaceholder(activeDurations.transit)}
+                      value={detailForm.transitHours}
+                      onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })}
+                      className="w-full border rounded-lg bg-white px-3 py-2"
+                    />
                   </div>
                 </div>
               </details>
             </div>
             {detailError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{detailError}</p>}
             <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" disabled={saving} onClick={closeDetail} className="px-4 py-2 rounded-xl bg-slate-100 font-semibold">{t('Đóng', 'Close')}</button>
-              <button type="submit" disabled={saving} className="px-5 py-2 rounded-xl portal-primary disabled:opacity-60">{saving ? t('Đang lưu…', 'Saving…') : t('Lưu cập nhật', 'Save update')}</button>
+              <button type="button" disabled={saving} onClick={closeDetail} className="px-4 py-2 rounded-lg bg-slate-100 font-semibold">{t('Đóng', 'Close')}</button>
+              <button type="submit" disabled={saving} className="px-5 py-2 rounded-lg portal-primary disabled:opacity-60">{saving ? t('Đang lưu…', 'Saving…') : t('Lưu cập nhật', 'Save update')}</button>
             </div>
           </form>
         </ModalDialog>
