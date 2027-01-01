@@ -657,10 +657,17 @@ export async function runSeed({ force = false } = {}) {
         sellerId: seller._id,
         sellerName: seller.shopName,
         priceUSD,
+        compareAtPriceUSD: idx < 3 ? Number((priceUSD * 1.22).toFixed(2)) : null,
         tierPricing: [
           { minQty: 5, priceUSD: Number((priceUSD * 0.92).toFixed(2)) },
           { minQty: 15, priceUSD: Number((priceUSD * 0.84).toFixed(2)) }
         ],
+        variants: idx < 2
+          ? [
+              { sku: `${sku}-S`, labelEn: 'Standard', labelVi: 'Tiêu chuẩn', priceUSD, stock: 25 + Math.floor(rng() * 40), weightKg },
+              { sku: `${sku}-L`, labelEn: 'Gift Set / Large', labelVi: 'Hộp quà / Cỡ lớn', priceUSD: Number((priceUSD * 1.35).toFixed(2)), stock: 12 + Math.floor(rng() * 25), weightKg: Number((weightKg * 1.25).toFixed(2)) }
+            ]
+          : [],
         weightKg,
         dimensionsCm: { length: dims[0], width: dims[1], height: dims[2] },
         stock: 35 + Math.floor(rng() * 140),

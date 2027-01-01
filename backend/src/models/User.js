@@ -49,6 +49,8 @@ const userSchema = new mongoose.Schema(
       en: { type: String, default: '' }
     },
     emailMarketingOptIn: { type: Boolean, default: true },
+    resetCodeHash: { type: String, select: false, default: null },
+    resetCodeExpiresAt: { type: Date, select: false, default: null },
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
     isActive: { type: Boolean, default: true }

@@ -15,7 +15,7 @@ const wholesaleInquirySchema = new mongoose.Schema(
     notes: { type: String, default: '', maxlength: 1200 },
     status: {
       type: String,
-      enum: ['open', 'quoted', 'accepted', 'declined'],
+      enum: ['open', 'quoted', 'accepted', 'declined', 'cancelled'],
       default: 'open',
       index: true
     },
