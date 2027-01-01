@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import http from 'http';
 import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -74,6 +76,68 @@ io.on('connection', (socket) => {
   socket.emit('realtime:connected', { status: 'connected', id: socket.id, role: socket.data.role });
 });
 
+// Lightweight gzip compression for text/JSON/JS/CSS responses
+const COMPRESSIBLE_CT = /^(text\/|application\/(json|javascript|xml|xhtml\+xml)|image\/svg\+xml)/i;
+app.use((req, res, next) => {
+  if (!/\bgzip\b/i.test(req.headers['accept-encoding'] || '') || req.headers.range || req.method === 'HEAD') {
+    return next();
+  }
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  let gzip = null;
+  let decided = false;
+
+  const initCompression = () => {
+    if (decided) return;
+    decided = true;
+    const ct = String(res.getHeader('Content-Type') || '');
+    const alreadyEncoded = res.getHeader('Content-Encoding');
+    const okStatus = res.statusCode >= 200 && res.statusCode < 300 && res.statusCode !== 204;
+    if (!okStatus || alreadyEncoded || !COMPRESSIBLE_CT.test(ct)) return;
+
+    res.removeHeader('Content-Length');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.vary('Accept-Encoding');
+    gzip = zlib.createGzip({ level: 6 });
+    gzip.on('data', (chunk) => {
+      if (!origWrite(chunk)) {
+        gzip.pause();
+        res.once('drain', () => gzip && gzip.resume());
+      }
+    });
+    gzip.on('drain', () => res.emit('drain'));
+    gzip.on('end', () => origEnd());
+    res.once('close', () => {
+      if (gzip && !gzip.destroyed) gzip.destroy();
+    });
+  };
+
+  res.write = (chunk, encoding, cb) => {
+    initCompression();
+    if (gzip) return gzip.write(chunk, encoding, cb);
+    return origWrite(chunk, encoding, cb);
+  };
+
+  res.end = (chunk, encoding, cb) => {
+    initCompression();
+    if (gzip) {
+      if (typeof chunk === 'function') {
+        cb = chunk;
+        chunk = undefined;
+      } else if (typeof encoding === 'function') {
+        cb = encoding;
+        encoding = undefined;
+      }
+      if (chunk !== undefined) gzip.write(chunk, encoding);
+      gzip.end(cb);
+      return res;
+    }
+    return origEnd(chunk, encoding, cb);
+  };
+
+  next();
+});
+
 // Security Headers + CORS + Body & Cookie Parsers + Sanitization + CSRF Check
 app.use(
   helmet({
@@ -130,6 +194,8 @@ app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
 
 // Serve built React SPA with Dynamic International SEO (hreflang, OG, JSON-LD) Injection
 if (fs.existsSync(frontendIndex)) {
+  app.use('/assets', express.static(path.join(frontendDist, 'assets'), { maxAge: '1y', immutable: true }));
+  app.use('/images', express.static(path.join(frontendDist, 'images'), { maxAge: '7d' }));
   app.use(express.static(frontendDist, { index: false }));
   app.get('*', serveSeoInjectedSpa);
 }

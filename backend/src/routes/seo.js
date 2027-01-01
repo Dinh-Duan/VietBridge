@@ -74,8 +74,8 @@ router.get('/sitemap.xml', async (_req, res) => {
   }
 });
 
-export async function buildSeoHeadTags(reqPath) {
-  const base = BASE_URL();
+export async function buildSeoHeadTags(reqPath, baseOverride = null) {
+  const base = (baseOverride || BASE_URL()).replace(/\/$/, '');
   const isVi = reqPath.startsWith('/vi');
   const cleanRest = reqPath.replace(/^\/(vi|en)/, '') || '';
   const enUrl = `${base}/en${cleanRest}`;
@@ -144,7 +144,11 @@ export async function buildSeoHeadTags(reqPath) {
     }
   }
 
-  const headHtml = `
+  const isHome = cleanRest === '' || cleanRest === '/';
+  const lcpPreload = isHome
+    ? '\n    <link rel="preload" as="image" href="/images/products/ceramics-teapot.jpg" fetchpriority="high" />'
+    : '';
+  const headHtml = `${lcpPreload}
     <link rel="canonical" href="${canonical}" />
     <link rel="alternate" hreflang="en-US" href="${enUrl}" />
     <link rel="alternate" hreflang="en-GB" href="${enUrl}" />
@@ -183,7 +187,10 @@ export async function serveSeoInjectedSpa(req, res, next) {
     if (/^\/(admin|seller|operator)(\/|$)/.test(req.path)) {
       return res.set('X-Robots-Tag', 'noindex').type('html').send(html);
     }
-    const seo = await buildSeoHeadTags(req.path);
+    const reqBase =
+      process.env.PUBLIC_BASE_URL ||
+      (req.get('host') ? `${req.protocol}://${req.get('host')}` : BASE_URL());
+    const seo = await buildSeoHeadTags(req.path, reqBase);
     html = html
       .replace(/<html lang="[^"]*">/, `<html lang="${req.path.startsWith('/vi') ? 'vi' : 'en'}">`)
       .replace(/<title>.*?<\/title>/, `<title>${seo.title}</title>`)

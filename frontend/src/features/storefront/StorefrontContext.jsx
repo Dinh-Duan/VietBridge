@@ -541,13 +541,23 @@ export function StorefrontProvider({ children }) {
     }
     const cleanRest = path.replace(/^\/(vi|en)/, '') || '';
     const origin = window.location.origin;
+    const isViPath = path.startsWith('/vi');
+    const canonicalHref = `${origin}/${isViPath ? 'vi' : 'en'}${cleanRest}`;
+    let canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.rel = 'canonical';
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.href = canonicalHref;
+
     const alternates = [
       { hreflang: 'en-US', href: `${origin}/en${cleanRest}` },
       { hreflang: 'en-GB', href: `${origin}/en${cleanRest}` },
       { hreflang: 'vi-VN', href: `${origin}/vi${cleanRest}` },
       { hreflang: 'x-default', href: `${origin}/en${cleanRest}` }
     ];
-    document.querySelectorAll('link[data-vb-hreflang="1"]').forEach((el) => el.remove());
+    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((el) => el.remove());
     alternates.forEach((a) => {
       const link = document.createElement('link');
       link.rel = 'alternate';

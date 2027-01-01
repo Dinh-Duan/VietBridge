@@ -72,7 +72,7 @@ export default function ProductCard({ product }) {
               <span className="font-normal text-slate-500">({product.reviewCount})</span>
             </span>
           ) : (
-            <span className="shrink-0 text-xs text-slate-400">{vi ? 'Mới' : 'New'}</span>
+            <span className="shrink-0 text-xs text-slate-600">{vi ? 'Mới' : 'New'}</span>
           )}
         </div>
         <h3 className="mb-3 mt-1 text-sm font-bold leading-snug sm:text-base">
@@ -82,7 +82,7 @@ export default function ProductCard({ product }) {
           <div className="flex flex-col leading-tight">
             <strong className="text-sm tabular-nums text-brand-800 sm:text-lg">{formatPrice(product.priceUSD)}</strong>
             {hasSale && (
-              <span className="text-[11px] text-slate-400 line-through tabular-nums">{formatPrice(product.compareAtPriceUSD)}</span>
+              <span className="text-[11px] text-slate-600 line-through tabular-nums">{formatPrice(product.compareAtPriceUSD)}</span>
             )}
           </div>
           <button

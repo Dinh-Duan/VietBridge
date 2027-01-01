@@ -35,7 +35,7 @@ export default function Footer() {
     <footer className="mt-14 bg-[#203b2e] text-[#e0e9df]">
       <div className="shop-container grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <Link to={prefix} className="inline-flex items-center" aria-label="VietBridge Export">
+          <Link to={prefix} className="inline-flex items-center" title="VietBridge Export">
             <BrandLogo size={42} theme="dark" stacked />
           </Link>
           <p className="mt-3 max-w-xs text-xs leading-relaxed text-[#c9d9c7]">

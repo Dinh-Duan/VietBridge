@@ -49,10 +49,10 @@ export function BrandLogo({
           </span>
           <span
             className={`mt-1 text-[0.6875rem] font-medium uppercase tracking-[0.14em] ${
-              darkSurface ? 'text-[#E5A93C]' : 'text-[#A36C12]'
+              darkSurface ? 'text-[#E5A93C]' : 'text-[#8A580B]'
             }`}
           >
-            {subLabel}
+            {' '}{subLabel}
           </span>
         </span>
       ) : (
@@ -66,10 +66,10 @@ export function BrandLogo({
           </span>
           <span
             className={`${compactMobile ? 'hidden sm:inline' : 'inline'} text-xs font-medium uppercase tracking-[0.12em] ${
-              darkSurface ? 'text-[#E5A93C]' : 'text-[#A36C12]'
+              darkSurface ? 'text-[#E5A93C]' : 'text-[#8A580B]'
             }`}
           >
-            {subLabel}
+            {' '}{subLabel}
           </span>
         </span>
       )}

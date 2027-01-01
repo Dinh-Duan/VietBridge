@@ -213,7 +213,8 @@ export default function Navbar() {
             <Link
               to={`/${vi ? 'en' : 'vi'}${pathname.slice(3)}${search}`}
               className="border-l border-white/20 pl-2.5 font-semibold text-white hover:text-[#e5c278]"
-              aria-label={vi ? 'Đổi sang tiếng Anh' : 'Switch to Vietnamese'}
+              title={vi ? 'Đổi sang tiếng Anh' : 'Switch to Vietnamese'}
+              aria-label={vi ? 'EN — Đổi sang tiếng Anh' : 'VI — Switch to Vietnamese'}
             >
               {vi ? 'EN' : 'VI'}
             </Link>
@@ -223,7 +224,7 @@ export default function Navbar() {
 
       <header className="sticky top-0 z-40 border-b border-[#e4e6db] bg-white">
         <div className="shop-container grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-5 lg:py-3 xl:gap-x-7">
-          <Link to={prefix} className="inline-flex w-fit items-center shrink-0" aria-label={vi ? 'VietBridge Export — Trang chủ' : 'VietBridge Export — Home'}>
+          <Link to={prefix} className="inline-flex w-fit items-center shrink-0" title={vi ? 'VietBridge Export — Trang chủ' : 'VietBridge Export — Home'}>
             <BrandLogo size={30} stacked />
           </Link>
 

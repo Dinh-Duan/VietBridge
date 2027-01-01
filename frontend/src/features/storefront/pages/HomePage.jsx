@@ -71,6 +71,8 @@ export default function HomePage() {
             <img
               src="/images/products/ceramics-teapot.jpg"
               alt={vi ? 'Gốm sứ thủ công Bát Tràng xuất khẩu' : 'Vietnamese artisan ceramics for export'}
+              fetchPriority="high"
+              decoding="async"
               onError={(e) => {
                 e.currentTarget.onerror = null;
                 e.currentTarget.src = categoryImages.handicrafts;
