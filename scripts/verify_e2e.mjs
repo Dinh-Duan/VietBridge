@@ -109,6 +109,15 @@ async function main() {
   }
   const sampleProd = prods.data.products[0];
   const initialStock = sampleProd.stock;
+  const catalogLookup = await req('/api/products/by-ids', {
+    method: 'POST',
+    body: { skus: [sampleProd.sku], slugs: [sampleProd.slug] }
+  });
+  assert(
+    catalogLookup.status === 200 && catalogLookup.data.products.length === 1 &&
+      catalogLookup.data.products[0]._id === sampleProd._id,
+    'Stored catalog item can be restored by SKU or slug without a current product ID'
+  );
 
   // 3. Landed Cost Estimator
   const estUS = await req('/api/pricing/estimate', {
@@ -258,30 +267,89 @@ async function main() {
   const sellerOrders = await req('/api/orders/seller', {}, sellerCookie);
   assert(sellerOrders.status === 200 && sellerOrders.data.summary.totalOrders > 0, `Seller Portal scoped orders loaded (${sellerOrders.data.summary.totalOrders})`);
 
+  const sellerCatalog = await req('/api/products/seller/mine', {}, sellerCookie);
+  const drinkHsCodes = sellerCatalog.data.hsCodesByCategory?.coffee_tea?.map(({ code }) => code);
+  assert(sellerCatalog.status === 200 && drinkHsCodes?.join(',') === '0901.21,0902.10', 'Seller catalog supplies separate HS codes for coffee and tea');
+
+  const productBody = { name: { en: 'E2E Test Basket', vi: 'Giỏ mây kiểm thử E2E' }, category: 'handicrafts', priceUSD: 29, weightKg: 0.4, dimensionsCm: { length: 20, width: 20, height: 10 }, stock: 0 };
+  const requiredNumbers = ['priceUSD', 'stock', 'weightKg', 'dimensionsCm'];
+  for (const field of requiredNumbers) {
+    const incompleteProduct = await req('/api/products', {
+      method: 'POST',
+      body: { ...productBody, [field]: undefined }
+    }, sellerCookie);
+    assert(incompleteProduct.status === 400 && incompleteProduct.data.field === field, `Seller must provide ${field} to create a product`);
+  }
+  const mismatchedHsCode = await req('/api/products', {
+    method: 'POST',
+    body: { ...productBody, hsCode: '6912.00' }
+  }, sellerCookie);
+  assert(mismatchedHsCode.status === 400 && mismatchedHsCode.data.error === 'INVALID_PRODUCT_HS_CODE', 'Seller cannot create a product with another category’s HS code');
+
+  const missingDrinkHsCode = await req('/api/products', {
+    method: 'POST',
+    body: { ...productBody, category: 'coffee_tea' }
+  }, sellerCookie);
+  assert(missingDrinkHsCode.status === 400 && missingDrinkHsCode.data.error === 'INVALID_PRODUCT_HS_CODE', 'Seller must select an HS code for the coffee and tea category');
+
   const createdProd = await req('/api/products', {
     method: 'POST',
-    body: { name: { en: 'E2E Test Basket', vi: 'Giỏ mây kiểm thử E2E' }, category: 'handicrafts', hsCode: '4602.12', priceUSD: 29, weightKg: 0.4, dimensionsCm: { length: 20, width: 20, height: 10 }, stock: 15 }
+    body: { ...productBody, hsCode: '4602.12' }
   }, sellerCookie);
   assert(
     createdProd.status === 201 &&
       createdProd.data.product.rating === 0 &&
-      createdProd.data.product.reviewCount === 0,
-    'Seller POST /api/products created test product with rating=0 & reviewCount=0 (BUG-12)'
+      createdProd.data.product.reviewCount === 0 &&
+      createdProd.data.product.stock === 0 &&
+      createdProd.data.product.tierPricing.length === 0,
+    'Seller creates a product with zero stock and no wholesale tiers unless entered'
   );
   const updatedProd = await req(`/api/products/${createdProd.data.product._id}`, {
     method: 'PUT',
-    body: { priceUSD: 40, stock: 20, stockVersion:createdProd.data.product.__v }
+    body: { priceUSD: 40, stock: 20, stockVersion: createdProd.data.product.__v, tierPricing: [{ minQty: 5, priceUSD: 33 }] }
   }, sellerCookie);
-  const t5 = updatedProd.data.product.tierPricing?.find((t) => t.minQty === 5);
-  const t15 = updatedProd.data.product.tierPricing?.find((t) => t.minQty === 15);
   assert(
     updatedProd.status === 200 &&
       updatedProd.data.product.priceUSD === 40 &&
       updatedProd.data.product.stock === 20 &&
-      t5?.priceUSD === 36.8 &&
-      t15?.priceUSD === 34,
-    'Seller PUT /api/products/:id updated price, stock & auto-recalculated tierPricing (BUG-04)'
+      updatedProd.data.product.tierPricing.length === 1 &&
+      updatedProd.data.product.tierPricing[0].priceUSD === 33,
+    'Seller updates price, stock and only the supplied wholesale tier'
   );
+  const productPath = `/api/products/${createdProd.data.product._id}`;
+  const updatedRetailPrice = await req(productPath, {
+    method: 'PUT',
+    body: { priceUSD: 42 }
+  }, sellerCookie);
+  assert(
+    updatedRetailPrice.status === 200 &&
+      updatedRetailPrice.data.product.tierPricing.length === 1 &&
+      updatedRetailPrice.data.product.tierPricing[0].priceUSD === 33,
+    'Changing retail price preserves the seller’s wholesale price'
+  );
+
+  const invalidCategoryChange = await req(productPath, {
+    method: 'PUT',
+    body: { category: 'coffee_tea' }
+  }, sellerCookie);
+  const invalidCodeChange = await req(productPath, {
+    method: 'PUT',
+    body: { hsCode: '1234.56' }
+  }, sellerCookie);
+  assert(
+    [invalidCategoryChange, invalidCodeChange].every(({ status, data }) => status === 400 && data.error === 'INVALID_PRODUCT_HS_CODE'),
+    'Seller cannot retain a mismatched HS code on category change or assign an arbitrary code'
+  );
+
+  const updatedClassification = await req(productPath, {
+    method: 'PUT',
+    body: { category: 'coffee_tea', hsCode: '0902.10' }
+  }, sellerCookie);
+  assert(
+    updatedClassification.status === 200 && updatedClassification.data.product.category === 'coffee_tea' && updatedClassification.data.product.hsCode === '0902.10',
+    'Seller can change the category and HS code together'
+  );
+
   const deletedProd = await req(`/api/products/${createdProd.data.product._id}`, { method: 'DELETE' }, sellerCookie);
   assert(deletedProd.status === 200 && deletedProd.data.ok === true, 'Seller DELETE /api/products/:id archived product');
 
