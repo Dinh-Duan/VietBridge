@@ -9,14 +9,15 @@ import {
   FileDown,
   Clock,
   Send,
-  Eye,
-  SearchCode
+  Eye
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useDialog } from '../../context/DialogContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { apiRequest } from '../../utils/api.js';
 import ModalDialog from '../../components/ModalDialog.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 import VoucherManagerPanel from './VoucherManagerPanel.jsx';
 import AffiliateManagerPanel from './AffiliateManagerPanel.jsx';
 
@@ -26,6 +27,7 @@ const BiExtraCharts = lazy(() => import('./BiExtraCharts.jsx'));
 export default function AdminDashboardPage({ activeTab }) {
   const { user, refreshSession } = useAuth();
   const showToast = useNotice();
+  const { confirm } = useDialog();
   const { lang, vi, locale, t } = usePortalLang();
   const tRef = useRef(t);
   tRef.current = t;
@@ -51,6 +53,8 @@ export default function AdminDashboardPage({ activeTab }) {
   const [drilldown, setDrilldown] = useState({ open: false, loading: false, orders: [], label: '' });
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [emailPage, setEmailPage] = useState(1);
+  const [usersPage, setUsersPage] = useState(1);
 
   // Timezone Email Marketing state
   const [emailData, setEmailData] = useState({ emails: [], timezoneClocks: [] });
@@ -64,9 +68,7 @@ export default function AdminDashboardPage({ activeTab }) {
     voucherCode: 'FREESHIP120'
   });
 
-  // SEO Inspector + Configs + Users
-  const [seoQuery, setSeoQuery] = useState({ path: '/en/products/phu-vinh-handwoven-rattan-pendant-lamp' });
-  const [seoInspect, setSeoInspect] = useState(null);
+  // Configs + Users
   const [usersList, setUsersList] = useState([]);
   const [countriesConfig, setCountriesConfig] = useState([]);
   const [promoteSellerTarget, setPromoteSellerTarget] = useState(null);
@@ -155,25 +157,6 @@ export default function AdminDashboardPage({ activeTab }) {
     apiRequest('/api/pricing/countries').then(({ countries }) => setCountriesConfig(countries || [])).catch(reportError);
     apiRequest('/api/pricing/exchange-rates').then(setFx).catch(reportError);
   }, [activeTab, loadEmails, loadUsers, showToast]);
-
-  useEffect(() => {
-    if (activeTab !== 'seo_ops') return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const result = await apiRequest(`/api/seo/inspect?path=${encodeURIComponent(seoQuery.path)}`, {
-          signal: controller.signal
-        });
-        if (!controller.signal.aborted) setSeoInspect(result);
-      } catch (err) {
-        if (!controller.signal.aborted) showToast(err.message, 'error');
-      }
-    }, seoQuery.delay ?? 0);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [activeTab, seoQuery, showToast]);
 
   const openDrilldown = async (overrideFilters = filters, label = t('Đơn hàng theo bộ lọc', 'Filtered orders')) => {
     setDrilldown({ open: true, loading: true, orders: [], label });
@@ -583,16 +566,6 @@ export default function AdminDashboardPage({ activeTab }) {
     }
   };
 
-  const handleSimulateEmailStep = async (id) => {
-    try {
-      await apiRequest(`/api/marketing/emails/${id}/simulate-send`, { method: 'POST' });
-      loadEmails();
-    } catch (err) {
-      showToast(err.message, 'error');
-      loadEmails();
-    }
-  };
-
   const handleUpdateCountryTax = async (c, field, rawValue, inputEl) => {
     const isVat = field === 'vatRate';
     const currentDisplay = isVat ? Number(((c.vatRate || 0) * 100).toFixed(1)) : Number(c[field] || 0);
@@ -646,6 +619,33 @@ export default function AdminDashboardPage({ activeTab }) {
       setPromoteSellerTarget(u);
       setPromoteForm({ shopName: '', originProvince: u.originProvince || 'Ha Noi' });
       return;
+    }
+    if (payload.isActive === false) {
+      const ok = await confirm({
+        tone: 'danger',
+        badge: u.email,
+        title: t('Khóa tài khoản này?', 'Suspend this account?'),
+        message: t(
+          `Tài khoản ${u.name} (${u.role}) sẽ bị đăng xuất và không thể truy cập hệ thống cho đến khi được mở lại.`,
+          `${u.name} (${u.role}) will be signed out and blocked from accessing the platform until reactivated.`
+        ),
+        confirmLabel: t('Khóa tài khoản', 'Suspend account'),
+        cancelLabel: t('Hủy', 'Cancel')
+      });
+      if (!ok) return;
+    } else if (payload.role && payload.role !== u.role && !payload.shopName) {
+      const ok = await confirm({
+        tone: 'warning',
+        badge: `${u.role} → ${payload.role}`,
+        title: t('Xác nhận đổi vai trò tài khoản?', 'Confirm account role change?'),
+        message: t(
+          `Bạn muốn chuyển quyền của ${u.email} từ "${u.role}" sang "${payload.role}"?`,
+          `Change role for ${u.email} from "${u.role}" to "${payload.role}"?`
+        ),
+        confirmLabel: t('Đổi vai trò', 'Change role'),
+        cancelLabel: t('Hủy', 'Cancel')
+      });
+      if (!ok) return;
     }
     try {
       await apiRequest(`/api/auth/users/${u._id}`, { method: 'PATCH', body: payload });
@@ -1004,21 +1004,21 @@ export default function AdminDashboardPage({ activeTab }) {
                   </h2>
                   <span className="text-xs text-slate-500">
                     {t(
-                      'Theo dõi giả mạo thanh toán HMAC, khóa brute-force, hủy đơn bất thường & click bot',
-                      'Tracks HMAC payment tampering, brute-force lockouts, anomalous cancellations, and bot clicks'
+                      'Theo dõi bất thường thanh toán, đăng nhập, hủy đơn và truy cập tự động',
+                      'Tracks payment anomalies, suspicious logins, unusual cancellations, and automated traffic'
                     )}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200/80">
-                    <div className="text-xs text-rose-800 font-medium">{t('Chặn giả mạo HMAC', 'HMAC tamper blocks')}</div>
+                    <div className="text-xs text-rose-800 font-medium">{t('Cảnh báo thanh toán bất thường', 'Payment integrity alerts')}</div>
                     <div className="text-2xl font-semibold text-rose-900 mt-1 tabular-nums">
                       {data.securityMonitor.paymentTamperAttempts}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80">
-                    <div className="text-xs text-amber-900 font-medium">{t('Cảnh báo Auth / Brute-Force', 'Auth / Brute-force alerts')}</div>
+                    <div className="text-xs text-amber-900 font-medium">{t('Cảnh báo đăng nhập bất thường', 'Suspicious login alerts')}</div>
                     <div className="text-2xl font-semibold text-amber-950 mt-1 tabular-nums">
                       {data.securityMonitor.authAnomalyAlerts}
                     </div>
@@ -1113,7 +1113,7 @@ export default function AdminDashboardPage({ activeTab }) {
           {/* Schedule New Timezone Campaign */}
           <form onSubmit={handleScheduleEmails} className="card-glass p-5 space-y-4">
             <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-              <Send className="w-4 h-4 text-[#1d4d3a]" /> {t('Lên lịch chiến dịch Email theo múi giờ khách hàng (mô phỏng DB)', 'Schedule Timezone-Aware Email Campaign (DB Simulation)')}
+              <Send className="w-4 h-4 text-[#1d4d3a]" /> {t('Lên lịch chiến dịch Email theo múi giờ khách hàng', 'Schedule Timezone-Aware Email Campaign')}
             </h2>
             <div className="grid sm:grid-cols-4 gap-3 text-xs">
               <input
@@ -1184,7 +1184,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 );
               })}
               <button type="submit" className="ml-auto portal-primary !min-h-8 !py-1.5 !px-4 !text-xs">
-                {t('Quy đổi giờ địa phương → UTC & Lên lịch', 'Convert local time → UTC & Schedule')}
+                {t('Lên lịch chiến dịch', 'Schedule campaign')}
               </button>
             </div>
           </form>
@@ -1202,7 +1202,7 @@ export default function AdminDashboardPage({ activeTab }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {emailData.emails?.slice(0, 25).map((em) => (
+                {paginateList(emailData.emails || [], emailPage, 15).items.map((em) => (
                   <tr key={em._id} className="hover:bg-slate-50">
                     <td className="p-3">
                       <div className="font-bold text-slate-900">{em.recipientEmail}</div>
@@ -1228,25 +1228,22 @@ export default function AdminDashboardPage({ activeTab }) {
                     </td>
                     <td className="p-3 space-x-2 whitespace-nowrap">
                       <button type="button" onClick={() => setPreviewEmail(em)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
-                        {t('Xem HTML', 'Preview HTML')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={em.status === 'clicked' || em.status === 'cancelled'}
-                        onClick={() => handleSimulateEmailStep(em._id)}
-                        className="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
-                      >
-                        {em.status === 'cancelled'
-                          ? t('Đã hủy', 'Cancelled')
-                          : em.status === 'clicked'
-                          ? t('Hoàn tất', 'Completed')
-                          : t('Chuyển bước →', 'Advance step →')}
+                        {t('Xem nội dung', 'Preview')}
                       </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              page={emailPage}
+              pageSize={15}
+              total={(emailData.emails || []).length}
+              setPage={setEmailPage}
+              unitVi="email"
+              unitEn="emails"
+              className="border-t border-slate-100 p-3"
+            />
           </div>
 
           <VoucherManagerPanel />
@@ -1254,44 +1251,14 @@ export default function AdminDashboardPage({ activeTab }) {
         </div>
       )}
 
-      {/* ==================== TAB 3: SEO INSPECTOR, TAX/FX & RBAC ==================== */}
+      {/* ==================== TAB 3: TAX/FX & ACCOUNT ROLES ==================== */}
       {activeTab === 'seo_ops' && (
         <div className="space-y-6">
-          {/* International SEO (hreflang + JSON-LD) Inspector */}
-          <div className="card-glass p-5 space-y-3">
-            <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-              <SearchCode className="w-4 h-4 text-[#1d4d3a]" /> {t('Kiểm tra SEO quốc tế (hreflang, Open Graph, Schema JSON-LD)', 'International SEO Inspector (hreflang, Open Graph, JSON-LD Schema)')}
-            </h2>
-            <div className="flex flex-wrap gap-2 text-xs">
-              <input
-                aria-label={t('Đường dẫn kiểm tra SEO', 'SEO inspection path')}
-                value={seoQuery.path}
-                onChange={(e) => setSeoQuery({ path: e.target.value, delay: 350 })}
-                className="flex-1 border border-slate-300 rounded-xl px-3 py-2 font-mono"
-              />
-              <button onClick={() => setSeoQuery({ path: seoQuery.path })} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold">
-                {t('Kiểm tra tuyến', 'Inspect route')}
-              </button>
-              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">
-                {t('Mở sitemap.xml', 'Open sitemap.xml')}
-              </a>
-              <a href="/robots.txt" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-xl bg-slate-100 font-semibold">
-                {t('Mở robots.txt', 'Open robots.txt')}
-              </a>
-            </div>
-            {seoInspect && (
-              <details className="rounded-lg border border-slate-200">
-                <summary className="cursor-pointer p-3 text-sm font-medium">{t('Mã HTML của phần đầu trang', 'Rendered <head> HTML output')}</summary>
-                <pre className="overflow-x-auto border-t border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700">{seoInspect.headHtml.trim()}</pre>
-              </details>
-            )}
-          </div>
-
           {/* Live Exchange Rates + Country Duty/De Minimis Table */}
           <div className="grid lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 card-glass p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-slate-900 text-sm">{t('Tỷ giá hối đoái (FX API)', 'Exchange Rates (FX API)')}</h2>
+                <h2 className="font-semibold text-slate-900 text-sm">{t('Tỷ giá hối đoái', 'Exchange Rates')}</h2>
                 <button
                   onClick={refreshFx}
                   className="px-3 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold"
@@ -1382,22 +1349,22 @@ export default function AdminDashboardPage({ activeTab }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold text-slate-900 text-sm">
                 {t(
-                  `Quản lý tài khoản & Phân quyền RBAC (${usersList.length} tài khoản)`,
-                  `Account Management & RBAC (${usersList.length} accounts)`
+                  `Quản lý tài khoản & Phân quyền (${usersList.length} tài khoản)`,
+                  `Account & Role Management (${usersList.length} accounts)`
                 )}
               </h2>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <input
                   aria-label={t('Tìm tài khoản theo tên hoặc email', 'Search account by name or email')}
                   value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
+                  onChange={(e) => { setUsersPage(1); setUserSearch(e.target.value); }}
                   placeholder={t('Tìm tên hoặc email…', 'Search name or email…')}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
                 />
                 <select
                   aria-label={t('Lọc vai trò', 'Filter by role')}
                   value={userRoleFilter}
-                  onChange={(e) => setUserRoleFilter(e.target.value)}
+                  onChange={(e) => { setUsersPage(1); setUserRoleFilter(e.target.value); }}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold"
                 >
                   <option value="all">{t('Mọi vai trò', 'All roles')}</option>
@@ -1419,10 +1386,11 @@ export default function AdminDashboardPage({ activeTab }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {usersList
-                  .filter((u) => userRoleFilter === 'all' || u.role === userRoleFilter)
-                  .filter((u) => !userSearch.trim() || `${u.name} ${u.email}`.toLowerCase().includes(userSearch.trim().toLowerCase()))
-                  .map((u) => {
+                {(() => {
+                  const filteredUsers = usersList
+                    .filter((u) => userRoleFilter === 'all' || u.role === userRoleFilter)
+                    .filter((u) => !userSearch.trim() || `${u.name} ${u.email}`.toLowerCase().includes(userSearch.trim().toLowerCase()));
+                  return paginateList(filteredUsers, usersPage, 10).items.map((u) => {
                     const isSelf = String(u._id) === String(user?._id || user?.id);
                     return (
                       <tr key={u._id} className={u.isActive === false ? 'bg-rose-50/40' : ''}>
@@ -1482,9 +1450,21 @@ export default function AdminDashboardPage({ activeTab }) {
                         </td>
                       </tr>
                     );
-                  })}
+                  });
+                })()}
               </tbody>
             </table>
+            <TablePagination
+              page={usersPage}
+              pageSize={10}
+              total={usersList
+                .filter((u) => userRoleFilter === 'all' || u.role === userRoleFilter)
+                .filter((u) => !userSearch.trim() || `${u.name} ${u.email}`.toLowerCase().includes(userSearch.trim().toLowerCase())).length}
+              setPage={setUsersPage}
+              unitVi="tài khoản"
+              unitEn="accounts"
+              className="pt-2"
+            />
           </div>
         </div>
       )}
