@@ -156,8 +156,13 @@ async function main() {
     `Free-shipping voucher excludes waived shipping from VAT base (${dhlWithFs.pricing.vatUSD} < ${dhlNoFs.pricing.vatUSD})`
   );
 
+  const { countries } = (await buyer('pricing/countries')).data;
+  const usFreeShippingThreshold = countries.find(({ code }) => code === 'US').freeShippingThresholdUSD;
+  const lowestUnitPrice = Math.min(plainProdA.priceUSD, ...(plainProdA.tierPricing || []).map(({ priceUSD }) => priceUSD));
+  const emsQty = Math.max(1, Math.ceil(usFreeShippingThreshold / lowestUnitPrice));
+  assert.ok(emsQty <= Math.min(plainProdA.stock, 200), 'Seeded product must reach the US EMS threshold within stock limits');
   const emsFreeEst = (await buyer('pricing/estimate', {
-    items: [{ productId: plainProdA._id, qty: 10 }],
+    items: [{ productId: plainProdA._id, qty: emsQty }],
     countryCode: 'US',
     carrierCode: 'EMS',
     incoterms: 'DAP',
@@ -442,7 +447,16 @@ async function main() {
   // 9. RFQ Business Logic Guards (qty > stock, targetPrice > retail, duplicate open, cancel status='cancelled', expired cancel 409)
   await buyer('inquiries', { productId: plainProdA._id, requestedQty: Math.min(200, plainProdA.stock + 10), incoterms: 'DAP' }, 'POST', [400]);
   await buyer('inquiries', { productId: plainProdA._id, requestedQty: 5, targetUnitPriceUSD: plainProdA.priceUSD + 5, incoterms: 'DAP' }, 'POST', [400]);
-  const rfqProd = sellerAProducts.find((p) => p.isActive && p.stock >= 15 && String(p._id) !== String(plainProdA._id)) || plainProdA;
+  const existingBuyerInquiries = (await buyer('inquiries/mine')).data.inquiries || [];
+  const activeRfqProductIds = new Set(
+    existingBuyerInquiries
+      .filter((inq) => ['open', 'quoted', 'accepted'].includes(inq.status))
+      .map((inq) => String(inq.productId?._id || inq.productId))
+  );
+  const rfqProd =
+    sellerAProducts.find(
+      (p) => p.isActive && p.stock >= 15 && String(p._id) !== String(plainProdA._id) && !activeRfqProductIds.has(String(p._id))
+    ) || plainProdA;
   const rfq1 = (await buyer('inquiries', { productId: rfqProd._id, requestedQty: 5, incoterms: 'DAP', notes: 'Need gift boxes' }, 'POST', [201])).data.inquiry;
   await buyer('inquiries', { productId: rfqProd._id, requestedQty: 6, incoterms: 'DAP' }, 'POST', [409]);
   const cancelledRfq = (await buyer(`inquiries/${rfq1._id}/cancel`, {}, 'POST')).data.inquiry;

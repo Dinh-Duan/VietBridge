@@ -3,6 +3,7 @@ import { Link, BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useP
 import { StorefrontProvider, useStorefront } from './features/storefront/StorefrontContext.jsx';
 import { AuthProvider, useAuth } from './features/auth/AuthContext.jsx';
 import { NoticeProvider } from './context/NoticeContext.jsx';
+import { DialogProvider } from './context/DialogContext.jsx';
 import { PortalLangProvider, usePortalLang } from './context/PortalLangContext.jsx';
 import Navbar from './features/storefront/components/Navbar.jsx';
 import Footer from './features/storefront/components/Footer.jsx';
@@ -33,6 +34,7 @@ const CampaignLandingPage = lazy(() => import('./features/storefront/pages/Campa
 const PartnerRegisterPage = lazy(() => import('./features/storefront/pages/PartnerRegisterPage.jsx'));
 const DocumentVerification = lazy(() => import('./features/documents/VerifyDocumentPage.jsx'));
 const AuthPage = lazy(() => import('./features/auth/AuthPage.jsx'));
+const PortalProfilePage = lazy(() => import('./features/auth/PortalProfilePage.jsx'));
 
 const SellerPortalPage = lazy(() => import('./features/seller/SellerPortalPage.jsx'));
 const SellerInquiriesPanel = lazy(() => import('./features/seller/SellerInquiriesPanel.jsx'));
@@ -128,6 +130,7 @@ export default function App() {
       <PortalLangProvider>
         <AuthProvider>
           <NoticeProvider>
+          <DialogProvider>
           <Suspense fallback={<SessionLoading />}>
             <Routes>
               <Route index element={<IndexRedirect />} />
@@ -163,6 +166,7 @@ export default function App() {
                     <Route path="operations" element={<AdminOperationsPanel />} />
                     <Route path="marketing" element={<AdminDashboardPage activeTab="emails" />} />
                     <Route path="settings" element={<AdminDashboardPage activeTab="seo_ops" />} />
+                    <Route path="profile" element={<PortalProfilePage />} />
                     <Route path="*" element={<Navigate to="/admin" replace />} />
                   </Route>
                 </Route>
@@ -179,6 +183,7 @@ export default function App() {
                     <Route path="reviews" element={<SellerReviewsPanel />} />
                     <Route path="messages" element={<SellerMessagesPanel />} />
                     <Route path="finance" element={<SellerFinancePanel />} />
+                    <Route path="profile" element={<PortalProfilePage />} />
                     <Route path="*" element={<Navigate to="/seller" replace />} />
                   </Route>
                 </Route>
@@ -191,6 +196,7 @@ export default function App() {
                     <Route path="customs" element={<OperatorPortalPage key="customs" customsOnly />} />
                     <Route path="returns" element={<OperatorReturnsPanel />} />
                     <Route path="verify/:docNumber?" element={<VerifyPage prefix="/operator/verify" />} />
+                    <Route path="profile" element={<PortalProfilePage />} />
                     <Route path="*" element={<Navigate to="/operator" replace />} />
                   </Route>
                 </Route>
@@ -198,6 +204,7 @@ export default function App() {
               <Route path="*" element={<IndexRedirect />} />
             </Routes>
           </Suspense>
+          </DialogProvider>
           </NoticeProvider>
         </AuthProvider>
       </PortalLangProvider>

@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { cancellationMode, cancellationTransition, deliverCancellationNotice, finishCancellation, nextShipmentStatuses, refundedCents } from '../services/orderLifecycle.js';
 import { computeOrderWorkshopSettlement, getRefundedCentsByOrderIds, getReturnBreakdownByOrderIds, toCents, fromCents } from '../services/settlementService.js';
 import ReturnRequest from '../models/ReturnRequest.js';
@@ -446,7 +447,7 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
         {
           status: 'paid',
           location: 'VietBridge Export Hub (HCMC, VN)',
-          note: `Payment verified via ${provider} (HMAC-SHA256 OK)`,
+          note: 'Payment confirmed',
           timestamp: new Date()
         }
       ],
@@ -528,6 +529,9 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
 // Retry / poll durable post-order actions (coordinated via per-order lifecycle lock; blocked on cancelled orders)
 router.post('/:id/retry-post-actions', requireAuth, requireRoles('customer', 'operator', 'admin'), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
     const order = await Order.findById(req.params.id).lean();
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (req.user.role === 'customer' && String(order.userId) !== String(req.user._id)) {
@@ -777,6 +781,9 @@ router.patch('/:id/recall', requireAuth, requireRoles('seller'), async (req, res
 // Atomic handover per workshop.
 router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
     return await withOrderLifecycleLock(req.params.id, async () => {
       const mySellerId = String(req.user._id);
       const workshopName = req.user.shopName || req.user.name;

@@ -3,6 +3,7 @@ import { Plus, RefreshCw, TicketPercent } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 
 const emptyVoucher = {
   code: '',
@@ -20,6 +21,7 @@ export default function SellerShopVouchersPanel() {
   const { locale, t } = usePortalLang();
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
   const [form, setForm] = useState(emptyVoucher);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -164,7 +166,7 @@ export default function SellerShopVouchersPanel() {
               <tr><td colSpan={5} className="p-4 text-center text-slate-500">{t('Đang tải…', 'Loading…')}</td></tr>
             ) : vouchers.length === 0 ? (
               <tr><td colSpan={5} className="p-4 text-center text-slate-500">{t('Chưa có mã ưu đãi nào.', 'No shop vouchers yet.')}</td></tr>
-            ) : vouchers.map((v) => {
+            ) : paginateList(vouchers, page, 10).items.map((v) => {
               const expired = new Date(v.expiresAt) <= new Date();
               const exhausted = Number(v.usedCount || 0) >= Number(v.maxUses || 0);
               return (
@@ -196,6 +198,7 @@ export default function SellerShopVouchersPanel() {
           </tbody>
         </table>
       </div>
+      <TablePagination page={page} pageSize={10} total={vouchers.length} setPage={setPage} loading={loading} unitVi="mã" unitEn="codes" />
     </section>
   );
 }

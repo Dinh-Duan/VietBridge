@@ -377,7 +377,7 @@ export default function OperatorReturnsPanel({ embedded = false }) {
           })
         )}
       </div>
-      {pagination && <OrderQueuePagination pagination={pagination} loading={loading} setPage={setPage} />}
+      {pagination && <OrderQueuePagination pagination={pagination} loading={loading} setPage={setPage} unitVi="khiếu nại" unitEn="claims" />}
 
       {lightbox && (
         <ImageLightbox

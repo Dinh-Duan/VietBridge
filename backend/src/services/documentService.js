@@ -305,14 +305,14 @@ export async function generateCustomsPdfBuffer(docRecord, baseUrl = 'http://loca
     pdf.rect(40, sigY, 515, 138).fill('#eef9f4').strokeColor('#167758').lineWidth(1.2).stroke();
     pdf.image(qrBuffer, 52, sigY + 14, { width: 105 });
 
-    pdf.fillColor('#0f3f31').font('Helvetica-Bold').fontSize(10).text('DIGITALLY SIGNED ELECTRONIC CUSTOMS CERTIFICATE', 170, sigY + 14);
-    pdf.font('Helvetica').fontSize(8).fillColor('#1e293b');
-    pdf.text('Algorithm: RSA-2048 with SHA-256 (PKCS#1 v1.5) — VietBridge Export PKI', 170, sigY + 30);
-    pdf.text(`Signed Timestamp (UTC): ${new Date(docRecord.signedAt).toISOString()}`, 170, sigY + 42);
-    pdf.text(`Public Key Fingerprint: ${docRecord.publicKeyFingerprint}`, 170, sigY + 54);
-    pdf.text(`Document SHA-256 Digest: ${docRecord.sha256Hash}`, 170, sigY + 66, { width: 375 });
-    pdf.text(`RSA Signature (Base64 Prefix): ${docRecord.rsaSignature.slice(0, 72)}...`, 170, sigY + 90, { width: 375 });
-    pdf.fillColor('#167758').font('Helvetica-Bold').fontSize(8.5).text(`Verify Online / Scan QR: ${verifyUrl}`, 170, sigY + 114, { width: 375 });
+    pdf.fillColor('#0f3f31').font('Helvetica-Bold').fontSize(10).text('DIGITALLY SIGNED BY VIETBRIDGE EXPORT HUB', 170, sigY + 22);
+    pdf.font('Helvetica').fontSize(8.5).fillColor('#1e293b');
+    const signedAt = new Date(docRecord.signedAt).toLocaleString('en-GB', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'
+    });
+    pdf.text(`Signed on ${signedAt} UTC`, 170, sigY + 40);
+    pdf.text('Scan the QR code or open the link to verify these shipping documents.', 170, sigY + 63, { width: 375 });
+    pdf.fillColor('#167758').font('Helvetica-Bold').text(verifyUrl, 170, sigY + 82, { width: 375, link: verifyUrl });
 
     // ================= PAGE 2: PACKING LIST =================
     pdf.addPage();
@@ -328,7 +328,7 @@ export async function generateCustomsPdfBuffer(docRecord, baseUrl = 'http://loca
     pdf.text(`Total Packages: ${pl.totalPackages} Carton(s)`, 52, 114);
     pdf.text(`Net Weight: ${pl.netWeightKg} kg`, 215, 114);
     pdf.text(`Gross Weight: ${pl.grossWeightKg} kg`, 380, 114);
-    pdf.text(`Volumetric Weight (L*W*H/5000): ${pl.volumetricWeightKg} kg`, 52, 132);
+    pdf.text(`Volumetric Weight: ${pl.volumetricWeightKg} kg`, 52, 132);
     pdf.text(`Chargeable Weight: ${pl.chargeableWeightKg} kg`, 270, 132);
     pdf.text(`Total Volume: ${pl.totalCbm} CBM`, 430, 132);
     pdf.text(`Packing Material: ${pl.packingMaterial}`, 52, 149);
@@ -364,7 +364,7 @@ export async function generateCustomsPdfBuffer(docRecord, baseUrl = 'http://loca
       { width: 515 }
     );
     pdf.fillColor('#0f3f31').font('Helvetica-Bold').fontSize(8.5).text(
-      `Digitally Sealed by VIETBRIDGE EXPORT HUB | SHA-256: ${docRecord.sha256Hash.slice(0, 32)}...`,
+      'Digitally sealed by VietBridge Export Hub. Verify using the QR code on the invoice.',
       40,
       742
     );

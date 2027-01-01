@@ -40,7 +40,7 @@ function voucherReasonMessage(reason, vi) {
     MIN_ORDER_NOT_MET: ['Đơn hàng chưa đạt giá trị tối thiểu cho mã này.', 'Order subtotal is below the minimum required for this code.'],
     ALREADY_FREE_SHIPPING: ['Đơn hàng đã được miễn phí vận chuyển VNPost EMS nên không cần dùng mã freeship.', 'This order already qualifies for free EMS shipping — promo code was not used.'],
     SHOP_NOT_IN_CART: ['Mã ưu đãi của xưởng chỉ áp dụng khi có sản phẩm từ xưởng đó trong đơn.', 'This shop voucher only applies when items from that workshop are in your order.'],
-    RFQ_NO_STACK: ['Đơn báo giá sỉ RFQ không áp dụng cộng dồn mã ưu đãi.', 'Wholesale RFQ orders cannot be stacked with promo codes.']
+    RFQ_NO_STACK: ['Mã ưu đãi không áp dụng cho đơn dùng báo giá sỉ đã chốt.', 'Promo codes do not apply to orders using an agreed wholesale quote.']
   };
   return map[reason]?.[vi ? 0 : 1] || (vi ? 'Mã ưu đãi chưa đáp ứng điều kiện cho đơn này.' : 'This order does not qualify for the promo code.');
 }
@@ -123,7 +123,7 @@ function InquiryCheckout({id}) {
   if (!user || failed) return (
     <div className="shop-container py-12">
       <p role="alert">{vi ? 'Báo giá đã hết hạn, đã sử dụng hoặc không hợp lệ. Vui lòng kiểm tra mục Báo giá sỉ.' : 'This quote has expired, been redeemed, or is unavailable. Please check your Wholesale RFQs.'}</p>
-      <Link className="shop-button mt-4" to={'/'+lang+'/orders?tab=rfq'}>{vi ? 'Xem báo giá sỉ' : 'View Wholesale RFQs'}</Link>
+      <Link className="shop-button mt-4" to={'/'+lang+'/orders?tab=rfq'}>{vi ? 'Xem báo giá sỉ' : 'View wholesale quotes'}</Link>
     </div>
   );
   return inquiry ? <CheckoutForm inquiry={inquiry} /> : <p role="status" className="shop-container py-12">{t.common.loading}</p>;
@@ -398,9 +398,9 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       navigate(`${prefix}/checkout?completed=${encodeURIComponent(response.order.orderNumber)}`, { replace: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
     } catch (err) {
-      if (err.code === 'PAYMENT_INTEGRITY_FAILED') {
+      if (err.code === 'PAYMENT_INTEGRITY_FAILED' || err.code === 'PAYMENT_SIGNATURE_REQUIRED') {
         setAttempt((value) => value + 1);
-        setOrderError(vi ? 'Chi phí đã thay đổi. Hãy kiểm tra tổng mới trước khi đặt hàng.' : 'Costs have changed. Review the refreshed total before placing the order.');
+        setOrderError(vi ? 'Hãy kiểm tra tổng tiền đã cập nhật rồi đặt hàng lại.' : 'Review the refreshed total, then try placing your order again.');
       } else {
         setOrderError(err.message);
       }
@@ -444,8 +444,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
               </div>
               <p className="text-xs text-amber-900">
                 {vi
-                  ? 'Bạn không cần đặt lại đơn. Hệ thống đang hoàn tất hóa đơn ký số RSA-2048 và lịch email xác nhận.'
-                  : 'No need to reorder. Our server is finalizing your RSA-2048 customs invoice and confirmation email.'}
+                  ? 'Bạn có thể theo dõi tình trạng chứng từ trong mục Đơn hàng.'
+                  : 'You can check the status of your documents in My Orders.'}
               </p>
               <button
                 type="button"
@@ -508,8 +508,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       </h1>
       {acceptedInquiryId && (
         <div role="status" className="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <strong>{vi ? 'Đang áp dụng báo giá sỉ (RFQ) đã chốt.' : 'Negotiated wholesale RFQ quote active.'}</strong>{' '}
-          {inquiry.requestedQty} × USD {inquiry.quotedUnitPriceUSD.toFixed(2)} · {country} · {incoterms}
+          <strong>{vi ? 'Đang áp dụng báo giá sỉ đã chốt.' : 'Your agreed wholesale quote is applied.'}</strong>{' '}
+          {inquiry.requestedQty} × USD {inquiry.quotedUnitPriceUSD.toFixed(2)}
         </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_23rem]">
@@ -552,8 +552,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
               <label className="space-y-1 text-sm font-semibold">
                 <span>{vi ? 'Thuế tại điểm đến' : 'Destination duties'}</span>
                 <select disabled={Boolean(inquiry)} className="shop-field disabled:opacity-60 disabled:cursor-not-allowed" value={incoterms} onChange={(e) => setIncoterms(e.target.value)}>
-                  <option value="DDP">{vi ? 'DDP · Thuế tính vào đơn' : 'DDP · Pay estimated duties now'}</option>
-                  <option value="DAP">{vi ? 'DAP · Nộp thuế khi nhận' : 'DAP · Pay duties on arrival'}</option>
+                  <option value="DDP">{t.shippingTerms.DDP}</option>
+                  <option value="DAP">{t.shippingTerms.DAP}</option>
                 </select>
               </label>
               {addressFields.map(([key, labelVi, labelEn, autocomplete, type]) => (
@@ -648,15 +648,15 @@ function CheckoutForm({ buyNowItem, inquiry }) {
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2 text-xs">
               <div className="font-semibold text-emerald-900">
                 {vi
-                  ? `Còn trống ${quote.weight.remainingFreeWeightKg} kg trong nấc cước ${quote.weight.billedWeightKg} kg — thêm món nhẹ không tốn phí ship!`
-                  : `${quote.weight.remainingFreeWeightKg} kg spare in your ${quote.weight.billedWeightKg} kg bracket — add a light item with $0 extra shipping!`}
+                  ? 'Gợi ý thêm món với cùng mức cước hiện tại'
+                  : 'Suggested items at your current shipping rate'}
               </div>
               <div className="space-y-1.5">
                 {quote.weightOptimizerSuggestions.slice(0, 2).map((sug) => (
                   <div key={sug._id} className="flex items-center justify-between gap-2 bg-white rounded-lg p-2 border border-emerald-100">
                     <div className="min-w-0">
                       <div className="truncate font-medium text-slate-900">{sug.name?.[lang] || sug.name?.en}</div>
-                      <div className="text-[11px] text-slate-500 tabular-nums">{quotePrice(sug.priceUSD)} · {sug.weightKg} kg</div>
+                      <div className="text-[11px] text-slate-500 tabular-nums">{quotePrice(sug.priceUSD)}</div>
                     </div>
                     <button
                       type="button"
@@ -673,8 +673,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
           {acceptedInquiryId ? (
             <p className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs text-slate-700">
               {vi
-                ? 'Đơn báo giá sỉ RFQ đã áp dụng giá thương lượng riêng, không áp dụng cộng dồn mã ưu đãi.'
-                : 'Wholesale RFQ orders use negotiated pricing and cannot be stacked with promo codes.'}
+                ? 'Mã ưu đãi không áp dụng cho đơn dùng báo giá sỉ đã chốt.'
+                : 'Promo codes do not apply to orders using an agreed wholesale quote.'}
             </p>
           ) : (
           <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-2">
@@ -781,7 +781,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
                 ? `Số lượng đã chọn vượt quá tồn kho${stockIssue.availableStock !== undefined ? ` (còn ${stockIssue.availableStock})` : ''}. `
                 : `The selected quantity exceeds available stock${stockIssue.availableStock !== undefined ? ` (${stockIssue.availableStock} left)` : ''}. `}
               <Link to={backPath} state={backState} className="font-bold underline">
-                {inquiry ? (vi ? 'Xem lại báo giá sỉ' : 'Review RFQ') : isBuyNow ? (vi ? 'Chỉnh số lượng' : 'Change quantity') : (vi ? 'Chỉnh giỏ hàng' : 'Edit cart')}
+                {inquiry ? (vi ? 'Xem lại báo giá sỉ' : 'Review wholesale quote') : isBuyNow ? (vi ? 'Chỉnh số lượng' : 'Change quantity') : (vi ? 'Chỉnh giỏ hàng' : 'Edit cart')}
               </Link>
             </p>
           )}
@@ -791,18 +791,17 @@ function CheckoutForm({ buyNowItem, inquiry }) {
             </Link>
           ) : (
             <div className="space-y-3 border-t border-[#e3e4d9] pt-3">
-              <h3 className="text-sm font-bold">{vi ? 'Thanh toán mô phỏng' : 'Simulated payment'}</h3>
+              <h3 className="text-sm font-bold">{vi ? 'Phương thức thanh toán' : 'Payment method'}</h3>
               <div className="grid grid-cols-2 gap-2">
-                {[['stripe_sandbox', CreditCard, vi ? 'Thẻ thử nghiệm' : 'Test card'], ['vietqr_dynamic', QrCode, 'VietQR']].map(([value, Icon, label]) => (
+                {[['stripe_sandbox', CreditCard, vi ? 'Thẻ' : 'Card'], ['vietqr_dynamic', QrCode, 'VietQR']].map(([value, Icon, label]) => (
                   <button key={value} type="button" disabled={submitting} aria-pressed={provider === value} onClick={() => setProvider(value)}
                     className={`flex items-center justify-center gap-2 rounded-lg border p-2 text-xs font-bold ${provider === value ? 'border-brand-700 bg-[#edf2ea]' : 'border-[#e3e4d9]'}`}><Icon size={16} />{label}</button>
                 ))}
               </div>
-              <p className="text-xs text-slate-600">{vi ? 'Đây là đơn thử nghiệm. Vui lòng không chuyển tiền thật.' : 'This is a test order. Do not transfer real money.'}</p>
               {provider === 'vietqr_dynamic' && qr && (
                 <div className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs space-y-1.5">
                   <div className="font-semibold text-[#1d3026]">
-                    {vi ? 'Thông tin chuyển khoản VietQR (mô phỏng)' : 'Demo VietQR transfer details'}
+                    {vi ? 'Thông tin VietQR' : 'VietQR details'}
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-500">{vi ? 'Số tiền VND:' : 'Amount (VND):'}</span>
@@ -820,7 +819,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
                     <span className="text-slate-500">{vi ? 'Nội dung CK:' : 'Transfer memo:'}</span>
                     <strong className="font-mono">{qr.transferContent || qr.orderRef}</strong>
                   </div>
-                  <img src={qr.qrImageUrl} alt={vi ? 'Mã VietQR minh họa' : 'Demo VietQR code'} className="mx-auto mt-2 h-36 w-36 rounded bg-white p-1 object-contain" />
+                  <img src={qr.qrImageUrl} alt={vi ? 'Mã thanh toán VietQR' : 'VietQR payment code'} className="mx-auto mt-2 h-36 w-36 rounded bg-white p-1 object-contain" />
                 </div>
               )}
               {orderError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{orderError}</p>}

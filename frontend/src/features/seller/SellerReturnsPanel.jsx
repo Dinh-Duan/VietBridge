@@ -379,7 +379,7 @@ export default function SellerReturnsPanel() {
         )}
       </div>
 
-      {pagination && <OrderQueuePagination pagination={pagination} loading={loading} setPage={setPage} />}
+      {pagination && <OrderQueuePagination pagination={pagination} loading={loading} setPage={setPage} unitVi="khiếu nại" unitEn="claims" />}
 
       {lightbox && (
         <ImageLightbox

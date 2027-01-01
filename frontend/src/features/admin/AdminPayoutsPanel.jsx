@@ -4,6 +4,7 @@ import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import ModalDialog from '../../components/ModalDialog.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
 
 const PAYOUT_STATUS_META = {
   pending: { labelVi: 'Chờ duyệt', labelEn: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
@@ -279,7 +280,7 @@ export default function AdminPayoutsPanel() {
                         <input
                           value={notes[p._id] || ''}
                           onChange={(e) => setNotes((prev) => ({ ...prev, [p._id]: e.target.value }))}
-                          placeholder={t('Nhập ghi chú đối soát / mã giao dịch mô phỏng…', 'Enter settlement note or simulated transfer ref…')}
+                          placeholder={t('Nhập ghi chú đối soát / mã tham chiếu giao dịch…', 'Enter settlement note or transfer reference…')}
                           disabled={isBusy}
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
                         />
@@ -332,40 +333,15 @@ export default function AdminPayoutsPanel() {
         </table>
       </div>
 
-      {pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between text-xs text-slate-600 px-1">
-          <span>
-            {t(
-              `Hiển thị ${payouts.length} / ${pagination.total} yêu cầu`,
-              `Showing ${payouts.length} of ${pagination.total} requests`
-            )}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
-            >
-              {t('← Trước', '← Prev')}
-            </button>
-            <span className="font-bold">
-              {t(
-                `Trang ${pagination.page} / ${pagination.totalPages}`,
-                `Page ${pagination.page} of ${pagination.totalPages}`
-              )}
-            </span>
-            <button
-              type="button"
-              disabled={page >= pagination.totalPages}
-              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
-            >
-              {t('Sau →', 'Next →')}
-            </button>
-          </div>
-        </div>
-      )}
+      <TablePagination
+        page={pagination.page}
+        pageSize={pagination.limit}
+        total={pagination.total}
+        loading={loading}
+        setPage={setPage}
+        unitVi="yêu cầu"
+        unitEn="requests"
+      />
 
       {detailPayout && (
         <ModalDialog onClose={() => setDetailPayout(null)} aria-labelledby="payout-detail-title" className="portal-modal max-w-md">
@@ -425,12 +401,6 @@ export default function AdminPayoutsPanel() {
                 </div>
               )}
             </dl>
-            <p className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
-              {t(
-                'Lưu ý đồ án: Chuyển khoản ngân hàng được mô phỏng trên sổ đối soát nội bộ, không thực hiện trích nợ tài khoản thật.',
-                'Demo notice: Bank transfers are simulated in the internal settlement ledger; no real bank debits occur.'
-              )}
-            </p>
             <div className="flex justify-end">
               <button type="button" onClick={() => setDetailPayout(null)} className="rounded-xl bg-slate-100 px-4 py-2 font-semibold">
                 {t('Đóng', 'Close')}

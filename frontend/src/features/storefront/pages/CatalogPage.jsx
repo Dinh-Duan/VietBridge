@@ -88,6 +88,7 @@ export default function CatalogPage() {
   const page = result?.pagination?.page || 1;
   const pages = result?.pagination?.totalPages || 0;
   const provinces = result?.facets?.provinces || [];
+  const categoryCounts = result?.facets?.categoryCounts || {};
   const hasFilters = Boolean(category || search || sort !== 'featured' || originProvince || minRating || minPrice || maxPrice || inStock);
 
   return (
@@ -105,7 +106,11 @@ export default function CatalogPage() {
           </form>
           <select aria-label={vi ? 'Danh mục' : 'Category'} value={category} onChange={(e) => update({ category: e.target.value })} className="shop-field truncate">
             <option value="">{t.categories.all}</option>
-            {categories.map((key) => <option key={key} value={key}>{t.categories[key]}</option>)}
+            {categories.map((key) => (
+              <option key={key} value={key}>
+                {t.categories[key]}{categoryCounts[key] ? ` (${categoryCounts[key]})` : ''}
+              </option>
+            ))}
           </select>
           <select aria-label={vi ? 'Sắp xếp' : 'Sort by'} value={sort} onChange={(e) => update({ sort: e.target.value === 'featured' ? '' : e.target.value })} className="shop-field truncate">
             <option value="featured">{vi ? 'Nổi bật' : 'Featured'}</option>

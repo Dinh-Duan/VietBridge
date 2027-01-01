@@ -3,12 +3,14 @@ import { Plus, Tag } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 
 export default function VoucherManagerPanel() {
   const showToast = useNotice();
   const { locale, t } = usePortalLang();
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
   const [form, setForm] = useState({
     code: '',
     descriptionVi: '',
@@ -192,7 +194,7 @@ export default function VoucherManagerPanel() {
               <tr><td colSpan={7} className="p-4 text-center text-slate-500">{t('Đang tải danh sách voucher…', 'Loading vouchers…')}</td></tr>
             ) : vouchers.length === 0 ? (
               <tr><td colSpan={7} className="p-4 text-center text-slate-500">{t('Chưa có mã ưu đãi nào.', 'No vouchers yet.')}</td></tr>
-            ) : vouchers.map((v) => (
+            ) : paginateList(vouchers, page, 10).items.map((v) => (
               <tr key={v._id} className="hover:bg-slate-50">
                 <td className="p-2.5 font-mono font-bold text-slate-900">{v.code}</td>
                 <td className="p-2.5">
@@ -216,6 +218,7 @@ export default function VoucherManagerPanel() {
           </tbody>
         </table>
       </div>
+      <TablePagination page={page} pageSize={10} total={vouchers.length} setPage={setPage} loading={loading} unitVi="mã" unitEn="codes" />
     </div>
   );
 }

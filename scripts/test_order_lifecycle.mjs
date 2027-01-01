@@ -34,7 +34,12 @@ const buyer = await client('customer','buyer@vietbridge.com','Buyer@123');
 const ops = await client('operator','operator@vietbridge.vn','Operator@123');
 const seller = await client('seller','seller@vietbridge.vn','Seller@123');
 const second = await client('seller','battrang.ceramic@vietbridge.vn','Seller@123');
-const pick = async api => (await api('products/seller/mine')).products.find(p=>p.isActive && p.stock >= 40 && p.tierPricing.length);
+const openRfqProductIds = new Set(
+  ((await buyer('inquiries/mine')).inquiries || [])
+    .filter((i) => ['open', 'quoted', 'accepted'].includes(i.status))
+    .map((i) => String(i.productId?._id || i.productId))
+);
+const pick = async api => (await api('products/seller/mine')).products.find(p => p.isActive && p.stock >= 40 && p.tierPricing.length && !openRfqProductIds.has(String(p._id)));
 const p = await pick(seller);
 const other = await pick(second);
 const stock = async (product = p) => (await buyer('products/' + product._id)).product.stock;

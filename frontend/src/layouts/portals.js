@@ -13,7 +13,7 @@ export const portals = {
     icon: ShieldCheck,
     links: [
       { to: '/admin', label: { vi: 'Tổng quan BI', en: 'BI Overview' }, icon: BarChart3 },
-      { to: '/admin/operations', label: { vi: 'Đơn hàng & Đổi trả', en: 'Orders & Returns' }, icon: Package },
+      { to: '/admin/operations', label: { vi: 'Vận hành & Đối soát', en: 'Operations & Review' }, icon: Package },
       { to: '/admin/marketing', label: { vi: 'Tiếp thị & Ưu đãi', en: 'Marketing & Promos' }, icon: Mail },
       { to: '/admin/settings', label: { vi: 'Cấu hình hệ thống', en: 'System Settings' }, icon: Settings2 }
     ]

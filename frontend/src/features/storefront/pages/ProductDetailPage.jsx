@@ -119,7 +119,7 @@ export default function ProductDetailPage() {
       });
       setRfqOpen(false);
       setRfqForm({ requestedQty: 20, targetUnitPriceUSD: '', incoterms: 'DDP', notes: '' });
-      showToast(lang === 'vi' ? 'Đã gửi yêu cầu báo giá sỉ (RFQ) tới xưởng.' : 'Wholesale RFQ sent to the workshop.');
+      showToast(lang === 'vi' ? 'Đã gửi yêu cầu báo giá sỉ tới xưởng.' : 'Wholesale quote request sent to the workshop.');
     } catch (err) {
       setRfqError(err.message);
     } finally {
@@ -202,7 +202,11 @@ export default function ProductDetailPage() {
   }
 
   const title = lang === 'vi' ? product.name.vi : product.name.en;
-  const desc = lang === 'vi' ? product.description.vi : product.description.en;
+  // Remove the old catalog boilerplate from saved descriptions without changing seller copy.
+  const legacyDescription = vi
+    ? / Phân loại rõ mã HS [\d.]+ giúp tự động tính thuế nhập khẩu & phát hành bộ chứng từ Commercial Invoice \/ Packing List có chữ ký số RSA-2048\. Có giá sỉ ưu đãi cho tiểu thương quốc tế\.$/
+    : / Classified under HS Code [\d.]+ for transparent international duty estimation and seamless customs declaration\. Micro-B2B tier pricing available for boutiques and global resellers\.$/;
+  const desc = product.description[lang].trim().replace(legacyDescription, '');
   const volWeight = Number(
     ((product.dimensionsCm.length * product.dimensionsCm.width * product.dimensionsCm.height) / 5000).toFixed(2)
   );
@@ -290,37 +294,41 @@ export default function ProductDetailPage() {
             </div>
           )}
 
-          <div className="card-glass p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div>
-              <div className="text-slate-400">{t.product.hsCode}</div>
-              <div className="font-mono font-bold text-slate-900 mt-0.5">{product.hsCode}</div>
-            </div>
-            <div>
-              <div className="text-slate-400">{t.product.weight}</div>
-              <div className="font-bold text-slate-900 mt-0.5 inline-flex items-center gap-1">
-                <Scale className="w-3.5 h-3.5 text-brand-600" /> {product.weightKg} kg
-              </div>
-            </div>
-            <div>
-              <div className="text-slate-400">{t.product.volumetric}</div>
-              <div className="font-bold text-slate-900 mt-0.5 inline-flex items-center gap-1">
-                <Box className="w-3.5 h-3.5 text-amber-600" /> {volWeight} kg
-              </div>
-            </div>
-            <div>
-              <div className="text-slate-400">{t.product.dimensions}</div>
-              <div className="font-semibold text-slate-900 mt-0.5">
-                {product.dimensionsCm.length}×{product.dimensionsCm.width}×{product.dimensionsCm.height} cm
-              </div>
-            </div>
-          </div>
-
           <div className="card-glass p-5 space-y-2">
             <h2 className="text-sm font-semibold text-slate-900">
-              {lang === 'vi' ? 'Mô tả sản phẩm & Tiêu chuẩn đóng gói xuất khẩu' : 'Product Specification & Export Packing'}
+              {vi ? 'Mô tả sản phẩm' : 'Product description'}
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">{desc}</p>
           </div>
+          <details className="card-glass p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-brand-800">
+              {vi ? 'Thông tin đóng gói và xuất khẩu' : 'Packing and export details'}
+            </summary>
+            <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <dt className="text-slate-600">{t.product.weight}</dt>
+                <dd className="mt-0.5 inline-flex items-center gap-1 font-semibold text-slate-900">
+                  <Scale className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" /> {effectiveWeightKg} kg
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-600">{t.product.dimensions}</dt>
+                <dd className="mt-0.5 font-semibold text-slate-900">
+                  {product.dimensionsCm.length}×{product.dimensionsCm.width}×{product.dimensionsCm.height} cm
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-600">{t.product.volumetric}</dt>
+                <dd className="mt-0.5 inline-flex items-center gap-1 font-semibold text-slate-900">
+                  <Box className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" /> {volWeight} kg
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-600">{t.product.hsCode}</dt>
+                <dd className="mt-0.5 font-mono font-semibold text-slate-900">{product.hsCode}</dd>
+              </div>
+            </dl>
+          </details>
         </div>
 
         {/* Right: Pricing, Micro-B2B Tiers & Live Landed Cost Estimator */}
@@ -411,13 +419,14 @@ export default function ProductDetailPage() {
                 <button type="button" aria-label={lang === 'vi' ? 'Giảm số lượng' : 'Decrease quantity'} disabled={orderQty <= 1} onClick={() => setQty(orderQty - 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">−</button>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={stock || 1}
                   value={orderQty}
                   disabled={!stock}
                   aria-label={lang === 'vi' ? 'Số lượng' : 'Quantity'}
                   onChange={(e) => setQty(Math.max(1, Math.min(stock, Math.floor(Number(e.target.value) || 1))))}
-                  className="shop-composite-input w-14 text-center text-sm font-bold focus:outline-none"
+                  className="shop-composite-input w-12 text-center text-sm font-bold tabular-nums focus:outline-none"
                 />
                 <button type="button" aria-label={lang === 'vi' ? 'Tăng số lượng' : 'Increase quantity'} disabled={orderQty >= stock} onClick={() => setQty(orderQty + 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">+</button>
               </div>
@@ -460,13 +469,13 @@ export default function ProductDetailPage() {
                 type="button"
                 disabled={stock < 5}
                 onClick={() => {
-                  if (!requireBuyerAuth('gửi yêu cầu báo giá sỉ (RFQ)', 'request a wholesale quote (RFQ)')) return;
+                  if (!requireBuyerAuth('gửi yêu cầu báo giá sỉ', 'request a wholesale quote')) return;
                   setRfqOpen(true);
                 }}
                 className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs !border-amber-600 !text-amber-800 hover:!bg-amber-50 disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <MessageSquareQuote size={14} />
-                {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Request Wholesale Quote'}
+                {vi ? 'Yêu cầu báo giá sỉ' : 'Request wholesale quote'}
               </button>
               <Link
                 to={`/${lang}/messages?sellerId=${encodeURIComponent(product.sellerId)}&productId=${encodeURIComponent(product._id)}`}
@@ -556,8 +565,8 @@ export default function ProductDetailPage() {
                   </dl>
                 )}
                 <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                  {vi ? 'Ước tính theo DHL, gồm thuế dự kiến (DDP). Bạn chọn hãng và điều kiện thuế khi thanh toán.'
-                    : 'Estimate based on DHL, including estimated duties (DDP). Choose your carrier and duty terms at checkout.'}
+                  {vi ? 'Ước tính theo cước DHL và đã gồm thuế dự kiến. Bạn có thể chọn hãng và thời điểm nộp thuế khi thanh toán.'
+                    : 'This estimate uses DHL rates and includes estimated import charges. Choose your carrier and when to pay import charges at checkout.'}
                 </p>
               </details>
             </section>
@@ -583,7 +592,7 @@ export default function ProductDetailPage() {
             <input
               value={qaInput}
               onChange={(e) => setQaInput(e.target.value)}
-              placeholder={vi ? 'Đặt câu hỏi về chất liệu, đóng gói, mã HS, MOQ…' : 'Ask about materials, export packing, HS code, MOQ…'}
+              placeholder={vi ? 'Hỏi về chất liệu, đóng gói, số lượng đặt tối thiểu…' : 'Ask about materials, packaging, or minimum order quantities…'}
               className="shop-field flex-1"
             />
             <button type="submit" disabled={qaSending} className="shop-button whitespace-nowrap">
@@ -638,13 +647,13 @@ export default function ProductDetailPage() {
           <form onSubmit={submitRfq} className="space-y-4 p-4 text-sm sm:p-6">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 id="product-rfq-title" className="text-lg font-semibold text-slate-900">
-                {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Wholesale Quote Request (RFQ)'}
+                {vi ? 'Yêu cầu báo giá sỉ' : 'Request a wholesale quote'}
               </h2>
               <button type="button" data-initial-focus aria-label={lang === 'vi' ? 'Đóng' : 'Close'} disabled={rfqSending} onClick={() => setRfqOpen(false)} className="rounded-lg p-2 text-slate-500 hover:text-slate-800"><X size={18} aria-hidden="true" /></button>
             </div>
             {!user ? (
               <div className="space-y-3 text-slate-600">
-                <p>{lang === 'vi' ? 'Vui lòng đăng nhập để gửi yêu cầu báo giá trực tiếp tới xưởng.' : 'Please sign in to send an RFQ directly to the workshop.'}</p>
+                <p>{vi ? 'Vui lòng đăng nhập để gửi yêu cầu báo giá trực tiếp tới xưởng.' : 'Please sign in to request a quote directly from the workshop.'}</p>
                 <Link to={`/${lang}/auth`} className="shop-button w-full">{lang === 'vi' ? 'Đăng nhập' : 'Sign in'}</Link>
               </div>
             ) : (
@@ -661,10 +670,10 @@ export default function ProductDetailPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Incoterms</label>
-                  <select value={rfqForm.incoterms} onChange={(e) => setRfqForm({ ...rfqForm, incoterms: e.target.value })} className="shop-field">
-                    <option value="DDP">DDP (Delivered Duty Paid)</option>
-                    <option value="DAP">DAP (Delivered At Place)</option>
+                  <label htmlFor="quote-import-charges" className="block text-xs font-bold mb-1">{vi ? 'Thuế nhập khẩu' : 'Import charges'}</label>
+                  <select id="quote-import-charges" value={rfqForm.incoterms} onChange={(e) => setRfqForm({ ...rfqForm, incoterms: e.target.value })} className="shop-field">
+                    <option value="DDP">{t.shippingTerms.DDP}</option>
+                    <option value="DAP">{t.shippingTerms.DAP}</option>
                   </select>
                   <span className="text-xs text-slate-600">{lang === 'vi' ? 'FOB cần thỏa thuận riêng với xưởng.' : 'Arrange FOB directly with the workshop.'}</span>
                 </div>
@@ -675,7 +684,7 @@ export default function ProductDetailPage() {
                 {rfqError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{rfqError}</p>}
                 <div className="flex justify-end gap-2">
                   <button type="button" disabled={rfqSending} onClick={() => setRfqOpen(false)} className="shop-button-outline">{lang === 'vi' ? 'Hủy' : 'Cancel'}</button>
-                  <button type="submit" disabled={rfqSending} className="shop-button">{rfqSending ? (lang === 'vi' ? 'Đang gửi…' : 'Sending…') : (lang === 'vi' ? 'Gửi RFQ' : 'Send RFQ')}</button>
+                  <button type="submit" disabled={rfqSending} className="shop-button">{rfqSending ? (vi ? 'Đang gửi…' : 'Sending…') : (vi ? 'Gửi yêu cầu' : 'Send request')}</button>
                 </div>
               </>
             )}
@@ -687,7 +696,7 @@ export default function ProductDetailPage() {
       {related.length > 0 && (
         <section>
           <h2 className="text-xl font-extrabold text-slate-900 mb-4">
-            {lang === 'vi' ? 'Sản phẩm cùng nhóm mã HS' : 'Related Export Products'}
+            {vi ? 'Sản phẩm liên quan' : 'Related products'}
           </h2>
           <div className="shop-product-grid">
             {related.map((p) => (

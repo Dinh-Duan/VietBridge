@@ -2,8 +2,10 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, CheckCircle2, FileDown, Gift, ShieldCheck, Package, MapPin, MessageCircle, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, Truck, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
+import { useDialog } from '../../../context/DialogContext.jsx';
 import { apiRequest, uploadImages } from '../../../utils/api.js';
 import { formatLocalAmount } from '../cartPricing.js';
+import { customerTimelineNote } from '../orderTimeline.js';
 import ImageLightbox from '../components/ImageLightbox.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
@@ -50,6 +52,7 @@ const orderFilterGroups = [
 
 export default function OrdersPage() {
   const { user, lang, countries, t, addToCart, showToast } = useStorefront();
+  const { confirm } = useDialog();
   const navigate = useNavigate();
   const vi = lang === 'vi';
   const [params, setParams] = useSearchParams();
@@ -376,10 +379,19 @@ export default function OrdersPage() {
   };
 
   const cancelRfq = async (inq) => {
-    if (!window.confirm(vi ? `Hủy yêu cầu báo giá sỉ cho "${inq.productName}"?` : `Cancel RFQ for "${inq.productName}"?`)) return;
+    const ok = await confirm({
+      tone: 'danger',
+      title: vi ? 'Hủy yêu cầu báo giá sỉ?' : 'Cancel wholesale quote request?',
+      message: vi
+        ? `Yêu cầu báo giá sỉ cho "${inq.productName}" sẽ bị hủy và không thể khôi phục.`
+        : `Your wholesale quote request for "${inq.productName}" will be cancelled and cannot be reopened.`,
+      confirmLabel: vi ? 'Hủy yêu cầu' : 'Cancel request',
+      cancelLabel: vi ? 'Quay lại' : 'Keep request'
+    });
+    if (!ok) return;
     try {
       await apiRequest(`/api/inquiries/${inq._id}/cancel`, { method: 'POST' });
-      showToast(vi ? 'Đã hủy yêu cầu báo giá sỉ.' : 'RFQ cancelled.');
+      showToast(vi ? 'Đã hủy yêu cầu báo giá sỉ.' : 'Wholesale quote request cancelled.');
       setAttempt((v) => v + 1);
     } catch (err) {
       showToast(err.message, 'error');
@@ -483,7 +495,7 @@ export default function OrdersPage() {
                 })()}
               </div>
               <div className="text-xs text-slate-600">
-                {vi ? 'Số lượng' : 'Qty'}: <strong>{inq.requestedQty}</strong> · Incoterms: <strong>{inq.incoterms}</strong> · {vi ? 'Thị trường' : 'Market'}: <strong>{inq.destinationCountry}</strong>
+                {vi ? 'Số lượng' : 'Quantity'}: <strong>{inq.requestedQty}</strong> · {t.shippingTerms[inq.incoterms] || inq.incoterms} · {vi ? 'Nơi giao' : 'Destination'}: <strong>{countries.find((market) => market.code === inq.destinationCountry)?.name[lang] || inq.destinationCountry}</strong>
               </div>
               <div className="text-xs text-slate-500">
                 {vi ? 'Gửi ngày' : 'Sent'} {date(inq.createdAt)}
@@ -517,7 +529,7 @@ export default function OrdersPage() {
                     {vi ? 'Thanh toán theo giá sỉ đã chốt' : 'Checkout with negotiated price'}
                   </button>
                   <button type="button" onClick={() => cancelRfq(inq)} className="shop-button-outline !py-1.5 text-xs !text-rose-700 !border-rose-300">
-                    {vi ? 'Hủy báo giá' : 'Cancel RFQ'}
+                    {vi ? 'Hủy yêu cầu' : 'Cancel request'}
                   </button>
                 </div>
               )}
@@ -645,7 +657,7 @@ export default function OrdersPage() {
                   <div className="text-xl font-extrabold text-slate-900 font-mono">{selectedOrder.orderNumber}</div>
                 </div>
                 <div className="text-right text-xs text-slate-600">
-                  <div>Incoterms: <strong>{selectedOrder.incoterms}</strong></div>
+                  <div>{t.shippingTerms[selectedOrder.incoterms] || selectedOrder.incoterms}</div>
                   <div>{vi ? 'Vận chuyển' : 'Carrier'}: <strong>{selectedOrder.carrierName}</strong></div>
                 </div>
               </div>
@@ -654,7 +666,7 @@ export default function OrdersPage() {
                 <div className="grid gap-2 rounded-xl border border-[#e3e4d9] bg-[#fafaf6] p-3 text-xs text-slate-700 sm:grid-cols-2">
                   {selectedOrder.trackingNumber && (
                     <div className="inline-flex items-center gap-1.5">
-                      <Truck size={14} className="text-[#234c38]" /> {vi ? 'Mã vận đơn (AWB)' : 'Tracking / AWB'}: <strong className="font-mono">{selectedOrder.trackingNumber}</strong>
+                      <Truck size={14} className="text-[#234c38]" /> {vi ? 'Mã vận đơn' : 'Tracking number'}: <strong className="font-mono">{selectedOrder.trackingNumber}</strong>
                     </div>
                   )}
                   {selectedOrder.giftWrap && (
@@ -672,7 +684,7 @@ export default function OrdersPage() {
               {selectedOrder.status === 'cancelled' && (
                 <div className="rounded-xl bg-stone-100 p-4 text-sm">
                   <p>{selectedOrder.cancellation?.reason || selectedOrder.timeline.at(-1)?.note}</p>
-                  {selectedOrder.cancellation?.refundedAt && <strong>{vi ? 'Đã hoàn tiền mô phỏng' : 'Simulated refund completed'} · USD {Number(selectedOrder.cancellation.refundUSD || 0).toFixed(2)}</strong>}
+                  {selectedOrder.cancellation?.refundedAt && <strong>{vi ? 'Đã hoàn tiền' : 'Refund completed'} · USD {Number(selectedOrder.cancellation.refundUSD || 0).toFixed(2)}</strong>}
                 </div>
               )}
               {destCfg && (
@@ -725,7 +737,7 @@ export default function OrdersPage() {
                   {selectedOrder.timeline?.map((step, i) => (
                     <div key={i}>
                       <div className="font-bold text-slate-900">{statusLabel(step.status)} · {step.location}</div>
-                      <div className="text-slate-500">{step.note} · {date(step.timestamp)}</div>
+                      <div className="text-slate-500">{[customerTimelineNote(step), date(step.timestamp)].filter(Boolean).join(' · ')}</div>
                     </div>
                   ))}
                 </div>

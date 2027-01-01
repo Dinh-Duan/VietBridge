@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileDown, RefreshCw, Search, ShieldCheck, SlidersHorizontal, X, Ban } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useDialog } from '../../context/DialogContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { apiRequest } from '../../utils/api.js';
 import ModalDialog from '../../components/ModalDialog.jsx';
@@ -40,6 +41,7 @@ const STATUS_BADGE_CLASSES = {
 
 export default function OperatorPortalPage({ customsOnly = false }) {
   const showToast = useNotice();
+  const { confirm, prompt } = useDialog();
   const { lang, t } = usePortalLang();
   const statusLabel = (s) => STATUS_LABELS[s]?.[lang] || s;
   const [countries, setCountries] = useState([]);
@@ -116,21 +118,57 @@ export default function OperatorPortalPage({ customsOnly = false }) {
   const handleCancelOrder = async (order, decline = false) => {
     const pending = order.cancellationMode === 'pending';
     const checkStock = !decline && order.cancellationMode !== 'direct';
-    const reason = window.prompt((decline ? t('Lý do từ chối hủy', 'Reason for declining cancellation')
-      : t('Lý do hủy và hoàn tiền', 'Cancellation and refund reason')) + ' · ' + order.orderNumber);
+    const reason = await prompt({
+      tone: decline ? 'warning' : 'danger',
+      badge: order.orderNumber,
+      title: decline
+        ? t('Từ chối yêu cầu hủy đơn', 'Decline cancellation request')
+        : t('Hủy đơn và hoàn tiền', 'Cancel order & issue refund'),
+      message: decline
+        ? t('Nhập lý do từ chối để thông báo rõ cho người mua.', 'Provide a clear reason for declining this cancellation request.')
+        : t('Nhập lý do hủy đơn để ghi nhận vào nhật ký vận hành và thông báo hoàn tiền.', 'Provide a cancellation reason for the operations log and refund notice.'),
+      inputLabel: decline ? t('Lý do từ chối hủy', 'Decline reason') : t('Lý do hủy và hoàn tiền', 'Cancellation reason'),
+      placeholder: decline
+        ? t('Ví dụ: Kiện hàng đã bàn giao hãng vận chuyển quốc tế...', 'e.g. Parcel already handed to international carrier...')
+        : t('Ví dụ: Đã thu hồi đủ kiện hàng theo yêu cầu người mua...', 'e.g. Goods recovered as requested by buyer...'),
+      required: true,
+      requiredMessage: t('Vui lòng nhập lý do trước khi tiếp tục.', 'Please enter a reason before continuing.'),
+      confirmLabel: checkStock ? t('Tiếp tục', 'Continue') : (decline ? t('Từ chối hủy', 'Decline request') : t('Xác nhận hủy', 'Confirm cancel')),
+      cancelLabel: t('Đóng', 'Cancel')
+    });
     if (!reason?.trim()) return;
     const hasUnrecalled = !decline && pending && (order.cancellation?.recallResponses || []).some((r) => r.canRecall === false);
-    if (checkStock && !window.confirm(order.orderNumber + ' · ' + t(
-      'Xác nhận toàn bộ kiện đã thu hồi, kiểm tra và đủ điều kiện nhập lại kho?',
-      'Confirm all goods were recovered, inspected and can be restocked?'))) return;
+    if (checkStock) {
+      const stockConfirmed = await confirm({
+        tone: 'warning',
+        badge: order.orderNumber,
+        title: t('Xác nhận thu hồi & nhập lại kho', 'Confirm recovery & restocking'),
+        message: t(
+          'Xác nhận toàn bộ kiện đã thu hồi, kiểm tra nguyên vẹn và đủ điều kiện nhập lại tồn kho?',
+          'Confirm all goods were recovered, inspected in good condition, and can be restocked?'
+        ),
+        confirmLabel: t('Đã kiểm tra & xác nhận', 'Confirmed, continue'),
+        cancelLabel: t('Hủy', 'Cancel')
+      });
+      if (!stockConfirmed) return;
+    }
     let overrideUnrecalled = false;
     if (hasUnrecalled) {
-      overrideUnrecalled = window.confirm(
-        order.orderNumber + ' · ' + t(
-          'CẢNH BÁO: Có xưởng đã báo KHÔNG thể thu hồi kiện hàng! Vẫn ghi đè duyệt hủy và bỏ qua hoàn kho cho xưởng đó?',
-          'WARNING: A workshop reported goods CANNOT be recalled! Override approval and skip restocking for that workshop?'
-        )
-      );
+      overrideUnrecalled = await confirm({
+        tone: 'danger',
+        badge: order.orderNumber,
+        title: t('Cảnh báo: Có xưởng không thể thu hồi hàng', 'Warning: Unrecalled workshop items'),
+        message: t(
+          'Có xưởng đã báo KHÔNG thể thu hồi kiện hàng. Bạn vẫn muốn ghi đè duyệt hủy đơn này?',
+          'A workshop reported its parcel CANNOT be recalled. Do you still want to override approval?'
+        ),
+        detail: t(
+          'Hệ thống sẽ bỏ qua bước hoàn tồn kho cho xưởng không thể thu hồi để tránh lệch số liệu kho.',
+          'Inventory restocking will be skipped for the non-recalled workshop to prevent stock discrepancies.'
+        ),
+        confirmLabel: t('Ghi đè duyệt hủy', 'Override & cancel'),
+        cancelLabel: t('Dừng lại', 'Abort')
+      });
       if (!overrideUnrecalled) return;
     }
     try {
@@ -392,16 +430,23 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                 <label htmlFor="shipment-note" className="block text-xs font-bold mb-1">{t('Ghi chú vận hành', 'Operational note')}</label>
                 <input required={detailForm.status === 'lost'} id="shipment-note" value={detailForm.note} onChange={(e) => setDetailForm({ ...detailForm, note: e.target.value })} placeholder={t('VD: Đã niêm phong kiện hàng và thông quan xuất khẩu', 'e.g. Shipment sealed and cleared for export')} className="w-full border rounded-xl px-3 py-2" />
               </div>
-              <div>
-                <label htmlFor="shipment-customs-hours" className="block text-xs font-bold mb-1">{t('Số giờ thông quan', 'Customs hours')}</label>
-                <input id="shipment-customs-hours" type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
-              </div>
-              <div>
-                <label htmlFor="shipment-transit-hours" className="block text-xs font-medium mb-1">
-                  {t('Số giờ vận chuyển', 'Transit hours')} {detailForm.transitHours !== '' && Number.isFinite(Number(detailForm.transitHours)) ? `(≈ ${(Number(detailForm.transitHours) / 24).toFixed(1)} ${t('ngày', 'days')})` : ''}
-                </label>
-                <input id="shipment-transit-hours" type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
-              </div>
+              <details className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+                  {t('Điều chỉnh số giờ thông quan / vận chuyển thủ công (tùy chọn)', 'Manual customs / transit hours override (optional)')}
+                </summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="shipment-customs-hours" className="block text-xs font-bold mb-1">{t('Số giờ thông quan', 'Customs hours')}</label>
+                    <input id="shipment-customs-hours" type="number" step="0.5" min="0" value={detailForm.customsHours} onChange={(e) => setDetailForm({ ...detailForm, customsHours: e.target.value })} className="w-full border rounded-xl bg-white px-3 py-2" />
+                  </div>
+                  <div>
+                    <label htmlFor="shipment-transit-hours" className="block text-xs font-medium mb-1">
+                      {t('Số giờ vận chuyển', 'Transit hours')} {detailForm.transitHours !== '' && Number.isFinite(Number(detailForm.transitHours)) ? `(≈ ${(Number(detailForm.transitHours) / 24).toFixed(1)} ${t('ngày', 'days')})` : ''}
+                    </label>
+                    <input id="shipment-transit-hours" type="number" step="0.5" min="0" value={detailForm.transitHours} onChange={(e) => setDetailForm({ ...detailForm, transitHours: e.target.value })} className="w-full border rounded-lg bg-white px-3 py-2" />
+                  </div>
+                </div>
+              </details>
             </div>
             {detailError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{detailError}</p>}
             <div className="flex justify-end gap-2 pt-2 border-t">

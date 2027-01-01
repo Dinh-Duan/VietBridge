@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { MapPin, Search, ShieldCheck, Truck } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
+import { customerTimelineNote } from '../orderTimeline.js';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
 
@@ -97,11 +98,10 @@ export default function TrackOrderPage() {
             </span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-4 text-xs">
-            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Tuyến' : 'Route'}</div><strong className="text-slate-900">VN → {shipment.destinationCountry} ({shipment.incoterms})</strong></div>
-            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Hãng vận chuyển' : 'Carrier'}</div><strong className="text-slate-900">{shipment.carrierName}</strong>{shipment.trackingNumber && <div className="font-mono text-[11px] text-[#1d4d3a] mt-0.5">AWB: {shipment.trackingNumber}</div>}</div>
+          <div className="grid gap-3 sm:grid-cols-3 text-xs">
+            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Tuyến giao hàng' : 'Shipping route'}</div><strong className="text-slate-900">{vi ? 'Việt Nam' : 'Vietnam'} → {destCfg?.name[lang] || shipment.destinationCountry}</strong></div>
+            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Hãng vận chuyển' : 'Carrier'}</div><strong className="text-slate-900">{shipment.carrierName}</strong>{shipment.trackingNumber && <div className="text-[11px] text-[#1d4d3a] mt-0.5">{vi ? 'Mã vận đơn' : 'Tracking number'}: <strong className="font-mono">{shipment.trackingNumber}</strong></div>}</div>
             <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Số lượng sản phẩm' : 'Items'}</div><strong className="text-slate-900">{shipment.itemsCount}</strong></div>
-            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Thông quan TB' : 'Customs hrs'}</div><strong className="text-slate-900">{shipment.customsHours}h</strong></div>
           </div>
 
           {destCfg && (
@@ -124,7 +124,7 @@ export default function TrackOrderPage() {
               {shipment.timeline.map((step, idx) => (
                 <div key={idx}>
                   <div className="font-bold text-slate-900">{statusText(step.status)} · {step.location}</div>
-                  <div className="text-slate-600">{step.note}</div>
+                  <div className="text-slate-600 empty:hidden">{customerTimelineNote(step)}</div>
                   <div className="text-[11px] text-slate-400">{new Date(step.timestamp).toLocaleString(vi ? 'vi-VN' : 'en-US')}</div>
                 </div>
               ))}
@@ -133,7 +133,7 @@ export default function TrackOrderPage() {
 
           <div className="flex flex-wrap gap-2 border-t pt-4">
             {shipment.documentNumber && <Link to={`/${lang}/verify/${shipment.documentNumber}`} className="shop-button-outline">
-              <ShieldCheck size={16} /> {vi ? 'Xác minh chữ ký chứng từ QR' : 'Verify RSA invoice'}
+              <ShieldCheck size={16} /> {vi ? 'Xác minh chứng từ' : 'Verify shipping documents'}
             </Link>}
           </div>
         </section>

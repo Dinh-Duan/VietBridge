@@ -3,12 +3,14 @@ import { AlertTriangle, Link2, Plus } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 
 export default function AffiliateManagerPanel() {
   const showToast = useNotice();
   const { t } = usePortalLang();
   const [data, setData] = useState({ partners: [], recentClicks: [], summary: {} });
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
   const [form, setForm] = useState({
     code: '',
     name: '',
@@ -125,7 +127,7 @@ export default function AffiliateManagerPanel() {
               <tr><td colSpan={8} className="p-4 text-center text-slate-500">{t('Đang tải đối tác Affiliate…', 'Loading affiliate partners…')}</td></tr>
             ) : data.partners.length === 0 ? (
               <tr><td colSpan={8} className="p-4 text-center text-slate-500">{t('Chưa có đối tác Affiliate nào.', 'No affiliate partners yet.')}</td></tr>
-            ) : data.partners.map((p) => (
+            ) : paginateList(data.partners, page, 10).items.map((p) => (
               <tr key={p._id} className="hover:bg-slate-50">
                 <td className="p-2.5 font-mono font-bold text-slate-900">{p.code}</td>
                 <td className="p-2.5 font-semibold">{p.name}</td>
@@ -148,6 +150,7 @@ export default function AffiliateManagerPanel() {
           </tbody>
         </table>
       </div>
+      <TablePagination page={page} pageSize={10} total={data.partners.length} setPage={setPage} loading={loading} unitVi="đối tác" unitEn="partners" />
     </div>
   );
 }
