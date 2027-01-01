@@ -2,10 +2,12 @@ import React, { lazy, Suspense, useCallback, useEffect, useState, useMemo } from
 import { Link } from 'react-router-dom';
 import { Archive, Camera, Eye, Globe, PackageCheck, Pencil, Plus, Printer, RotateCcw, Search, Users, X } from 'lucide-react';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useDialog } from '../../context/DialogContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { apiRequest, uploadImages } from '../../utils/api.js';
+import { apiRequest, getFallbackProductImage, uploadImages } from '../../utils/api.js';
 import ModalDialog from '../../components/ModalDialog.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 import SellerShopVouchersPanel from './SellerShopVouchersPanel.jsx';
 
 const BarChartBox = lazy(() => import('../../components/BarChartBox.jsx'));
@@ -38,59 +40,52 @@ const emptyForm = {
   descriptionEn: '',
   descriptionVi: '',
   category: 'handicrafts',
-  hsCode: '4602.12',
-  priceUSD: 35,
+  hsCode: '',
+  priceUSD: '',
   tier5USD: '',
   tier15USD: '',
-  weightKg: 0.6,
-  length: 30,
-  width: 24,
-  height: 12,
-  stock: 40,
+  otherTiers: [],
+  weightKg: '',
+  length: '',
+  width: '',
+  height: '',
+  stock: '',
   imagesText: '',
   isActive: true
 };
 
 const PAGE_SIZE = 15;
 
+function defaultHsCode(options = []) {
+  return options.length === 1 ? options[0].code : '';
+}
+
 export default function SellerPortalPage({ section }) {
   const showToast = useNotice();
+  const { confirm } = useDialog();
   const { lang, locale, t } = usePortalLang();
-  const { user, refreshSession } = useAuth();
+  const { user } = useAuth();
   const [products, setProducts] = useState([]);
+  const [hsCodesByCategory, setHsCodesByCategory] = useState(null);
   const [orderData, setOrderData] = useState({ orders: [], summary: { totalOrders: 0, totalSellerRevenueUSD: 0, byCountry: [] } });
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const hsCodeOptions = hsCodesByCategory?.[form.category] || [];
+  const selectedHsCode = hsCodeOptions.some(({ code }) => code === form.hsCode) ? form.hsCode : '';
+  const needsHsCodeCorrection = Boolean(form.hsCode && !selectedHsCode);
 
   // Filters & Pagination
   const [productSearch, setProductSearch] = useState('');
   const [productStatusFilter, setProductStatusFilter] = useState('all');
+  const [productPage, setProductPage] = useState(1);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [orderPage, setOrderPage] = useState(1);
   const [packingOrder, setPackingOrder] = useState(null);
-
-  // Workshop branding editor
-  const [bioVi, setBioVi] = useState('');
-  const [bioEn, setBioEn] = useState('');
-  const [moqVi, setMoqVi] = useState('');
-  const [moqEn, setMoqEn] = useState('');
-  const [workshopBanner, setWorkshopBanner] = useState('');
-  const [workshopLogo, setWorkshopLogo] = useState('');
   const [followerCount, setFollowerCount] = useState(0);
-  const [bioSaving, setBioSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState('');
   const [readyBusyId, setReadyBusyId] = useState('');
-
-  useEffect(() => {
-    setBioVi(user?.workshopBio?.vi || '');
-    setBioEn(user?.workshopBio?.en || '');
-    setMoqVi(user?.moqPolicy?.vi || '');
-    setMoqEn(user?.moqPolicy?.en || '');
-    setWorkshopBanner(user?.workshopBanner || '');
-    setWorkshopLogo(user?.workshopLogo || '');
-  }, [user?.workshopBio?.vi, user?.workshopBio?.en, user?.moqPolicy?.vi, user?.moqPolicy?.en, user?.workshopBanner, user?.workshopLogo]);
 
   const loadData = useCallback(async () => {
     const sellerId = user?._id || user?.id;
@@ -99,7 +94,10 @@ export default function SellerPortalPage({ section }) {
       section !== 'products' ? apiRequest('/api/orders/seller') : null,
       section === 'overview' && sellerId ? apiRequest(`/api/workshops/${sellerId}`).catch(() => null) : null
     ]);
-    if (catalog) setProducts(catalog.products || []);
+    if (catalog) {
+      setProducts(catalog.products || []);
+      setHsCodesByCategory(catalog.hsCodesByCategory);
+    }
     if (sales) setOrderData(sales);
     if (wsDetail?.workshop) setFollowerCount(wsDetail.workshop.followerCount || 0);
   }, [section, user?._id, user?.id]);
@@ -107,6 +105,7 @@ export default function SellerPortalPage({ section }) {
   useEffect(() => {
     setShowForm(false);
     setEditingId(null);
+    setProductPage(1);
     setOrderPage(1);
     loadData().catch((err) => showToast(err.message, 'error'));
   }, [loadData, showToast]);
@@ -171,35 +170,11 @@ export default function SellerPortalPage({ section }) {
     };
   }, [orderData, t]);
 
-  const handleSaveBio = async (e) => {
-    e.preventDefault();
-    setBioSaving(true);
-    try {
-      await apiRequest('/api/auth/profile', {
-        method: 'PATCH',
-        body: {
-          workshopBio: { vi: bioVi.trim(), en: bioEn.trim() },
-          moqPolicy: { vi: moqVi.trim(), en: moqEn.trim() },
-          workshopBanner: workshopBanner.trim(),
-          workshopLogo: workshopLogo.trim()
-        }
-      });
-      await refreshSession();
-      showToast(t('Đã cập nhật hồ sơ & nhận diện xưởng.', 'Workshop profile and branding updated.'));
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setBioSaving(false);
-    }
-  };
-
   const handleUploadImageFor = async (target, files) => {
     if (!files?.length) return;
     setUploadingField(target);
     try {
       const urls = await uploadImages(files);
-      if (target === 'banner' && urls[0]) setWorkshopBanner(urls[0]);
-      if (target === 'logo' && urls[0]) setWorkshopLogo(urls[0]);
       if (target === 'product' && urls.length > 0) {
         setForm((prev) => {
           const existing = prev.imagesText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
@@ -264,7 +239,7 @@ export default function SellerPortalPage({ section }) {
 
   const openCreateForm = () => {
     setEditingId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, hsCode: defaultHsCode(hsCodesByCategory?.[emptyForm.category]) });
     setShowForm(true);
   };
 
@@ -281,15 +256,18 @@ export default function SellerPortalPage({ section }) {
       descriptionEn: p.description?.en || '',
       descriptionVi: p.description?.vi || '',
       category: p.category || 'handicrafts',
-      hsCode: p.hsCode || '4602.12',
-      priceUSD: p.priceUSD ?? 35,
+      hsCode: p.hsCode || '',
+      priceUSD: p.priceUSD ?? '',
       tier5USD: tier5 ? String(tier5.priceUSD) : '',
       tier15USD: tier15 ? String(tier15.priceUSD) : '',
-      weightKg: p.weightKg ?? 0.5,
-      length: p.dimensionsCm?.length ?? 25,
-      width: p.dimensionsCm?.width ?? 20,
-      height: p.dimensionsCm?.height ?? 12,
-      stock: p.stock ?? 0, originalStock:p.stock, stockVersion:p.__v ?? 0,
+      otherTiers: (p.tierPricing || []).filter(({ minQty }) => minQty !== 5 && minQty !== 15),
+      weightKg: p.weightKg ?? '',
+      length: p.dimensionsCm?.length ?? '',
+      width: p.dimensionsCm?.width ?? '',
+      height: p.dimensionsCm?.height ?? '',
+      stock: p.stock ?? '',
+      originalStock: p.stock,
+      stockVersion: p.__v ?? 0,
       imagesText: (p.images || []).join('\n'),
       isActive: p.isActive !== false
     });
@@ -309,29 +287,22 @@ export default function SellerPortalPage({ section }) {
       return;
     }
 
-    const hasCustomTier = form.tier5USD !== '' || form.tier15USD !== '';
-    let tierPricing;
-    if (hasCustomTier) {
-      const t5 = Number(form.tier5USD !== '' ? form.tier5USD : (numericPrice * 0.92).toFixed(2));
-      const t15 = Number(form.tier15USD !== '' ? form.tier15USD : (numericPrice * 0.85).toFixed(2));
-      if (!Number.isFinite(t5) || t5 <= 0 || t5 > numericPrice) {
-        showToast(t('Giá sỉ từ 5 sp phải > $0 và không cao hơn giá lẻ.', 'Wholesale 5+ price must be > $0 and not exceed retail price.'), 'error');
-        return;
-      }
-      if (!Number.isFinite(t15) || t15 <= 0 || t15 > t5) {
-        showToast(t('Giá sỉ từ 15 sp phải > $0 và không cao hơn giá sỉ 5+.', 'Wholesale 15+ price must be > $0 and not exceed the 5+ tier price.'), 'error');
-        return;
-      }
-      tierPricing = [
-        { minQty: 5, priceUSD: Number(t5.toFixed(2)) },
-        { minQty: 15, priceUSD: Number(t15.toFixed(2)) }
-      ];
-    }
-
     const images = form.imagesText
       .split(/[\n,]+/)
       .map((s) => s.trim())
       .filter(Boolean);
+
+    const tierPricing = [
+      ...form.otherTiers,
+      ...(form.tier5USD !== '' ? [{ minQty: 5, priceUSD: Number(form.tier5USD) }] : []),
+      ...(form.tier15USD !== '' ? [{ minQty: 15, priceUSD: Number(form.tier15USD) }] : [])
+    ].sort((a, b) => a.minQty - b.minQty);
+    if (tierPricing.some(({ priceUSD }, index) =>
+      !Number.isFinite(priceUSD) || priceUSD <= 0 || priceUSD > (tierPricing[index - 1]?.priceUSD ?? numericPrice)
+    )) {
+      showToast(t('Giá sỉ phải lớn hơn 0, không vượt giá lẻ và không tăng ở bậc số lượng cao hơn.', 'Wholesale prices must be positive, stay below or equal to retail, and not increase at higher quantities.'), 'error');
+      return;
+    }
 
     const payload = {
       name: { en: form.nameEn.trim(), vi: (form.nameVi || form.nameEn).trim() },
@@ -346,8 +317,8 @@ export default function SellerPortalPage({ section }) {
       category: form.category,
       hsCode: form.hsCode.trim(),
       priceUSD: numericPrice,
-      ...(tierPricing ? { tierPricing } : {}),
-      weightKg: Number(form.weightKg),
+      tierPricing,
+      weightKg: weightVal,
       dimensionsCm: { length: Number(form.length), width: Number(form.width), height: Number(form.height) },
       ...(!editingId || Number(form.stock) !== form.originalStock
         ? {stock:Number(form.stock), ...(editingId && {stockVersion:form.stockVersion})} : {}),
@@ -382,7 +353,18 @@ export default function SellerPortalPage({ section }) {
 
   const handleArchiveProduct = async (prod) => {
     const prodLabel = prod.name?.[lang] || prod.name?.vi || prod.name?.en || prod.sku;
-    if (!window.confirm(t(`Bạn muốn ẩn/ngừng bán sản phẩm "${prodLabel}"?`, `Archive and unlist "${prodLabel}"?`))) return;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: prod.sku,
+      title: t('Ẩn sản phẩm khỏi cửa hàng?', 'Archive this product?'),
+      message: t(
+        `Sản phẩm "${prodLabel}" sẽ tạm ngừng hiển thị với khách mua. Bạn vẫn có thể mở bán lại bất kỳ lúc nào.`,
+        `"${prodLabel}" will be unlisted from the storefront. You can restore it anytime.`
+      ),
+      confirmLabel: t('Ẩn sản phẩm', 'Archive product'),
+      cancelLabel: t('Hủy', 'Cancel')
+    });
+    if (!ok) return;
     try {
       await apiRequest(`/api/products/${prod._id}`, { method: 'DELETE' });
       showToast(t(`Đã ẩn sản phẩm ${prod.sku}.`, `Archived product ${prod.sku}.`));
@@ -435,7 +417,7 @@ export default function SellerPortalPage({ section }) {
         </h1>
         {section === 'products' && (
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={openCreateForm} className="portal-primary">
+            <button type="button" disabled={!hsCodesByCategory} onClick={openCreateForm} className="portal-primary disabled:opacity-50">
               <Plus size={17} aria-hidden="true" /> {t('Thêm sản phẩm', 'Add Product')}
             </button>
           </div>
@@ -484,81 +466,6 @@ export default function SellerPortalPage({ section }) {
             </div>
           </div>
 
-          <form onSubmit={handleSaveBio} className="card-glass p-5 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">{t('Hồ sơ, nhận diện & Chính sách MOQ của xưởng', 'Workshop Profile, Branding & MOQ Policy')}</h2>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label htmlFor="ws-banner" className="block font-bold text-slate-700 mb-1">{t('Ảnh bìa gian hàng (Banner)', 'Storefront Banner')}</label>
-                <div className="flex gap-2">
-                  <input id="ws-banner" value={workshopBanner} onChange={(e) => setWorkshopBanner(e.target.value)} placeholder={t('URL ảnh hoặc tải file lên…', 'Image URL or upload file…')} className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2" />
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold hover:bg-slate-50">
-                    <Camera size={14} /> {uploadingField === 'banner' ? t('Đang tải…', 'Uploading…') : t('Tải lên', 'Upload')}
-                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { handleUploadImageFor('banner', e.target.files); e.target.value = ''; }} />
-                  </label>
-                </div>
-              </div>
-              <div>
-                <label htmlFor="ws-logo" className="block font-bold text-slate-700 mb-1">{t('Logo xưởng', 'Workshop Logo')}</label>
-                <div className="flex gap-2">
-                  <input id="ws-logo" value={workshopLogo} onChange={(e) => setWorkshopLogo(e.target.value)} placeholder={t('URL logo hoặc tải file lên…', 'Logo URL or upload file…')} className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2" />
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold hover:bg-slate-50">
-                    <Camera size={14} /> {uploadingField === 'logo' ? t('Đang tải…', 'Uploading…') : t('Tải lên', 'Upload')}
-                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { handleUploadImageFor('logo', e.target.files); e.target.value = ''; }} />
-                  </label>
-                </div>
-              </div>
-              <div>
-                <label htmlFor="bio-vi" className="block font-bold text-slate-700 mb-1">{t('Giới thiệu xưởng (Tiếng Việt)', 'Workshop Bio (Vietnamese)')}</label>
-                <textarea
-                  id="bio-vi"
-                  rows={3}
-                  value={bioVi}
-                  onChange={(e) => setBioVi(e.target.value)}
-                  placeholder={t('Mô tả lịch sử làng nghề, chất liệu và tiêu chuẩn xuất khẩu…', 'Describe craft heritage, materials, and export standards in Vietnamese…')}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-                />
-              </div>
-              <div>
-                <label htmlFor="bio-en" className="block font-bold text-slate-700 mb-1">{t('Giới thiệu xưởng (Tiếng Anh)', 'Workshop Bio (English)')}</label>
-                <textarea
-                  id="bio-en"
-                  rows={3}
-                  value={bioEn}
-                  onChange={(e) => setBioEn(e.target.value)}
-                  placeholder={t('Mô tả lịch sử làng nghề, chất liệu và tiêu chuẩn xuất khẩu bằng tiếng Anh…', 'Describe your craft heritage, materials, and export standards…')}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-                />
-              </div>
-              <div>
-                <label htmlFor="moq-vi" className="block font-bold text-slate-700 mb-1">{t('Chính sách đặt sỉ / MOQ (Tiếng Việt)', 'Wholesale & MOQ Policy (Vietnamese)')}</label>
-                <input
-                  id="moq-vi"
-                  value={moqVi}
-                  onChange={(e) => setMoqVi(e.target.value)}
-                  placeholder={t('VD: Nhận đơn sỉ từ 5 sp, khắc logo riêng từ 20 sp, giao hàng 7-10 ngày.', 'e.g., MOQ 5 pcs wholesale, custom branding from 20 pcs, 7-10 days lead time (Vietnamese).')}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-                />
-              </div>
-              <div>
-                <label htmlFor="moq-en" className="block font-bold text-slate-700 mb-1">{t('Chính sách đặt sỉ / MOQ (Tiếng Anh)', 'Wholesale & MOQ Policy (English)')}</label>
-                <input
-                  id="moq-en"
-                  value={moqEn}
-                  onChange={(e) => setMoqEn(e.target.value)}
-                  placeholder={t('VD: MOQ 5 pcs wholesale, custom branding from 20 pcs, 7-10 days lead time.', 'e.g., MOQ 5 pcs wholesale, custom branding from 20 pcs, 7-10 days lead time.')}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button type="submit" disabled={bioSaving} className="portal-primary !py-2">
-                {bioSaving ? t('Đang lưu…', 'Saving…') : t('Lưu hồ sơ xưởng', 'Save Workshop Profile')}
-              </button>
-            </div>
-          </form>
-
           <SellerShopVouchersPanel />
         </div>
       )}
@@ -584,11 +491,19 @@ export default function SellerPortalPage({ section }) {
           </div>
           <div>
             <label htmlFor="prod-category" className="block font-bold text-slate-700 mb-1">{t('Danh mục', 'Category')}</label>
-            <select id="prod-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm">
-              <option value="handicrafts">{t('Mây tre & Thủ công (HS 4602.12)', 'Bamboo & Handicrafts (HS 4602.12)')}</option>
-              <option value="ceramics">{t('Gốm sứ mỹ nghệ (HS 6912.00)', 'Artisan Ceramics (HS 6912.00)')}</option>
-              <option value="coffee_tea">{t('Cà phê & Trà đặc sản (HS 0901.21)', 'Specialty Coffee & Tea (HS 0901.21)')}</option>
-              <option value="silk_textiles">{t('Lụa & Thổ cẩm (HS 6214.10)', 'Silk & Textiles (HS 6214.10)')}</option>
+            <select
+              id="prod-category"
+              value={form.category}
+              onChange={(e) => {
+                const category = e.target.value;
+                setForm((current) => ({ ...current, category, hsCode: defaultHsCode(hsCodesByCategory?.[category]) }));
+              }}
+              className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm"
+            >
+              <option value="handicrafts">{t('Mây tre & Thủ công', 'Bamboo & Handicrafts')}</option>
+              <option value="ceramics">{t('Gốm sứ mỹ nghệ', 'Artisan Ceramics')}</option>
+              <option value="coffee_tea">{t('Cà phê & Trà đặc sản', 'Specialty Coffee & Tea')}</option>
+              <option value="silk_textiles">{t('Lụa & Thổ cẩm', 'Silk & Textiles')}</option>
             </select>
           </div>
 
@@ -599,12 +514,29 @@ export default function SellerPortalPage({ section }) {
             </div>
           )}
           <div>
-            <label htmlFor="prod-hs" className="block font-bold text-slate-700 mb-1">{t('Mã HS xuất khẩu', 'Export HS Code')}</label>
-            <input id="prod-hs" value={form.hsCode} onChange={(e) => setForm({ ...form, hsCode: e.target.value })} placeholder="4602.12" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-sm" />
+            <label htmlFor="prod-hs" className="block font-bold text-slate-700 mb-1">{t('Mã HS xuất khẩu', 'Export HS Code')} *</label>
+            <select
+              id="prod-hs"
+              required
+              value={selectedHsCode}
+              aria-describedby={needsHsCodeCorrection ? 'prod-hs-correction' : undefined}
+              onChange={(e) => setForm({ ...form, hsCode: e.target.value })}
+              className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm"
+            >
+              {!selectedHsCode && <option value="" disabled hidden>{t('Chọn mã HS', 'Select an HS code')}</option>}
+              {hsCodeOptions.map(({ code, label }) => (
+                <option key={code} value={code}>{label ? `${code} · ${label[lang]}` : code}</option>
+              ))}
+            </select>
+            {needsHsCodeCorrection && (
+              <p id="prod-hs-correction" className="mt-1 text-amber-900">
+                {t(`Mã ${form.hsCode} không thuộc danh mục này. Vui lòng chọn lại.`, `Code ${form.hsCode} is outside this category. Select a new code.`)}
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor="prod-price" className="block font-bold text-slate-700 mb-1">{t('Giá lẻ (USD) *', 'Retail Price (USD) *')}</label>
-            <input id="prod-price" type="number" step="0.5" min="1" required value={form.priceUSD} onChange={(e) => setForm({ ...form, priceUSD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-price" type="number" step="0.01" min="1" required value={form.priceUSD} onChange={(e) => setForm({ ...form, priceUSD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-stock" className="block font-bold text-slate-700 mb-1">{t('Tồn kho *', 'Stock *')}</label>
@@ -612,29 +544,29 @@ export default function SellerPortalPage({ section }) {
           </div>
 
           <div>
-            <label htmlFor="prod-tier5" className="block font-bold text-slate-700 mb-1">{t('Giá sỉ từ 5 sp (USD, trống = 92%)', 'Wholesale 5+ pcs (USD, blank = 92%)')}</label>
-            <input id="prod-tier5" type="number" step="0.01" min="0.5" value={form.tier5USD} onChange={(e) => setForm({ ...form, tier5USD: e.target.value })} placeholder={String((Number(form.priceUSD || 0) * 0.92).toFixed(2))} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <label htmlFor="prod-tier5" className="block font-bold text-slate-700 mb-1">{t('Giá sỉ từ 5 sp (USD)', 'Wholesale 5+ pcs (USD)')}</label>
+            <input id="prod-tier5" type="number" step="0.01" min="0.5" value={form.tier5USD} onChange={(e) => setForm({ ...form, tier5USD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
           <div>
-            <label htmlFor="prod-tier15" className="block font-bold text-slate-700 mb-1">{t('Giá sỉ từ 15 sp (USD, trống = 85%)', 'Wholesale 15+ pcs (USD, blank = 85%)')}</label>
-            <input id="prod-tier15" type="number" step="0.01" min="0.5" value={form.tier15USD} onChange={(e) => setForm({ ...form, tier15USD: e.target.value })} placeholder={String((Number(form.priceUSD || 0) * 0.85).toFixed(2))} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <label htmlFor="prod-tier15" className="block font-bold text-slate-700 mb-1">{t('Giá sỉ từ 15 sp (USD)', 'Wholesale 15+ pcs (USD)')}</label>
+            <input id="prod-tier15" type="number" step="0.01" min="0.5" value={form.tier15USD} onChange={(e) => setForm({ ...form, tier15USD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-weight" className="block font-bold text-slate-700 mb-1">{t('Cân nặng thực (kg) *', 'Net Weight (kg) *')}</label>
-            <input id="prod-weight" type="number" step="0.01" min="0.01" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-weight" type="number" step="any" min="0.01" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
 
           <div>
-            <label htmlFor="prod-length" className="block font-bold text-slate-700 mb-1">{t('Dài kiện hàng (cm)', 'Package Length (cm)')}</label>
-            <input id="prod-length" type="number" min="1" value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <label htmlFor="prod-length" className="block font-bold text-slate-700 mb-1">{t('Dài kiện hàng (cm) *', 'Package Length (cm) *')}</label>
+            <input id="prod-length" type="number" min="1" max="500" step="any" required value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
           <div>
-            <label htmlFor="prod-width" className="block font-bold text-slate-700 mb-1">{t('Rộng kiện hàng (cm)', 'Package Width (cm)')}</label>
-            <input id="prod-width" type="number" min="1" value={form.width} onChange={(e) => setForm({ ...form, width: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <label htmlFor="prod-width" className="block font-bold text-slate-700 mb-1">{t('Rộng kiện hàng (cm) *', 'Package Width (cm) *')}</label>
+            <input id="prod-width" type="number" min="1" max="500" step="any" required value={form.width} onChange={(e) => setForm({ ...form, width: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
           <div>
-            <label htmlFor="prod-height" className="block font-bold text-slate-700 mb-1">{t('Cao kiện hàng (cm)', 'Package Height (cm)')}</label>
-            <input id="prod-height" type="number" min="1" value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <label htmlFor="prod-height" className="block font-bold text-slate-700 mb-1">{t('Cao kiện hàng (cm) *', 'Package Height (cm) *')}</label>
+            <input id="prod-height" type="number" min="1" max="500" step="any" required value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
           </div>
 
           <div className="sm:col-span-3 grid gap-3 sm:grid-cols-2">
@@ -713,7 +645,7 @@ export default function SellerPortalPage({ section }) {
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 value={productSearch}
-                onChange={(e) => setProductSearch(e.target.value)}
+                onChange={(e) => { setProductSearch(e.target.value); setProductPage(1); }}
                 placeholder={t('Tìm theo tên sản phẩm, SKU, mã HS…', 'Search by product name, SKU, HS code…')}
                 className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5"
               />
@@ -721,7 +653,7 @@ export default function SellerPortalPage({ section }) {
             <select
               aria-label={t('Lọc trạng thái sản phẩm', 'Filter product status')}
               value={productStatusFilter}
-              onChange={(e) => setProductStatusFilter(e.target.value)}
+              onChange={(e) => { setProductStatusFilter(e.target.value); setProductPage(1); }}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
             >
               <option value="all">{t(`Tất cả (${products.length})`, `All (${products.length})`)}</option>
@@ -746,7 +678,7 @@ export default function SellerPortalPage({ section }) {
               <tbody className="divide-y divide-slate-100">
                 {filteredProducts.length === 0 ? (
                   <tr><td colSpan={7} className="p-6 text-center text-slate-500">{t('Không có sản phẩm phù hợp bộ lọc.', 'No products match the current filter.')}</td></tr>
-                ) : filteredProducts.map((p) => {
+                ) : paginateList(filteredProducts, productPage, 12).items.map((p) => {
                   const primaryName = p.name?.[lang] || p.name?.vi || p.name?.en;
                   const secondaryName = lang === 'vi' ? p.name?.en : p.name?.vi;
                   return (
@@ -757,9 +689,15 @@ export default function SellerPortalPage({ section }) {
                     </td>
                     <td role="cell" className="portal-record-primary p-3">
                       <div className="flex items-center gap-2.5">
-                        {p.images?.[0] && (
-                          <img src={p.images[0]} alt="" className="h-9 w-9 rounded-lg object-cover bg-stone-100 shrink-0" />
-                        )}
+                        <img
+                          src={p.images?.[0] || getFallbackProductImage(p.category)}
+                          alt=""
+                          onError={(e) => {
+                            const fallback = getFallbackProductImage(p.category);
+                            if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                          }}
+                          className="h-9 w-9 rounded-lg object-cover bg-stone-100 shrink-0"
+                        />
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-900">{primaryName}</div>
                           {secondaryName && secondaryName !== primaryName && (
@@ -823,6 +761,14 @@ export default function SellerPortalPage({ section }) {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={productPage}
+            pageSize={12}
+            total={filteredProducts.length}
+            setPage={setProductPage}
+            unitVi="sản phẩm"
+            unitEn="products"
+          />
         </div>
       )}
 
@@ -963,32 +909,14 @@ export default function SellerPortalPage({ section }) {
             </table>
           </div>
 
-          {totalOrderPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-600">
-              <span>
-                {t('Hiển thị', 'Showing')} {(safeOrderPage - 1) * PAGE_SIZE + 1}–{(safeOrderPage - 1) * PAGE_SIZE + paginatedOrders.length} / {filteredOrders.length} {t('đơn', 'orders')}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safeOrderPage <= 1}
-                  onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
-                >
-                  ← {t('Trước', 'Prev')}
-                </button>
-                <span className="font-bold">{t('Trang', 'Page')} {safeOrderPage} / {totalOrderPages}</span>
-                <button
-                  type="button"
-                  disabled={safeOrderPage >= totalOrderPages}
-                  onClick={() => setOrderPage((p) => Math.min(totalOrderPages, p + 1))}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold disabled:opacity-40"
-                >
-                  {t('Sau', 'Next')} →
-                </button>
-              </div>
-            </div>
-          )}
+          <TablePagination
+            page={safeOrderPage}
+            pageSize={PAGE_SIZE}
+            total={filteredOrders.length}
+            setPage={setOrderPage}
+            unitVi="đơn"
+            unitEn="orders"
+          />
         </div>
       )}
 

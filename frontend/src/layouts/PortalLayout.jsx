@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { ChevronDown, ExternalLink, LogOut } from 'lucide-react';
+import { ExternalLink, LogOut } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { useNotice } from '../context/NoticeContext.jsx';
@@ -7,6 +7,13 @@ import { usePortalLang } from '../context/PortalLangContext.jsx';
 import NotificationBell from '../features/storefront/components/NotificationBell.jsx';
 import { BrandMark } from '../components/BrandLogo.jsx';
 import { portals, portalText } from './portals.js';
+
+function getInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
 export default function PortalLayout({ role }) {
   const { user, logout } = useAuth();
@@ -17,9 +24,13 @@ export default function PortalLayout({ role }) {
   const portal = portals[role];
   const portalTitle = portalText(portal.title, lang);
   const markTheme = role === 'seller' ? 'light' : 'dark';
+  const profilePath = `${portal.home}/profile`;
+  const onProfile = pathname === profilePath;
   const activeNav = portal.links.find((link) => pathname === link.to ||
     (link.to !== portal.home && pathname.startsWith(`${link.to}/`)));
-  const activeLabel = activeNav ? portalText(activeNav.label, lang) : portalTitle;
+  const activeLabel = onProfile
+    ? t('Hồ sơ tài khoản', 'Account Profile')
+    : activeNav ? portalText(activeNav.label, lang) : portalTitle;
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -55,7 +66,6 @@ export default function PortalLayout({ role }) {
           >
             {portal.links.map(({ to, label }) => <option key={to} value={to}>{portalText(label, lang)}</option>)}
           </select>
-          <ChevronDown size={17} aria-hidden="true" />
         </nav>
         <nav aria-label={portalTitle} className="portal-nav">
           {portal.links.map(({ to, label, icon: NavIcon }) => (
@@ -107,10 +117,24 @@ export default function PortalLayout({ role }) {
               ))}
             </div>
             <NotificationBell lang={lang} />
-            <div className="min-w-0 text-right hidden lg:block">
-              <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
-              <p className="truncate text-xs text-slate-500">{user.shopName || user.email}</p>
-            </div>
+            <Link
+              to={profilePath}
+              title={t('Hồ sơ & Đổi mật khẩu', 'Profile & Password')}
+              aria-current={onProfile ? 'page' : undefined}
+              className={`inline-flex min-w-0 items-center gap-2 rounded-xl border px-2 py-1 transition ${
+                onProfile
+                  ? 'border-[var(--portal-accent)] bg-slate-100'
+                  : 'border-transparent hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--portal-accent)] text-xs font-semibold text-white">
+                {getInitials(user.name)}
+              </span>
+              <div className="min-w-0 text-left hidden lg:block">
+                <p className="truncate text-sm font-medium text-slate-900 leading-tight">{user.name}</p>
+                <p className="truncate text-xs text-slate-500 leading-tight">{user.shopName || user.email}</p>
+              </div>
+            </Link>
             <button type="button" onClick={signOut} className="portal-signout portal-signout-desktop">
               <LogOut size={15} strokeWidth={1.6} aria-hidden="true" /> {t('Đăng xuất', 'Sign out')}
             </button>
