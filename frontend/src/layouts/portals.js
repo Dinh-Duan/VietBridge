@@ -32,7 +32,7 @@ export const portals = {
       { to: '/seller/orders', label: { vi: 'Đơn hàng', en: 'Orders' }, icon: ClipboardList },
       { to: '/seller/returns', label: { vi: 'Khiếu nại', en: 'Returns' }, icon: RotateCcw },
       { to: '/seller/messages', label: { vi: 'Tin nhắn', en: 'Messages' }, icon: MessageCircle },
-      { to: '/seller/inquiries', label: { vi: 'Báo giá RFQ', en: 'RFQ Quotes' }, icon: MessageSquareQuote },
+      { to: '/seller/inquiries', label: { vi: 'Báo giá sỉ', en: 'Wholesale Quotes' }, icon: MessageSquareQuote },
       { to: '/seller/reviews', label: { vi: 'Đánh giá', en: 'Reviews' }, icon: MessageSquareReply },
       { to: '/seller/finance', label: { vi: 'Tài chính', en: 'Finance' }, icon: Wallet }
     ]

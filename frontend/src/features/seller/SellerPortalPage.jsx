@@ -483,11 +483,11 @@ export default function SellerPortalPage({ section }) {
 
           <div>
             <label htmlFor="prod-name-en" className="block font-bold text-slate-700 mb-1">{t('Tên sản phẩm (Tiếng Anh) *', 'Product Name (English) *')}</label>
-            <input id="prod-name-en" required value={form.nameEn} onChange={(e) => setForm({ ...form, nameEn: e.target.value })} placeholder={t('VD: Handwoven Bamboo Basket', 'e.g., Handwoven Bamboo Basket')} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-name-en" required value={form.nameEn} onChange={(e) => setForm({ ...form, nameEn: e.target.value })} placeholder={t('VD: Handwoven Bamboo Basket', 'e.g., Handwoven Bamboo Basket')} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-name-vi" className="block font-bold text-slate-700 mb-1">{t('Tên sản phẩm (Tiếng Việt) *', 'Product Name (Vietnamese) *')}</label>
-            <input id="prod-name-vi" required value={form.nameVi} onChange={(e) => setForm({ ...form, nameVi: e.target.value })} placeholder={t('VD: Giỏ mây tre đan tay', 'e.g., Giỏ mây tre đan tay')} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-name-vi" required value={form.nameVi} onChange={(e) => setForm({ ...form, nameVi: e.target.value })} placeholder={t('VD: Giỏ mây tre đan tay', 'e.g., Giỏ mây tre đan tay')} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-category" className="block font-bold text-slate-700 mb-1">{t('Danh mục', 'Category')}</label>
@@ -498,7 +498,7 @@ export default function SellerPortalPage({ section }) {
                 const category = e.target.value;
                 setForm((current) => ({ ...current, category, hsCode: defaultHsCode(hsCodesByCategory?.[category]) }));
               }}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm"
             >
               <option value="handicrafts">{t('Mây tre & Thủ công', 'Bamboo & Handicrafts')}</option>
               <option value="ceramics">{t('Gốm sứ mỹ nghệ', 'Artisan Ceramics')}</option>
@@ -510,7 +510,7 @@ export default function SellerPortalPage({ section }) {
           {!editingId && (
             <div>
               <label htmlFor="prod-sku" className="block font-bold text-slate-700 mb-1">{t('Mã SKU (để trống tự tạo)', 'SKU (blank to auto-generate)')}</label>
-              <input id="prod-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} placeholder="VB-BAM-001" className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-sm" />
+              <input id="prod-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} placeholder="VB-BAM-001" className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white font-mono text-sm" />
             </div>
           )}
           <div>
@@ -521,7 +521,7 @@ export default function SellerPortalPage({ section }) {
               value={selectedHsCode}
               aria-describedby={needsHsCodeCorrection ? 'prod-hs-correction' : undefined}
               onChange={(e) => setForm({ ...form, hsCode: e.target.value })}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm"
             >
               {!selectedHsCode && <option value="" disabled hidden>{t('Chọn mã HS', 'Select an HS code')}</option>}
               {hsCodeOptions.map(({ code, label }) => (
@@ -536,55 +536,55 @@ export default function SellerPortalPage({ section }) {
           </div>
           <div>
             <label htmlFor="prod-price" className="block font-bold text-slate-700 mb-1">{t('Giá lẻ (USD) *', 'Retail Price (USD) *')}</label>
-            <input id="prod-price" type="number" step="0.01" min="1" required value={form.priceUSD} onChange={(e) => setForm({ ...form, priceUSD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-price" type="number" step="0.01" min="1" required value={form.priceUSD} onChange={(e) => setForm({ ...form, priceUSD: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-stock" className="block font-bold text-slate-700 mb-1">{t('Tồn kho *', 'Stock *')}</label>
-            <input id="prod-stock" type="number" min="0" required value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-stock" type="number" min="0" required value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
 
           <div>
             <label htmlFor="prod-tier5" className="block font-bold text-slate-700 mb-1">{t('Giá sỉ từ 5 sp (USD)', 'Wholesale 5+ pcs (USD)')}</label>
-            <input id="prod-tier5" type="number" step="0.01" min="0.5" value={form.tier5USD} onChange={(e) => setForm({ ...form, tier5USD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-tier5" type="number" step="0.01" min="0.5" value={form.tier5USD} onChange={(e) => setForm({ ...form, tier5USD: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-tier15" className="block font-bold text-slate-700 mb-1">{t('Giá sỉ từ 15 sp (USD)', 'Wholesale 15+ pcs (USD)')}</label>
-            <input id="prod-tier15" type="number" step="0.01" min="0.5" value={form.tier15USD} onChange={(e) => setForm({ ...form, tier15USD: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-tier15" type="number" step="0.01" min="0.5" value={form.tier15USD} onChange={(e) => setForm({ ...form, tier15USD: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-weight" className="block font-bold text-slate-700 mb-1">{t('Cân nặng thực (kg) *', 'Net Weight (kg) *')}</label>
-            <input id="prod-weight" type="number" step="any" min="0.01" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-weight" type="number" step="any" min="0.01" required value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
 
           <div>
             <label htmlFor="prod-length" className="block font-bold text-slate-700 mb-1">{t('Dài kiện hàng (cm) *', 'Package Length (cm) *')}</label>
-            <input id="prod-length" type="number" min="1" max="500" step="any" required value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-length" type="number" min="1" max="500" step="any" required value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-width" className="block font-bold text-slate-700 mb-1">{t('Rộng kiện hàng (cm) *', 'Package Width (cm) *')}</label>
-            <input id="prod-width" type="number" min="1" max="500" step="any" required value={form.width} onChange={(e) => setForm({ ...form, width: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-width" type="number" min="1" max="500" step="any" required value={form.width} onChange={(e) => setForm({ ...form, width: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
           <div>
             <label htmlFor="prod-height" className="block font-bold text-slate-700 mb-1">{t('Cao kiện hàng (cm) *', 'Package Height (cm) *')}</label>
-            <input id="prod-height" type="number" min="1" max="500" step="any" required value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+            <input id="prod-height" type="number" min="1" max="500" step="any" required value={form.height} onChange={(e) => setForm({ ...form, height: e.target.value })} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
           </div>
 
           <div className="sm:col-span-3 grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="prod-short-vi" className="block font-bold text-slate-700 mb-1">{t('Mô tả ngắn (Tiếng Việt)', 'Short Description (Vietnamese)')}</label>
-              <input id="prod-short-vi" value={form.shortDescVi} onChange={(e) => setForm({ ...form, shortDescVi: e.target.value })} placeholder={t('Tóm tắt 1 dòng về sản phẩm…', 'One-line product summary in Vietnamese…')} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+              <input id="prod-short-vi" value={form.shortDescVi} onChange={(e) => setForm({ ...form, shortDescVi: e.target.value })} placeholder={t('Tóm tắt 1 dòng về sản phẩm…', 'One-line product summary in Vietnamese…')} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
             </div>
             <div>
               <label htmlFor="prod-short-en" className="block font-bold text-slate-700 mb-1">{t('Mô tả ngắn (Tiếng Anh)', 'Short Description (English)')}</label>
-              <input id="prod-short-en" value={form.shortDescEn} onChange={(e) => setForm({ ...form, shortDescEn: e.target.value })} placeholder={t('Tóm tắt 1 dòng về sản phẩm bằng tiếng Anh…', 'One-line product summary…')} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+              <input id="prod-short-en" value={form.shortDescEn} onChange={(e) => setForm({ ...form, shortDescEn: e.target.value })} placeholder={t('Tóm tắt 1 dòng về sản phẩm bằng tiếng Anh…', 'One-line product summary…')} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
             </div>
             <div>
               <label htmlFor="prod-desc-vi" className="block font-bold text-slate-700 mb-1">{t('Mô tả chi tiết & đóng gói (Tiếng Việt)', 'Full Description & Export Packing (Vietnamese)')}</label>
-              <textarea id="prod-desc-vi" rows={2} value={form.descriptionVi} onChange={(e) => setForm({ ...form, descriptionVi: e.target.value })} placeholder={t('Chất liệu, cách bảo quản, quy cách đóng gói xuất khẩu…', 'Materials, care, and export packaging specs in Vietnamese…')} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+              <textarea id="prod-desc-vi" rows={2} value={form.descriptionVi} onChange={(e) => setForm({ ...form, descriptionVi: e.target.value })} placeholder={t('Chất liệu, cách bảo quản, quy cách đóng gói xuất khẩu…', 'Materials, care, and export packaging specs in Vietnamese…')} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
             </div>
             <div>
               <label htmlFor="prod-desc-en" className="block font-bold text-slate-700 mb-1">{t('Mô tả chi tiết & đóng gói (Tiếng Anh)', 'Full Description & Export Packing (English)')}</label>
-              <textarea id="prod-desc-en" rows={2} value={form.descriptionEn} onChange={(e) => setForm({ ...form, descriptionEn: e.target.value })} placeholder={t('Chất liệu, cách bảo quản, quy cách đóng gói xuất khẩu bằng tiếng Anh…', 'Materials, care, and export packaging specs…')} className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm" />
+              <textarea id="prod-desc-en" rows={2} value={form.descriptionEn} onChange={(e) => setForm({ ...form, descriptionEn: e.target.value })} placeholder={t('Chất liệu, cách bảo quản, quy cách đóng gói xuất khẩu bằng tiếng Anh…', 'Materials, care, and export packaging specs…')} className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-sm" />
             </div>
           </div>
 
@@ -605,7 +605,7 @@ export default function SellerPortalPage({ section }) {
                 />
               </label>
             </div>
-            <textarea id="prod-images" rows={2} value={form.imagesText} onChange={(e) => setForm({ ...form, imagesText: e.target.value })} placeholder="https://images.unsplash.com/..." className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white font-mono text-xs" />
+            <textarea id="prod-images" rows={2} value={form.imagesText} onChange={(e) => setForm({ ...form, imagesText: e.target.value })} placeholder="https://images.unsplash.com/..." className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white font-mono text-xs" />
             {form.imagesText.trim() && (
               <div className="flex flex-wrap gap-2">
                 {form.imagesText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).map((url, idx, arr) => (
@@ -632,8 +632,8 @@ export default function SellerPortalPage({ section }) {
             </label>
           )}
           <div className="sm:col-span-3 flex justify-end gap-2">
-            <button type="button" onClick={() => { setShowForm(false); setEditingId(null); }} className="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 font-semibold text-sm">{t('Hủy', 'Cancel')}</button>
-            <button type="submit" className="px-5 py-2 rounded-xl portal-primary text-sm">{editingId ? t('Lưu cập nhật', 'Save Changes') : t('Lưu sản phẩm', 'Save Product')}</button>
+            <button type="button" onClick={() => { setShowForm(false); setEditingId(null); }} className="px-4 py-2 rounded-lg bg-slate-200 text-slate-700 font-semibold text-sm">{t('Hủy', 'Cancel')}</button>
+            <button type="submit" className="px-5 py-2 rounded-lg portal-primary text-sm">{editingId ? t('Lưu cập nhật', 'Save Changes') : t('Lưu sản phẩm', 'Save Product')}</button>
           </div>
         </form>
       )}
@@ -996,7 +996,7 @@ export default function SellerPortalPage({ section }) {
             </div>
 
             <div className="flex justify-end gap-2 pt-2 print:hidden">
-              <button type="button" onClick={() => setPackingOrder(null)} className="rounded-xl border border-slate-300 px-4 py-2 font-semibold">{t('Đóng', 'Close')}</button>
+              <button type="button" onClick={() => setPackingOrder(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold">{t('Đóng', 'Close')}</button>
               <button type="button" onClick={() => window.print()} className="portal-primary !py-2">
                 <Printer size={14} /> {t('In phiếu đóng gói', 'Print Packing Slip')}
               </button>

@@ -79,12 +79,12 @@ export default function SellerInquiriesPanel() {
     const ok = await confirm({
       tone: 'danger',
       badge: `${inq.requestedQty} ${t('sp', 'units')}`,
-      title: t('Từ chối yêu cầu báo giá sỉ?', 'Decline wholesale RFQ?'),
+      title: t('Từ chối yêu cầu báo giá sỉ?', 'Decline wholesale quote request?'),
       message: t(
         `Bạn có chắc muốn từ chối yêu cầu báo giá sỉ của ${inq.buyerName} (${inq.requestedQty} sản phẩm)?`,
-        `Are you sure you want to decline the wholesale RFQ from ${inq.buyerName} (${inq.requestedQty} units)?`
+        `Are you sure you want to decline the wholesale quote request from ${inq.buyerName} (${inq.requestedQty} units)?`
       ),
-      confirmLabel: t('Từ chối yêu cầu', 'Decline RFQ'),
+      confirmLabel: t('Từ chối yêu cầu', 'Decline request'),
       cancelLabel: t('Hủy', 'Cancel')
     });
     if (!ok) return;
@@ -110,20 +110,20 @@ export default function SellerInquiriesPanel() {
       <header className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl flex items-center gap-2">
-            <MessageSquareQuote className="text-amber-700" /> {t('Yêu cầu báo giá sỉ (RFQ)', 'Wholesale Quote Requests (RFQ)')}
+            <MessageSquareQuote className="text-amber-700" /> {t('Yêu cầu báo giá sỉ', 'Wholesale Quote Requests')}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            {t('Thương lượng giá lô nhỏ Micro-B2B trực tiếp với khách quốc tế.', 'Negotiate Micro-B2B batch pricing directly with international buyers.')}
+            {t('Thương lượng giá đặt sỉ theo lô trực tiếp với khách quốc tế.', 'Negotiate wholesale batch pricing directly with international buyers.')}
           </p>
         </div>
-        <button type="button" aria-label={t('Tải lại danh sách RFQ', 'Reload RFQ list')} onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50">
+        <button type="button" aria-label={t('Tải lại danh sách báo giá sỉ', 'Reload quote requests')} onClick={load} className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50">
           <RefreshCw size={16} />
         </button>
       </header>
 
       <div className="space-y-3">
         {loading ? (
-          <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải RFQ…', 'Loading RFQs…')}</div>
+          <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải yêu cầu báo giá sỉ…', 'Loading wholesale quote requests…')}</div>
         ) : inquiries.length === 0 ? (
           <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Chưa có yêu cầu báo giá sỉ nào.', 'No wholesale quote requests yet.')}</div>
         ) : (
@@ -208,7 +208,7 @@ export default function SellerInquiriesPanel() {
                       />
                     </div>
                     <div className="sm:col-span-4">
-                      <label htmlFor={`rfq-note-${inq._id}`} className="block font-bold text-slate-700 mb-1">{t('Ghi chú đóng gói / MOQ', 'Packaging / MOQ Note')}</label>
+                      <label htmlFor={`rfq-note-${inq._id}`} className="block font-bold text-slate-700 mb-1">{t('Ghi chú đóng gói / Số lượng đặt tối thiểu', 'Packaging / Minimum order qty note')}</label>
                       <input
                         id={`rfq-note-${inq._id}`}
                         placeholder={t('VD: Đóng thùng carton 5 lớp…', 'e.g., 5-ply export carton packaging…')}
@@ -224,8 +224,8 @@ export default function SellerInquiriesPanel() {
                       <button
                         type="button"
                         onClick={() => declineInquiry(inq)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-2.5 py-1.5 font-bold text-rose-700 hover:bg-rose-50 whitespace-nowrap"
-                        title={t('Từ chối RFQ', 'Decline RFQ')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 font-bold text-rose-700 hover:bg-rose-50 whitespace-nowrap"
+                        title={t('Từ chối yêu cầu báo giá sỉ', 'Decline quote request')}
                       >
                         <XCircle size={13} /> {t('Từ chối', 'Decline')}
                       </button>
