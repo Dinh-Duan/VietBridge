@@ -50,7 +50,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
   const [activeOrder, setActiveOrder] = useState(null);
   const [saving, setSaving] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [detailForm, setDetailForm] = useState({ status: 'packed', location: '', note: '', customsHours: '', transitHours: '' });
+  const [detailForm, setDetailForm] = useState({ status: 'packed', location: '', note: '', customsHours: '', transitHours: '', trackingNumber: '' });
   const detailTrigger = useRef(null);
   const { orders, pagination, loading, error, setPage, reload } = useOrderQueue({
     status: statusFilter, country: countryFilter, search: appliedSearch, customsOnly
@@ -71,7 +71,8 @@ export default function OperatorPortalPage({ customsOnly = false }) {
       location: order.timeline?.[order.timeline.length - 1]?.location || 'VietBridge Export Hub (HCMC)',
       note: '',
       customsHours: String(order.customsHours ?? ''),
-      transitHours: String(order.transitHours ?? '')
+      transitHours: String(order.transitHours ?? ''),
+      trackingNumber: order.trackingNumber || ''
     });
   };
 
@@ -93,7 +94,10 @@ export default function OperatorPortalPage({ customsOnly = false }) {
           location: detailForm.location.trim() || undefined,
           note: detailForm.note.trim() || undefined,
           customsHours: detailForm.customsHours === '' ? undefined : Number(detailForm.customsHours),
-          transitHours: detailForm.transitHours === '' ? undefined : Number(detailForm.transitHours)
+          transitHours: detailForm.transitHours === '' ? undefined : Number(detailForm.transitHours),
+          ...(detailForm.trackingNumber.trim() && detailForm.trackingNumber.trim() !== (activeOrder.trackingNumber || '')
+            ? { trackingNumber: detailForm.trackingNumber.trim() }
+            : {})
         }
       });
       showToast(t(
@@ -115,14 +119,30 @@ export default function OperatorPortalPage({ customsOnly = false }) {
     const reason = window.prompt((decline ? t('Lý do từ chối hủy', 'Reason for declining cancellation')
       : t('Lý do hủy và hoàn tiền', 'Cancellation and refund reason')) + ' · ' + order.orderNumber);
     if (!reason?.trim()) return;
+    const hasUnrecalled = !decline && pending && (order.cancellation?.recallResponses || []).some((r) => r.canRecall === false);
     if (checkStock && !window.confirm(order.orderNumber + ' · ' + t(
       'Xác nhận toàn bộ kiện đã thu hồi, kiểm tra và đủ điều kiện nhập lại kho?',
       'Confirm all goods were recovered, inspected and can be restocked?'))) return;
+    let overrideUnrecalled = false;
+    if (hasUnrecalled) {
+      overrideUnrecalled = window.confirm(
+        order.orderNumber + ' · ' + t(
+          'CẢNH BÁO: Có xưởng đã báo KHÔNG thể thu hồi kiện hàng! Vẫn ghi đè duyệt hủy và bỏ qua hoàn kho cho xưởng đó?',
+          'WARNING: A workshop reported goods CANNOT be recalled! Override approval and skip restocking for that workshop?'
+        )
+      );
+      if (!overrideUnrecalled) return;
+    }
     try {
       const result = await apiRequest('/api/orders/' + order._id + '/cancel', {
-        method:'POST',
-        body:{ reason, expectedStatus:order.status, inventoryConfirmed:checkStock,
-          ...(pending && { decision: decline ? 'decline' : 'approve', requestedAt: order.cancellation.requestedAt }) }
+        method: 'POST',
+        body: {
+          reason,
+          expectedStatus: order.status,
+          inventoryConfirmed: checkStock,
+          ...(overrideUnrecalled ? { overrideUnrecalled: true } : {}),
+          ...(pending && { decision: decline ? 'decline' : 'approve', requestedAt: order.cancellation.requestedAt })
+        }
       });
       showToast(
         decline
@@ -222,7 +242,7 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                 const docNum = o.documentNumber || `INV-${o.orderNumber.replace(/^VB-/, '')}`;
                 const isTerminal = !o.allowedNext?.length;
                 const canCancel = Boolean(o.cancellationMode);
-                const docPending = ['pending','failed'].includes(o.postCheckout?.documentStatus);
+                const docPending = !o.documentNumber || ['pending', 'failed'].includes(o.postCheckout?.documentStatus);
                 const wp = o.workshopProgress;
                 const badgeCls = STATUS_BADGE_CLASSES[o.status] || 'bg-slate-100 text-slate-700';
                 return (
@@ -230,6 +250,13 @@ export default function OperatorPortalPage({ customsOnly = false }) {
                     <td role="cell" className="portal-record-primary p-3">
                       <div className="font-mono font-semibold text-slate-900">{o.orderNumber}</div>
                       <div className="text-slate-500">{o.buyerName}</div>
+                      {o.trackingNumber && <div className="font-mono text-[11px] text-slate-600">AWB {o.trackingNumber}</div>}
+                      {o.giftWrap && (
+                        <div className="mt-0.5 inline-block rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                          {t('Gói quà', 'Gift wrap')}{o.giftMessage ? ` · “${o.giftMessage}”` : ''}
+                        </div>
+                      )}
+                      {o.orderNote && <div className="max-w-56 whitespace-normal break-words text-[11px] italic text-slate-600">{t('Ghi chú', 'Note')}: {o.orderNote}</div>}
                     </td>
                     <td role="cell" className="p-3">
                       <span className="portal-record-label">{t('Tuyến / Hãng vận chuyển', 'Route / Carrier')}</span>
@@ -355,6 +382,11 @@ export default function OperatorPortalPage({ customsOnly = false }) {
               <div className="sm:col-span-2">
                 <label htmlFor="shipment-location" className="block text-xs font-bold mb-1">{t('Vị trí hiện tại', 'Current location')}</label>
                 <input id="shipment-location" value={detailForm.location} onChange={(e) => setDetailForm({ ...detailForm, location: e.target.value })} placeholder={t('VD: Tan Son Nhat Customs / Narita Hub', 'e.g. Tan Son Nhat Customs / Narita Hub')} className="w-full border rounded-xl px-3 py-2" />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="shipment-tracking" className="block text-xs font-bold mb-1">{t('Mã vận đơn / AWB (tùy chọn)', 'Tracking / AWB number (optional)')}</label>
+                <input id="shipment-tracking" maxLength={80} value={detailForm.trackingNumber} onChange={(e) => setDetailForm({ ...detailForm, trackingNumber: e.target.value })} placeholder={t('VD: EE123456789VN', 'e.g. EE123456789VN')} className="w-full border rounded-xl px-3 py-2 font-mono" />
+                <p className="mt-1 text-[11px] text-slate-500">{t('Người mua sẽ thấy mã này tại trang theo dõi đơn.', 'Buyers see this number on their order tracking page.')}</p>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="shipment-note" className="block text-xs font-bold mb-1">{t('Ghi chú vận hành', 'Operational note')}</label>

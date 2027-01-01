@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
+import mongoose from 'mongoose';
 import Order from '../models/Order.js';
+import CountryConfig from '../models/CountryConfig.js';
 import {getRefundedCentsByOrderIds, toCents, fromCents} from '../services/settlementService.js';
 import express from 'express';
 import AffiliatePartner from '../models/AffiliatePartner.js';
@@ -11,9 +13,22 @@ import { emitRealtime } from '../services/realtimeService.js';
 const router = express.Router();
 const FRAUD_WINDOW_MS = 10 * 60 * 1000;
 const FRAUD_CLICK_THRESHOLD = 5;
+const DEDUPE_CLICK_WINDOW_MS = 60 * 1000;
+const ALLOWED_CHANNELS = new Set(['youtube', 'instagram', 'tiktok', 'pinterest', 'blog', 'social']);
 
 function hashIp(ip) {
   return crypto.createHash('sha256').update(String(ip || 'unknown')).digest('hex').slice(0, 24);
+}
+
+function parseCommissionRate(raw) {
+  if (raw === '' || raw === null || raw === undefined || typeof raw === 'boolean') {
+    return { error: 'Commission rate must be a number between 0.01 (1%) and 0.50 (50%).' };
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0.01 || n > 0.5) {
+    return { error: 'Commission rate must be a number between 0.01 (1%) and 0.50 (50%).' };
+  }
+  return { value: Number(n.toFixed(4)) };
 }
 
 // Public referral click tracking with anti-click-fraud detection
@@ -28,6 +43,25 @@ router.post('/track', async (req, res) => {
     }
 
     const ipHash = hashIp(req.ip);
+    const sessionId = String(req.body.sessionId || 'anon').trim().slice(0, 80) || 'anon';
+    if (sessionId !== 'anon') {
+      const dupWindowStart = new Date(Date.now() - DEDUPE_CLICK_WINDOW_MS);
+      const duplicate = await AffiliateClick.findOne({
+        partnerCode: code,
+        sessionId,
+        createdAt: { $gte: dupWindowStart }
+      }).lean();
+      if (duplicate) {
+        return res.status(200).json({
+          ok: true,
+          deduplicated: true,
+          clickId: duplicate._id,
+          partnerCode: code,
+          isSuspicious: duplicate.isSuspicious
+        });
+      }
+    }
+
     const windowStart = new Date(Date.now() - FRAUD_WINDOW_MS);
     const recentClicks = await AffiliateClick.countDocuments({
       partnerCode: code,
@@ -39,7 +73,7 @@ router.post('/track', async (req, res) => {
     const click = await AffiliateClick.create({
       partnerCode: code,
       ipHash,
-      sessionId: String(req.body.sessionId || 'anon').slice(0, 80),
+      sessionId,
       landingPath: String(req.body.landingPath || '/').slice(0, 200),
       isSuspicious
     });
@@ -83,7 +117,7 @@ router.get('/', requireAuth, requireRoles('admin'), async (_req, res) => {
       AffiliateClick.find().sort({ createdAt: -1 }).limit(30).lean()
     ]);
 
-    // Keep historical gross counters, derive eligible credits from the refund ledger.
+    // Keep historical gross counters, derive eligible credits from the refund ledger (reversing cancelled and lost orders).
     const credited = await Order.find({affiliateCode:{$gt:''}, 'postCheckout.affiliateRecorded':true})
       .select('status subtotalUSD totalUSD affiliateCode affiliateCommissionUSD').lean();
     const refunds = await getRefundedCentsByOrderIds(credited.map(o => o._id));
@@ -94,7 +128,7 @@ router.get('/', requireAuth, requireRoles('admin'), async (_req, res) => {
     for (const o of credited) {
       const p = byCode.get(o.affiliateCode);
       if (!p) continue;
-      const ratio = o.status === 'cancelled' ? 1 :
+      const ratio = ['cancelled', 'lost'].includes(o.status) ? 1 :
         Math.min(1, (refunds.get(String(o._id)) || 0) / Math.max(1,toCents(o.totalUSD)));
       if (ratio === 1) p.conversions = Math.max(0, p.conversions - 1);
       p.revenueUSD = fromCents(Math.max(0,toCents(p.revenueUSD) - Math.round(toCents(o.subtotalUSD)*ratio)));
@@ -128,12 +162,24 @@ router.post('/', requireAuth, requireRoles('admin'), async (req, res) => {
     if (!code || !name) {
       return res.status(400).json({ message: 'Partner code and name are required.' });
     }
+    const channel = String(req.body.channel || 'social').trim().toLowerCase();
+    if (!ALLOWED_CHANNELS.has(channel)) {
+      return res.status(400).json({ message: `Invalid channel: ${channel}` });
+    }
+    const rateRes = parseCommissionRate(req.body.commissionRate ?? 0.08);
+    if (rateRes.error) return res.status(400).json({ message: rateRes.error });
+
+    const country = String(req.body.country || 'US').toUpperCase().trim();
+    if (!(await CountryConfig.exists({ code: country }))) {
+      return res.status(400).json({ message: `Unsupported country code: ${country}` });
+    }
+
     const partner = await AffiliatePartner.create({
       code,
       name,
-      channel: req.body.channel || 'social',
-      country: String(req.body.country || 'US').toUpperCase(),
-      commissionRate: Math.min(0.5, Math.max(0.01, Number(req.body.commissionRate ?? 0.08)))
+      channel,
+      country,
+      commissionRate: rateRes.value
     });
     await recordAudit({
       action: 'AFFILIATE_PARTNER_CREATED',
@@ -146,6 +192,12 @@ router.post('/', requireAuth, requireRoles('admin'), async (req, res) => {
     });
     res.status(201).json({ partner });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({
+        error: 'DUPLICATE_AFFILIATE',
+        message: 'Mã đối tác Affiliate đã tồn tại / Affiliate code already exists.'
+      });
+    }
     res.status(400).json({ message: err.message });
   }
 });
@@ -153,19 +205,52 @@ router.post('/', requireAuth, requireRoles('admin'), async (req, res) => {
 // Admin: update partner status / commission
 router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Affiliate partner not found.' });
+    }
     const patch = {};
     if (req.body.isActive !== undefined) patch.isActive = Boolean(req.body.isActive);
     if (req.body.commissionRate !== undefined) {
-      patch.commissionRate = Math.min(0.5, Math.max(0.01, Number(req.body.commissionRate)));
+      const rateRes = parseCommissionRate(req.body.commissionRate);
+      if (rateRes.error) return res.status(400).json({ message: rateRes.error });
+      patch.commissionRate = rateRes.value;
     }
-    if (req.body.name) patch.name = String(req.body.name).trim();
-    if (req.body.channel) patch.channel = String(req.body.channel).trim();
+    if (req.body.name !== undefined) {
+      const cleanName = String(req.body.name || '').trim();
+      if (!cleanName) return res.status(400).json({ message: 'Partner name cannot be empty.' });
+      patch.name = cleanName;
+    }
+    if (req.body.channel !== undefined) {
+      const ch = String(req.body.channel || '').trim().toLowerCase();
+      if (!ALLOWED_CHANNELS.has(ch)) return res.status(400).json({ message: `Invalid channel: ${ch}` });
+      patch.channel = ch;
+    }
 
-    const partner = await AffiliatePartner.findByIdAndUpdate(req.params.id, patch, { new: true });
+    const partner = await AffiliatePartner.findByIdAndUpdate(
+      req.params.id,
+      { $set: patch },
+      { new: true, runValidators: true }
+    );
     if (!partner) return res.status(404).json({ message: 'Affiliate partner not found.' });
+
+    await recordAudit({
+      action: 'AFFILIATE_PARTNER_UPDATED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      country: partner.country,
+      resource: partner.code,
+      details: patch
+    });
 
     res.json({ partner });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({
+        error: 'DUPLICATE_AFFILIATE',
+        message: 'Mã đối tác Affiliate đã tồn tại / Affiliate code already exists.'
+      });
+    }
     res.status(400).json({ message: err.message });
   }
 });

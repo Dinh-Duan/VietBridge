@@ -2,8 +2,20 @@ import mongoose from 'mongoose';
 
 const tierPricingSchema = new mongoose.Schema(
   {
-    minQty: { type: Number, required: true },
-    priceUSD: { type: Number, required: true }
+    minQty: { type: Number, required: true, min: 2 },
+    priceUSD: { type: Number, required: true, min: 0.01 }
+  },
+  { _id: false }
+);
+
+const variantSchema = new mongoose.Schema(
+  {
+    sku: { type: String, required: true, uppercase: true, trim: true },
+    labelEn: { type: String, required: true, trim: true },
+    labelVi: { type: String, required: true, trim: true },
+    priceUSD: { type: Number, required: true, min: 1 },
+    stock: { type: Number, required: true, default: 20, min: 0, validate: Number.isSafeInteger },
+    weightKg: { type: Number, required: true, min: 0.01 }
   },
   { _id: false }
 );
@@ -35,12 +47,14 @@ const productSchema = new mongoose.Schema(
     sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     sellerName: { type: String, required: true },
     priceUSD: { type: Number, required: true, min: 1 },
+    compareAtPriceUSD: { type: Number, default: null, min: 0 },
     tierPricing: { type: [tierPricingSchema], default: [] },
-    weightKg: { type: Number, required: true, min: 0.05 },
+    variants: { type: [variantSchema], default: [] },
+    weightKg: { type: Number, required: true, min: 0.01 },
     dimensionsCm: {
-      length: { type: Number, required: true },
-      width: { type: Number, required: true },
-      height: { type: Number, required: true }
+      length: { type: Number, required: true, min: 1 },
+      width: { type: Number, required: true, min: 1 },
+      height: { type: Number, required: true, min: 1 }
     },
     restoredOrders: { type: [mongoose.Schema.Types.ObjectId], select: false, default: undefined },
     stock: { type: Number, required: true, default: 50, min: 0, validate: Number.isSafeInteger },

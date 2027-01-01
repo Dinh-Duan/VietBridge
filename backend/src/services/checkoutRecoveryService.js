@@ -432,12 +432,13 @@ export async function completeOrderPostActions(orderId, { actor = null, ip = '12
         const docText = customsDoc
           ? `Hóa đơn ${customsDoc.docNumber} đã được ký số RSA-2048.`
           : 'Chứng từ hải quan đang được hệ thống hoàn tất tự động.';
+        const buyerLang = order.postCheckout?.language === 'vi' ? 'vi' : 'en';
         const notifDoc = await createNotification({
           userId: order.userId,
           type: 'order',
           title: `Đặt hàng thành công: ${order.orderNumber}`,
           message: `${docText} Dự kiến giao tới ${order.destinationCountry}.`,
-          link: `/vi/orders?order=${order.orderNumber}`,
+          link: `/${buyerLang}/orders?order=${order.orderNumber}`,
           dedupeKey: `order-placed:${order.orderNumber}`,
           simulateWriteError: activeFailStage === 'notification_db_null'
         });
@@ -453,6 +454,19 @@ export async function completeOrderPostActions(orderId, { actor = null, ip = '12
         await Order.updateOne(
           { _id: order._id, status: { $ne: 'cancelled' } },
           { $set: { 'postCheckout.notificationSent': true } }
+        );
+
+        // Best-effort new-order notification to each involved workshop
+        const sellerIds = [...new Set((order.items || []).map((it) => String(it.sellerId)).filter(Boolean))];
+        await Promise.allSettled(
+          sellerIds.map((sid) => createNotification({
+            userId: sid,
+            type: 'order',
+            title: `Đơn hàng mới · ${order.orderNumber}`,
+            message: `Có đơn xuất khẩu mới đi ${order.destinationCountry}. Vui lòng kiểm tra và đóng gói.`,
+            link: '/seller/orders',
+            dedupeKey: `order-placed-seller:${order.orderNumber}:${sid}`
+          }))
         );
 
         // Separate Socket.IO broadcast so realtime errors never un-mark persisted notification
@@ -516,6 +530,7 @@ export async function recoverPendingPostCheckoutOrders(limit = 20) {
     status: { $ne: 'cancelled' },
     cancelledAt: null,
     'postCheckout.lastAttemptAt': { $ne: null },
+    'postCheckout.retryCount': { $lt: 10 },
     $or: [
       { 'postCheckout.documentStatus': { $in: ['pending', 'failed'] } },
       { 'postCheckout.emailStatus': { $in: ['pending', 'failed'] } },

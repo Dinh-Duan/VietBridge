@@ -1,6 +1,8 @@
 import express from 'express';
 import { cancellationMode, cancellationTransition, deliverCancellationNotice, finishCancellation, nextShipmentStatuses, refundedCents } from '../services/orderLifecycle.js';
-import { getRefundedCentsByOrderIds, toCents, fromCents } from '../services/settlementService.js';
+import { computeOrderWorkshopSettlement, getRefundedCentsByOrderIds, getReturnBreakdownByOrderIds, toCents, fromCents } from '../services/settlementService.js';
+import ReturnRequest from '../models/ReturnRequest.js';
+import User from '../models/User.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Voucher from '../models/Voucher.js';
@@ -145,8 +147,7 @@ router.post('/prepare-payment', requireAuth, requireRoles('customer'), async (re
       timestamp
     });
 
-    const fx = await getExchangeRates();
-    const amountVND = quote.pricing.totalUSD * (fx.rates.VND || 25450);
+    const amountVND = quote.pricing.totalUSD * (quote.pricing.vndRate || 25450);
     const vietQr = buildVietQrData({ amountVND, orderRef });
 
     res.json({
@@ -158,6 +159,9 @@ router.post('/prepare-payment', requireAuth, requireRoles('customer'), async (re
       vietQr
     });
   } catch (err) {
+    if (err.code === 'INSUFFICIENT_STOCK') {
+      return res.status(400).json({ error: 'INSUFFICIENT_STOCK', message: err.message, stockIssue: err.stockIssue });
+    }
     res.status(400).json({ message: err.message });
   }
 });
@@ -247,6 +251,13 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       buyerId: req.user._id
     });
 
+    if (voucherCode && voucherCode.trim() && ['EXHAUSTED', 'PER_USER_LIMIT'].includes(quote.voucherRejectedReason)) {
+      return res.status(400).json({
+        error: 'VOUCHER_EXHAUSTED',
+        message: 'Mã ưu đãi đã hết lượt sử dụng. Vui lòng cập nhật lại đơn hàng.'
+      });
+    }
+
     const authoritativeTotal = quote.pricing.totalUSD;
 
     // 2. Mandatory Payment Integrity & HMAC Verification (Blocks unsigned or tampered payloads!)
@@ -315,22 +326,51 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
     const address = deliveryAddress(shippingAddress, req.user, quote.country.code);
     if (!address) return res.status(400).json({message:'Vui lòng xác nhận đầy đủ địa chỉ đúng quốc gia nhận hàng.'});
 
-    // 3. Atomic stock deduction with compensating rollback on failure
+    // 3. Atomic stock deduction (variant-aware) with compensating rollback on failure
     for (const item of quote.items) {
-      const updated = await Product.updateOne(
-        { _id: item.productId, isActive:true, stock: { $gte: item.qty } },
-        { $inc: { stock: -item.qty, __v: 1 } }
-      );
+      const hasVariant = Boolean(item.variantSku);
+      const updated = hasVariant
+        ? await Product.updateOne(
+            {
+              _id: item.productId,
+              isActive: true,
+              variants: { $elemMatch: { sku: item.variantSku, stock: { $gte: item.qty } } }
+            },
+            { $inc: { 'variants.$.stock': -item.qty, __v: 1 } }
+          )
+        : await Product.updateOne(
+            { _id: item.productId, isActive: true, stock: { $gte: item.qty } },
+            { $inc: { stock: -item.qty, __v: 1 } }
+          );
       if (updated.modifiedCount === 0) {
         if (deductedItems.length > 0) {
           await Promise.all(
-            deductedItems.map((d) => Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } }))
+            deductedItems.map((d) =>
+              d.variantSku
+                ? Product.updateOne(
+                    { _id: d.productId, 'variants.sku': d.variantSku },
+                    { $inc: { 'variants.$.stock': d.qty, __v: 1 } }
+                  )
+                : Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } })
+            )
           );
           deductedItems.length = 0;
         }
+        // Handle idempotent retry race on the last unit(s) in stock
+        if (idempotencyKey) {
+          const existingOrder = await Order.findOne({ userId: req.user._id, idempotencyKey }).lean();
+          if (existingOrder) {
+            const replayPayload = await buildReplayResponse(existingOrder, {
+              actor: req.user,
+              ip: req.ip,
+              failStage
+            });
+            return res.status(200).json(replayPayload);
+          }
+        }
         return res.status(400).json({ error: 'INSUFFICIENT_STOCK', message: `Insufficient stock for ${item.nameEn}` });
       }
-      deductedItems.push({ productId: item.productId, qty: item.qty });
+      deductedItems.push({ productId: item.productId, variantSku: item.variantSku || '', qty: item.qty });
     }
 
     if (quote.appliedVoucher?.code) {
@@ -361,7 +401,9 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       const affiliatePartner = await AffiliatePartner.findOne({ code: normalizedRef, isActive: true }).lean();
       if (affiliatePartner) {
         resolvedAffiliateCode = affiliatePartner.code;
-        affiliateCommissionUSD = Number((quote.pricing.subtotalUSD * affiliatePartner.commissionRate).toFixed(2));
+        const merchDiscountUSD = quote.appliedVoucher?.discountType === 'free_shipping' ? 0 : quote.pricing.discountUSD;
+        const commissionBaseUSD = Math.max(0, Number((quote.pricing.subtotalUSD - merchDiscountUSD).toFixed(2)));
+        affiliateCommissionUSD = Number((commissionBaseUSD * affiliatePartner.commissionRate).toFixed(2));
       }
     }
 
@@ -382,6 +424,9 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       incoterms,
       carrier: quote.selectedCarrier.code,
       carrierName: quote.selectedCarrier.name,
+      orderNote: String(req.body.orderNote || '').trim().slice(0, 500),
+      giftWrap: Boolean(req.body.giftWrap),
+      giftMessage: req.body.giftWrap ? String(req.body.giftMessage || '').trim().slice(0, 300) : '',
       actualWeightKg: quote.weight.actualWeightKg,
       volumetricWeightKg: quote.weight.volumetricWeightKg,
       chargeableWeightKg: quote.weight.billedWeightKg,
@@ -446,7 +491,14 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
   } catch (err) {
     if (deductedItems.length > 0 && !createdOrder) {
       await Promise.all(
-        deductedItems.map((d) => Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } }))
+        deductedItems.map((d) =>
+          d.variantSku
+            ? Product.updateOne(
+                { _id: d.productId, 'variants.sku': d.variantSku },
+                { $inc: { 'variants.$.stock': d.qty, __v: 1 } }
+              )
+            : Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } })
+        )
       ).catch(() => {});
     }
     if (voucherIncremented && !createdOrder) {
@@ -500,7 +552,10 @@ router.post('/:id/retry-post-actions', requireAuth, requireRoles('customer', 'op
         message: 'Đơn hàng đã bị hủy, không thể chạy lại xử lý sau thanh toán.'
       });
     }
-    return res.json(result);
+    return res.json({
+      ...result,
+      order: result.order ? { ...result.order, cancellationMode: cancellationMode(result.order) } : result.order
+    });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
@@ -553,8 +608,9 @@ router.post('/track', async (req, res) => {
       return res.status(404).json({ message: 'No shipment matches that order number and verification detail.' });
     }
 
+    const normPostal = (v) => String(v || '').replace(/[\s-]+/g, '').toLowerCase();
     const emailMatch = String(order.buyerEmail || '').trim().toLowerCase() === verifier;
-    const postalMatch = String(order.shippingAddress?.postalCode || '').trim().toLowerCase() === verifier;
+    const postalMatch = normPostal(order.shippingAddress?.postalCode) === normPostal(verifier);
     if (!emailMatch && !postalMatch) {
       return res.status(404).json({ message: 'No shipment matches that order number and verification detail.' });
     }
@@ -566,6 +622,9 @@ router.post('/track', async (req, res) => {
         destinationCountry: order.destinationCountry,
         carrier: order.carrier,
         carrierName: order.carrierName,
+        trackingNumber: order.trackingNumber || '',
+        orderNote: order.orderNote || '',
+        giftWrap: Boolean(order.giftWrap),
         incoterms: order.incoterms,
         createdAt: order.createdAt,
         customsHours: order.customsHours,
@@ -592,12 +651,23 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
     const orders = await Order.find({ 'items.sellerId': req.user._id }).sort({ createdAt: -1 }).lean();
     const mySellerId = String(req.user._id);
 
-    const refunds = await getRefundedCentsByOrderIds(orders.map(o=>o._id));
+    const { refundedCentsMap, attributionByOrder, openDisputeByOrder } = await getReturnBreakdownByOrderIds(orders.map((o) => o._id));
     const scoped = orders.map((o) => {
+      const orderKey = String(o._id);
       const sellerItems = o.items.filter((i) => String(i.sellerId) === mySellerId);
-      const sellerRevenueUSD = Number(
+      const grossRevenueUSD = Number(
         sellerItems.reduce((sum, i) => sum + Number(i.lineTotalUSD || 0), 0).toFixed(2)
       );
+      const orderRefundedCents = refundedCentsMap.get(orderKey) || 0;
+      const settlement = computeOrderWorkshopSettlement(o, orderRefundedCents, attributionByOrder.get(orderKey) || null);
+      const w = settlement.workshops.get(mySellerId);
+      const sellerRevenueUSD = o.status === 'cancelled'
+        ? 0
+        : w
+          ? fromCents(Math.max(0, w.grossCents - Math.round((w.grossCents * w.refundedDeductionCents) / Math.max(1, w.netBeforeRefundCents))))
+          : grossRevenueUSD;
+      const openInfo = openDisputeByOrder.get(orderKey);
+      const hasOpenReturn = Boolean(openInfo && (openInfo.claimedSellerIds.size === 0 || openInfo.claimedSellerIds.has(mySellerId)));
       const progress = getWorkshopProgress(o);
       const sellerReady = progress.readySellerIds.includes(mySellerId);
       return {
@@ -612,10 +682,20 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
         status: o.status,
         createdAt: o.createdAt,
         sellerItems,
-        sellerRevenueUSD: o.status === 'cancelled' ? 0 : Number((sellerRevenueUSD * (1 - Math.min(1,(refunds.get(String(o._id)) || 0) / Math.max(1,toCents(o.totalUSD))))).toFixed(2)),
+        grossRevenueUSD,
+        refundedDeductionUSD: w ? fromCents(w.refundedDeductionCents) : 0,
+        refundStatus: w ? w.refundStatus : 'none',
+        hasOpenReturn,
+        openReturnStatus: hasOpenReturn ? openInfo.status : null,
+        openReturnCount: hasOpenReturn ? openInfo.count : 0,
+        sellerRevenueUSD,
         cancellationPending: o.cancellation?.state === 'requested',
         recallRequestedAt: o.cancellation?.requestedAt,
-        canRecall: o.cancellation?.recallResponses?.find(r => String(r.sellerId) === mySellerId)?.canRecall,
+        canRecall: o.cancellation?.recallResponses?.find((r) => String(r.sellerId) === mySellerId)?.canRecall,
+        orderNote: o.orderNote || '',
+        giftWrap: Boolean(o.giftWrap),
+        giftMessage: o.giftMessage || '',
+        trackingNumber: o.trackingNumber || '',
         sellerReady,
         readyWorkshopsCount: progress.readyCount,
         totalWorkshopsCount: progress.totalWorkshops
@@ -625,7 +705,7 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
     const countrySummary = {};
     let totalSellerRevenueUSD = 0;
     for (const s of scoped) {
-      if (s.status === 'cancelled') continue;
+      if (s.status === 'cancelled' || s.status === 'lost') continue;
       totalSellerRevenueUSD += s.sellerRevenueUSD;
       countrySummary[s.destinationCountry] =
         (countrySummary[s.destinationCountry] || 0) + s.sellerRevenueUSD;
@@ -668,6 +748,25 @@ router.patch('/:id/recall', requireAuth, requireRoles('seller'), async (req, res
         'cancellation.state': 'requested', 'cancellation.requestedAt': new Date(requestedAt)
       }, { $set: { 'cancellation.recallResponses': responses } }, { runValidators: true });
       if (!result.matchedCount) return res.status(409).json({ message: 'Yêu cầu hủy đã thay đổi. Vui lòng tải lại đơn.' });
+      await recordAudit({
+        action: 'ORDER_RECALL_RESPONDED',
+        severity: canRecall ? 'info' : 'warn',
+        actor: req.user,
+        ip: req.ip,
+        country: 'VN',
+        resource: current.orderNumber,
+        details: { canRecall }
+      });
+      const opsUsers = await User.find({ role: 'operator', isActive: true }).select('_id').lean();
+      await Promise.allSettled(
+        opsUsers.map((op) => createNotification({
+          userId: op._id,
+          type: 'order',
+          title: `Phản hồi thu hồi · ${current.orderNumber}`,
+          message: `${req.user.shopName || req.user.name}: ${canRecall ? 'Có thể thu hồi kiện hàng' : 'KHÔNG thể thu hồi kiện hàng'}.`,
+          link: '/operator'
+        }))
+      );
       res.json({ canRecall });
     });
   } catch (err) {
@@ -779,6 +878,8 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
           }
         });
 
+        const buyerUser = await User.findById(updated.userId).select('preferredLang').lean();
+        const buyerLang = buyerUser?.preferredLang === 'en' ? 'en' : 'vi';
         await createNotification({
           userId: updated.userId,
           type: 'order',
@@ -788,7 +889,7 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
           message: allReady
             ? `${workshopName} đã hoàn tất đóng gói và sẵn sàng bàn giao hãng vận chuyển.`
             : `${workshopName} đã bàn giao phần hàng của xưởng (${finalProgress.readyCount}/${finalProgress.totalWorkshops} xưởng hoàn tất).`,
-          link: `/vi/orders?order=${updated.orderNumber}`
+          link: `/${buyerLang}/orders?order=${updated.orderNumber}`
         });
 
         return res.json({
@@ -925,15 +1026,32 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
         });
       }
 
-      const refunded = status === 'lost' ? await refundedCents(current._id) : 0;
+      const refunded = await refundedCents(current._id);
       if (!nextShipmentStatuses(current, progress.allReady, refunded).includes(status) ||
           (req.body.expectedStatus && req.body.expectedStatus !== previousStatus)) {
-        return res.status(400).json({error:'INVALID_STATUS_TRANSITION', message:'Không thể chuyển tới mốc này. Kiểm tra bàn giao, chứng từ và trạng thái mới nhất.'});
+        return res.status(400).json({ error: 'INVALID_STATUS_TRANSITION', message: 'Không thể chuyển tới mốc này. Kiểm tra bàn giao, chứng từ và trạng thái mới nhất.' });
       }
-      if (status === 'lost' && !note?.trim()) return res.status(400).json({message:'Cần ghi lý do thất lạc.'});
-      const changes = { status };
-      if (customsHours !== undefined && customsHours !== '') changes.customsHours = Math.max(0, Number(customsHours));
-      if (transitHours !== undefined && transitHours !== '') changes.transitHours = Math.max(0, Number(transitHours));
+      if (status === 'delivered' && await ReturnRequest.exists({ orderId: current._id, status: { $in: ['pending', 'approved'] } })) {
+        return res.status(409).json({
+          error: 'ACTIVE_RETURN_EXISTS',
+          message: 'Không thể xác nhận đã giao khi đơn hàng còn khiếu nại/đổi trả chưa giải quyết.'
+        });
+      }
+      if (status === 'lost' && !note?.trim()) return res.status(400).json({ message: 'Cần ghi lý do thất lạc.' });
+      const changes = { status, ...(status === 'delivered' ? { deliveredAt: new Date() } : {}) };
+      if (typeof req.body.trackingNumber === 'string' && req.body.trackingNumber.trim()) {
+        changes.trackingNumber = req.body.trackingNumber.trim().slice(0, 80);
+      }
+      if (customsHours !== undefined && customsHours !== '') {
+        const ch = Number(customsHours);
+        if (!Number.isFinite(ch) || ch < 0) return res.status(400).json({ message: 'Số giờ thông quan không hợp lệ.' });
+        changes.customsHours = ch;
+      }
+      if (transitHours !== undefined && transitHours !== '') {
+        const th = Number(transitHours);
+        if (!Number.isFinite(th) || th < 0) return res.status(400).json({ message: 'Số giờ vận chuyển không hợp lệ.' });
+        changes.transitHours = th;
+      }
 
       const order = await writeShipmentTransition(
         current, changes, location || 'VietBridge Export Hub / Customs',
@@ -952,13 +1070,29 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
         actor: req.user, ip: req.ip, country: order.destinationCountry, resource: order.orderNumber,
         details: { previousStatus, status, customsHours: order.customsHours, transitHours: order.transitHours }
       });
-      await createNotification({
-        userId: order.userId,
-        type: 'order',
-        title: 'Cập nhật đơn ' + order.orderNumber + ': ' + order.status,
-        message: note || 'Cập nhật hành trình tại ' + (location || 'VietBridge Hub'),
-        link: `/vi/orders?order=${order.orderNumber}`
-      });
+      const buyer = await User.findById(order.userId).select('preferredLang').lean();
+      const buyerLang = buyer?.preferredLang === 'en' ? 'en' : 'vi';
+      const sellerIds = [...new Set(order.items.map((it) => String(it.sellerId)))];
+      await Promise.allSettled([
+        createNotification({
+          userId: order.userId,
+          type: 'order',
+          title: 'Cập nhật đơn ' + order.orderNumber + ': ' + order.status,
+          message: note || 'Cập nhật hành trình tại ' + (location || 'VietBridge Hub'),
+          link: `/${buyerLang}/orders?order=${order.orderNumber}`
+        }),
+        ...(status === 'delivered' || status === 'lost'
+          ? sellerIds.map((sid) => createNotification({
+              userId: sid,
+              type: 'order',
+              title: status === 'delivered' ? `Đã giao hàng · ${order.orderNumber}` : `Kiện hàng thất lạc · ${order.orderNumber}`,
+              message: status === 'delivered'
+                ? 'Khách đã nhận hàng. Doanh thu xưởng đã chuyển sang quyết toán.'
+                : 'Vận hành đã đánh dấu kiện hàng thất lạc.',
+              link: status === 'delivered' ? '/seller/finance' : '/seller/orders'
+            }))
+          : [])
+      ]);
       res.json({ order });
     });
   } catch (err) {
@@ -979,9 +1113,15 @@ router.post('/:id/confirm-delivery', requireAuth, requireRoles('customer'), asyn
           message: `Cannot confirm delivery when order status is "${current.status}".`
         });
       }
+      if (await ReturnRequest.exists({ orderId: current._id, status: { $in: ['pending', 'approved'] } })) {
+        return res.status(409).json({
+          error: 'ACTIVE_RETURN_EXISTS',
+          message: 'Cannot confirm delivery while an open return or shipment claim exists.'
+        });
+      }
 
       const order = await writeShipmentTransition(
-        current, { status: 'delivered' }, current.shippingAddress?.city || current.destinationCountry,
+        current, { status: 'delivered', deliveredAt: new Date() }, current.shippingAddress?.city || current.destinationCountry,
         'Buyer confirmed parcel delivery'
       );
       if (!order) {
@@ -999,6 +1139,16 @@ router.post('/:id/confirm-delivery', requireAuth, requireRoles('customer'), asyn
         resource: order.orderNumber,
         details: { transitHours: order.transitHours }
       });
+      const sellerIds = [...new Set(order.items.map((it) => String(it.sellerId)))];
+      await Promise.allSettled(
+        sellerIds.map((sid) => createNotification({
+          userId: sid,
+          type: 'order',
+          title: `Đã giao hàng · ${order.orderNumber}`,
+          message: 'Khách đã xác nhận nhận hàng. Doanh thu xưởng đã chuyển sang quyết toán.',
+          link: '/seller/finance'
+        }))
+      );
       res.json({ order });
     });
   } catch (err) {
@@ -1019,7 +1169,10 @@ async function cancelOrder(req, res) {
     try {
       order = await cancellationTransition(current, req.user, body);
     } catch (err) {
-      return res.status(400).json({error: 'INVALID_CANCELLATION_STATE', message: err.message});
+      return res.status(err.statusCode || 400).json({
+        error: err.code || 'INVALID_CANCELLATION_STATE',
+        message: err.message
+      });
     }
     if (!order) return res.status(409).json({message:'Order changed. Reload before proceeding.'});
     const cancelled = order.status === 'cancelled';

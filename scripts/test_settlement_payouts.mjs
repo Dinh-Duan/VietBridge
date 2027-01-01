@@ -308,13 +308,25 @@ async function main() {
   const overAmt = await req(`/api/returns/${claimId}`, { method: 'PATCH', body: { status: 'refunded', refundedAmountUSD: Number((created.totalUSD + 10).toFixed(2)) } }, adminCookie);
   assert(badAmt.status === 400 && overAmt.status === 400, 'Invalid/over-requested refundedAmountUSD rejected (400)');
 
-  // Now create a payout for FULL availableBalance, approve it, THEN issue a partial refund BEFORE marking paid!
+  // Dispute hold blocks requesting full available balance while return claim is approved,
+  // unless an explicit safe withdrawal <= safeWithdrawableUSD is requested.
   const fullPayoutAmt = finAfterApproveClaim.availableBalanceUSD;
-  const fullPayout = await req('/api/payouts/seller/request', {
+  const blockedDuringDispute = await req('/api/payouts/seller/request', {
     method: 'POST',
     body: { amountUSD: fullPayoutAmt, bankName: 'BIDV', accountNo: '21510002222', accountHolder: 'HTX MAY TRE' }
   }, sellerCookie);
-  assert(fullPayout.status === 201, `Seller requested full available balance ($${fullPayoutAmt})`);
+  assert(
+    blockedDuringDispute.status === 400 && blockedDuringDispute.data.error === 'DISPUTE_HOLD_EXCEEDED',
+    `Dispute hold blocks withdrawing full $${fullPayoutAmt} while return claim is open (400 DISPUTE_HOLD_EXCEEDED)`
+  );
+
+  // Request safeWithdrawableUSD (which excludes the open dispute hold) and approve it
+  const safePayoutAmt = finAfterApproveClaim.safeWithdrawableUSD;
+  const fullPayout = await req('/api/payouts/seller/request', {
+    method: 'POST',
+    body: { amountUSD: safePayoutAmt, bankName: 'BIDV', accountNo: '21510002222', accountHolder: 'HTX MAY TRE' }
+  }, sellerCookie);
+  assert(fullPayout.status === 201, `Seller requested safe withdrawable balance ($${safePayoutAmt})`);
   const fullPayoutId = fullPayout.data.payout._id;
   await req(`/api/payouts/${fullPayoutId}`, { method: 'PATCH', body: { status: 'approved', resolutionNote: 'Approved prior to refund' } }, adminCookie);
 
@@ -333,25 +345,16 @@ async function main() {
   const refAgain = await req(`/api/returns/${claimId}`, { method: 'PATCH', body: { status: 'rejected' } }, adminCookie);
   assert(refAgain.status === 400 && refAgain.data.error === 'INVALID_RETURN_STATE', 'Terminal refunded return claim rejects further mutation (400)');
 
-  // Admin trying to mark fullPayout as paid AFTER refund reduced balance -> BLOCKED!
-  const blockedPaid = await req(`/api/payouts/${fullPayoutId}`, {
-    method: 'PATCH',
-    body: { status: 'paid', resolutionNote: 'Attempt pay after refund' }
-  }, adminCookie);
-  assert(
-    blockedPaid.status === 400 && blockedPaid.data.error === 'INSUFFICIENT_BALANCE_AFTER_REFUND',
-    'Marking approved payout paid after refund drops balance is blocked (400 INSUFFICIENT_BALANCE_AFTER_REFUND)'
-  );
-
-  // Seller summary shows deficitUSD > 0 while that approved hold exceeds reduced net, and rejecting it restores exact net-after-refund!
-  const finWithDeficit = (await req('/api/payouts/seller/summary', {}, sellerCookie)).data.summary;
+  // Now that safePayout was held AND partial refund reduced net, exact remaining available balance reflects the refund accurately
   const expectedSettle = computeOrderWorkshopSettlement(created, toCents(partialRefundUSD));
   const expectedDedCents = expectedSettle.workshops.get(String(created.items[0].sellerId)).refundedDeductionCents;
+  const finAfterPartial = (await req('/api/payouts/seller/summary', {}, sellerCookie)).data.summary;
   assert(
-    finWithDeficit.availableBalanceUSD === 0 &&
-      toCents(finWithDeficit.deficitUSD) === expectedDedCents &&
-      toCents(finWithDeficit.refundedDeductionUSD) === expectedDedCents,
-    `Deficit & refunded deduction match exact cent formula ($${fromCents(expectedDedCents).toFixed(2)})`
+    toCents(finAfterPartial.refundedDeductionUSD) === expectedDedCents &&
+      toCents(finAfterPartial.disputeHoldUSD) === toCents(finBeforeClaim.disputeHoldUSD) &&
+      toCents(finAfterPartial.availableBalanceUSD) ===
+        toCents(finBeforeClaim.availableBalanceUSD) - toCents(safePayoutAmt) - expectedDedCents,
+    `Dispute hold released & deduction matches exact cent formula ($${fromCents(expectedDedCents).toFixed(2)})`
   );
 
   await req(`/api/payouts/${fullPayoutId}`, { method: 'PATCH', body: { status: 'rejected', resolutionNote: 'Re-submit after refund' } }, adminCookie);

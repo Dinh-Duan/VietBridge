@@ -13,13 +13,16 @@ const voucherSchema = new mongoose.Schema(
       required: true
     },
     discountValue: { type: Number, required: true, min: 0 },
-    minOrderUSD: { type: Number, default: 0 },
+    minOrderUSD: { type: Number, default: 0, min: 0 },
     applicableCountries: { type: [String], default: [] }, // empty = global
     utmCampaign: { type: String, default: '' },
-    maxUses: { type: Number, default: 1000 },
+    maxUses: { type: Number, default: 1000, min: 1 },
+    maxUsesPerUser: { type: Number, default: 0, min: 0 }, // 0 = unlimited
     restoredOrders: { type: [mongoose.Schema.Types.ObjectId], select: false, default: undefined },
     usedCount: { type: Number, default: 0 },
     expiresAt: { type: Date, required: true },
+    sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    sellerName: { type: String, default: '' },
     isActive: { type: Boolean, default: true }
   },
   { timestamps: true }

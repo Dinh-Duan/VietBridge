@@ -3,8 +3,11 @@ import Product from '../models/Product.js';
 import Voucher from '../models/Voucher.js';
 import ReturnRequest from '../models/ReturnRequest.js';
 import EmailCampaign from '../models/EmailCampaign.js';
+import User from '../models/User.js';
 import { createNotification } from './notificationService.js';
 import { toCents, fromCents, withKeyLock } from './settlementService.js';
+
+const MAX_BUYER_CANCEL_REQUESTS = 2;
 
 // Serializes all lifecycle writes for one order in this server process.
 export function withOrderLifecycleLock(id, fn) {
@@ -14,26 +17,28 @@ export function withOrderLifecycleLock(id, fn) {
 export function cancellationMode(order) {
   if (!['pending_payment', 'paid', 'processing', 'packed'].includes(order.status) || order.cancelledAt) return null;
   if (order.cancellation?.state === 'requested') return 'pending';
+  if (order.cancellation?.state === 'declined' && (order.cancellation?.requestCount || 0) >= MAX_BUYER_CANCEL_REQUESTS) {
+    return null;
+  }
   return order.status === 'packed' || order.readySellerIds?.length ? 'request' : 'direct';
 }
 
 export function nextShipmentStatuses(order, allReady, refunded = 0) {
   if (order.cancellation?.state === 'requested' || order.cancelledAt) return [];
-  const next = {
+  if (['customs_clearance', 'cleared', 'in_transit'].includes(order.status) && refunded >= toCents(order.totalUSD)) {
+    return ['lost'];
+  }
+  return {
     paid: ['processing'],
     packed: allReady && order.documentNumber && order.postCheckout?.documentStatus === 'ready' ? ['customs_clearance'] : [],
     customs_clearance: ['cleared'],
     cleared: ['in_transit'],
     in_transit: ['delivered']
   }[order.status] || [];
-  if (['customs_clearance', 'cleared', 'in_transit'].includes(order.status) && refunded >= toCents(order.totalUSD)) {
-    next.push('lost');
-  }
-  return next;
 }
 
 export async function refundedCents(orderId) {
-  const claims = await ReturnRequest.find({orderId, status:'refunded'}).select('refundedAmountUSD requestedRefundUSD').lean();
+  const claims = await ReturnRequest.find({ orderId, status: 'refunded' }).select('refundedAmountUSD requestedRefundUSD').lean();
   return claims.reduce((n, r) => n + toCents(r.refundedAmountUSD ?? r.requestedRefundUSD), 0);
 }
 
@@ -44,18 +49,49 @@ export async function notifyCancellation(order, failStage = '') {
     declined: 'Yêu cầu hủy bị từ chối',
     recovering: 'Đã hủy'
   }[state];
-  const message = state === 'recovering'
+
+  const buyerMessage = state === 'recovering'
     ? 'Đã dừng xử lý đơn. Hoàn tiền mô phỏng: $' + order.cancellation.refundUSD.toFixed(2)
     : state === 'requested' ? 'Tạm dừng đóng gói và chờ vận hành xác nhận.' : 'Tiếp tục xử lý đơn hàng.';
-  const sellers = new Set(order.items.map(i => String(i.sellerId)));
+
+  // Scoped message for sellers — never leak buyer's full multi-seller order total/refundUSD
+  const sellerMessage = state === 'recovering'
+    ? 'Đơn hàng đã bị hủy. Vui lòng dừng giao vận và kiểm tra kho của xưởng.'
+    : state === 'requested' ? 'Tạm dừng đóng gói và chờ vận hành xác nhận.' : 'Tiếp tục xử lý đơn hàng.';
+
+  const buyer = await User.findById(order.userId).select('preferredLang').lean();
+  const buyerLang = buyer?.preferredLang === 'en' ? 'en' : 'vi';
+
+  const sellers = new Set(order.items.map((i) => String(i.sellerId)));
   const users = [String(order.userId), ...sellers];
-  const results = await Promise.all(users.map(userId => createNotification({
-    userId, type:'order', title: title + ' · ' + order.orderNumber, message,
-    link: sellers.has(userId) ? '/seller/orders' : '/vi/orders?order=' + order.orderNumber,
-    dedupeKey: ['cancel', order._id, state, order.cancellation.requestedAt?.getTime(), userId].join(':'),
-    simulateWriteError: failStage === 'cancel_notify' || (failStage === 'cancel_notify_seller' && sellers.has(userId))
-  })));
-  if (results.some(r => !r)) throw new Error('Cancellation notification pending');
+  const results = await Promise.all(users.map((userId) => {
+    const isSeller = sellers.has(userId);
+    return createNotification({
+      userId,
+      type: 'order',
+      title: title + ' · ' + order.orderNumber,
+      message: isSeller ? sellerMessage : buyerMessage,
+      link: isSeller ? '/seller/orders' : `/${buyerLang}/orders?order=${order.orderNumber}`,
+      dedupeKey: ['cancel', order._id, state, order.cancellation.requestedAt?.getTime(), userId].join(':'),
+      simulateWriteError: failStage === 'cancel_notify' || (failStage === 'cancel_notify_seller' && isSeller)
+    });
+  }));
+  if (results.some((r) => !r)) throw new Error('Cancellation notification pending');
+
+  // Best-effort alert to operators when a buyer requests cancellation (never blocks fault-injection invariant)
+  if (state === 'requested' && !failStage) {
+    const operators = await User.find({ role: 'operator', isActive: true }).select('_id').lean();
+    await Promise.allSettled(
+      operators.map((op) => createNotification({
+        userId: op._id,
+        type: 'order',
+        title: `Yêu cầu hủy đơn · ${order.orderNumber}`,
+        message: 'Khách yêu cầu hủy đơn đã đóng gói/bàn giao. Vui lòng kiểm tra thu hồi hàng.',
+        link: '/operator',
+        dedupeKey: ['cancel-ops', order._id, order.cancellation.requestedAt?.getTime(), op._id].join(':')
+      }))
+    );
+  }
 }
 
 export async function deliverCancellationNotice(order, failStage = '') {
@@ -80,36 +116,60 @@ export async function deliverCancellationNotice(order, failStage = '') {
 // Retrying a partially completed cancellation never adds inventory or voucher uses twice.
 export async function finishCancellation(order, failStage = '') {
   if (order.status !== 'cancelled' || order.cancellation?.state !== 'recovering') return order;
-  const quantities = new Map();
+  const skipSellerIds = new Set((order.cancellation?.skipRestockSellerIds || []).map(String));
+  const plainQuantities = new Map();
+  const variantQuantities = new Map();
   for (const item of order.items) {
+    if (skipSellerIds.has(String(item.sellerId))) continue;
     const id = String(item.productId);
-    quantities.set(id, (quantities.get(id) || 0) + item.qty);
+    if (item.variantSku) {
+      const key = `${id}::${String(item.variantSku).toUpperCase()}`;
+      variantQuantities.set(key, (variantQuantities.get(key) || 0) + item.qty);
+    } else {
+      plainQuantities.set(id, (plainQuantities.get(id) || 0) + item.qty);
+    }
   }
-  for (const [_id, stock] of quantities) {
+  const restockTargets = new Set([...plainQuantities.keys(), ...[...variantQuantities.keys()].map((k) => k.split('::')[0])]);
+  for (const _id of restockTargets) {
+    const inc = { __v: 1 };
+    const arrayFilters = [];
+    const plainQty = plainQuantities.get(_id) || 0;
+    if (plainQty > 0) inc.stock = plainQty;
+    let vIdx = 0;
+    for (const [key, vQty] of variantQuantities.entries()) {
+      const [pid, sku] = key.split('::');
+      if (pid !== _id) continue;
+      inc[`variants.$[v${vIdx}].stock`] = vQty;
+      arrayFilters.push({ [`v${vIdx}.sku`]: sku });
+      vIdx += 1;
+    }
     const result = await Product.updateOne(
       { _id, restoredOrders: { $ne: order._id } },
-      { $inc: { stock: stock, __v: 1 }, $addToSet: { restoredOrders: order._id } }
+      { $inc: inc, $addToSet: { restoredOrders: order._id } },
+      ...(arrayFilters.length ? [{ arrayFilters }] : [])
     );
-    if (!result.matchedCount && !await Product.exists({ _id, restoredOrders: order._id })) {
-      throw new Error('Missing product for inventory recovery');
+    if (!result.matchedCount && !(await Product.exists({ _id, restoredOrders: order._id }))) {
+      console.warn(`[Cancellation] Product ${_id} missing during restock for ${order.orderNumber}; continuing recovery.`);
+      continue;
     }
     if (failStage === 'cancel_stock') throw new Error('Simulated inventory interruption');
   }
   if (order.voucherCode) {
     await Voucher.updateOne(
-      {code:order.voucherCode, usedCount:{$gt:0}, restoredOrders:{$ne:order._id}},
-      {$inc:{usedCount:-1}, $addToSet:{restoredOrders:order._id}}
+      { code: order.voucherCode, usedCount: { $gt: 0 }, restoredOrders: { $ne: order._id } },
+      { $inc: { usedCount: -1 }, $addToSet: { restoredOrders: order._id } }
     );
   }
   if (failStage === 'cancel_voucher') throw new Error('Simulated voucher interruption');
   await EmailCampaign.updateMany(
-    {orderNumber:order.orderNumber, triggerType:'order_confirmation', status:'scheduled'},
-    {$set:{status:'cancelled', cancelledAt:order.cancelledAt}}
+    { orderNumber: order.orderNumber, triggerType: 'order_confirmation', status: 'scheduled' },
+    { $set: { status: 'cancelled', cancelledAt: order.cancelledAt } }
   );
   await notifyCancellation(order, failStage);
   return Order.findOneAndUpdate(
-    { _id: order._id, 'cancellation.state':'recovering' },
-    { $set: { 'cancellation.state':'completed', 'cancellation.notificationPending': false } }, {new:true}
+    { _id: order._id, 'cancellation.state': 'recovering' },
+    { $set: { 'cancellation.state': 'completed', 'cancellation.notificationPending': false } },
+    { new: true }
   );
 }
 
@@ -130,7 +190,7 @@ export async function recoverCancellations(limit) {
       if (['requested', 'declined'].includes(current.cancellation?.state) && current.cancellation?.notificationPending) {
         return deliverCancellationNotice(current);
       }
-    }).catch(e => console.error('[Cancellation]', item.orderNumber, e.message));
+    }).catch((e) => console.error('[Cancellation]', item.orderNumber, e.message));
   }
 }
 
@@ -139,33 +199,58 @@ export async function cancellationTransition(current, actor, body) {
   const buyer = actor.role === 'customer';
   const decision = body.decision;
   if (!mode || (buyer && mode === 'pending') ||
-      (decision && (buyer || mode !== 'pending' || !['approve','decline'].includes(decision))) ||
+      (decision && (buyer || mode !== 'pending' || !['approve', 'decline'].includes(decision))) ||
       (!buyer && mode === 'pending' && !decision)) {
     throw new Error('Không thể hủy ở trạng thái hiện tại. Hãy tải lại đơn.');
   }
   if (decision && body.requestedAt && +new Date(body.requestedAt) !== +current.cancellation.requestedAt) {
-    throw new Error('Yêu cầu hủy đã thay đổi. Vui lòng tải lại đơn.');
+    const err = new Error('Yêu cầu hủy đã thay đổi. Vui lòng tải lại đơn.');
+    err.statusCode = 409;
+    throw err;
   }
   const decline = decision === 'decline';
   const request = buyer && mode === 'request';
   if (!buyer && !decline && mode !== 'direct' && body.inventoryConfirmed !== true) {
     throw new Error('Cần xác nhận đã thu hồi và kiểm tra kiện hàng.');
   }
-  if (await ReturnRequest.exists({orderId:current._id, status:{$in:['pending','approved','refunded']}})) {
+
+  let skipRestockSellerIds = [];
+  if (!buyer && !decline && mode === 'pending') {
+    const unrecalled = (current.cancellation?.recallResponses || [])
+      .filter((r) => r.canRecall === false)
+      .map((r) => r.sellerId);
+    if (unrecalled.length > 0 && body.overrideUnrecalled !== true) {
+      const err = new Error('Có xưởng đã báo không thể thu hồi kiện hàng. Cần xác nhận ghi đè để hủy và bỏ qua hoàn kho cho xưởng đó.');
+      err.statusCode = 409;
+      err.code = 'UNRECALLED_WORKSHOP_GOODS';
+      throw err;
+    }
+    if (unrecalled.length > 0 && body.overrideUnrecalled === true) {
+      skipRestockSellerIds = unrecalled;
+    }
+  } else if (!buyer && !decline && mode === 'request' && Array.isArray(body.skipRestockSellerIds) && body.skipRestockSellerIds.length > 0) {
+    const readySet = new Set((current.readySellerIds || []).map(String));
+    skipRestockSellerIds = [...new Set(body.skipRestockSellerIds.map(String).filter((id) => readySet.has(id)))];
+  }
+
+  if (await ReturnRequest.exists({ orderId: current._id, status: { $in: ['pending', 'approved', 'refunded'] } })) {
     throw new Error('Đơn đang có yêu cầu đổi trả hoặc đã được hoàn tiền.');
   }
   const now = new Date();
-  const note = String(body.reason || body.note || '').trim().slice(0,500);
+  const note = String(body.reason || body.note || '').trim().slice(0, 500);
   if (decline && !note) throw new Error('Cần nêu lý do từ chối.');
+  const prevCount = current.cancellation?.requestCount || 0;
   const cancellation = {
     reason: mode === 'pending' ? current.cancellation.reason : note,
     requestedAt: mode === 'pending' ? current.cancellation.requestedAt : now,
+    requestCount: request ? prevCount + 1 : prevCount,
+    skipRestockSellerIds,
     state: request ? 'requested' : decline ? 'declined' : 'recovering',
     notificationPending: true,
     ...(mode === 'pending' && { recallResponses: current.cancellation.recallResponses }),
     ...(!request && { resolvedAt: now, decisionNote: note })
   };
-  const changes = {cancellation};
+  const changes = { cancellation };
   if (!request && !decline) {
     const paid = current.payment?.status === 'succeeded' && current.status !== 'pending_payment';
     cancellation.refundUSD = paid ? fromCents(toCents(current.totalUSD)) : 0;
@@ -173,13 +258,20 @@ export async function cancellationTransition(current, actor, body) {
     changes.status = 'cancelled';
     changes.cancelledAt = now;
   }
-  const update = {$set:changes};
-  if (changes.cancelledAt) update.$push = {timeline:{
-    status:'cancelled', location:buyer ? 'Customer Portal' : 'VietBridge Operations',
-    note:'Order cancelled', timestamp:now
-  }};
+  const update = { $set: changes };
+  if (changes.cancelledAt) {
+    update.$push = {
+      timeline: {
+        status: 'cancelled',
+        location: buyer ? 'Customer Portal' : 'VietBridge Operations',
+        note: skipRestockSellerIds.length ? 'Order cancelled (unrecalled workshop restock skipped)' : 'Order cancelled',
+        timestamp: now
+      }
+    };
+  }
   return Order.findOneAndUpdate(
-    {_id:current._id, status:current.status, cancelledAt:null, updatedAt:current.updatedAt},
-    update, {new:true, runValidators:true}
+    { _id: current._id, status: current.status, cancelledAt: null, updatedAt: current.updatedAt },
+    update,
+    { new: true, runValidators: true }
   );
 }

@@ -49,10 +49,24 @@ export default function ProductDetailPage() {
   const [attempt, setAttempt] = useState(0);
   const [imageIndex, setImageIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [selectedVariantSku, setSelectedVariantSku] = useState('');
+  const [questions, setQuestions] = useState([]);
+  const [qaInput, setQaInput] = useState('');
+  const [qaSending, setQaSending] = useState(false);
   const zoomTrigger = useRef(null);
-  const stock = quantityLimit(product?.stock);
-  const cartRemaining = Math.max(0, stock - (cart.find((item) => item.productId === product?._id)?.qty || 0));
+  const selectedVariant = product?.variants?.find((v) => v.sku === selectedVariantSku) || (product?.variants?.[0] || null);
+  const effectiveStockRaw = selectedVariant ? Number(selectedVariant.stock) : Number(product?.stock);
+  const effectiveBasePrice = selectedVariant ? Number(selectedVariant.priceUSD) : Number(product?.priceUSD);
+  const effectiveWeightKg = selectedVariant ? Number(selectedVariant.weightKg) : Number(product?.weightKg);
+  const effectiveVariantSku = selectedVariant ? selectedVariant.sku : '';
+  const stock = quantityLimit(effectiveStockRaw);
+  const cartRemaining = Math.max(
+    0,
+    stock - (cart.find((item) => String(item.productId) === String(product?._id) && String(item.variantSku || '') === effectiveVariantSku)?.qty || 0)
+  );
   const orderQty = Math.max(1, Math.min(qty, stock));
+  const priceProxy = product ? { ...product, priceUSD: effectiveBasePrice, basePriceUSD: product.priceUSD, variantSku: effectiveVariantSku } : null;
+  const activeUnitUSD = priceProxy ? unitPrice(priceProxy, orderQty) : 0;
 
   useEffect(() => {
     setLoading(true);
@@ -63,6 +77,7 @@ export default function ProductDetailPage() {
     apiRequest(`/api/products/${encodeURIComponent(slug)}`, { signal: controller.signal })
       .then((d) => {
         setProduct(d.product);
+        setSelectedVariantSku(d.product?.variants?.[0]?.sku || '');
         setRelated(d.related || []);
       })
       .catch((err) => {
@@ -72,6 +87,9 @@ export default function ProductDetailPage() {
         }
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    apiRequest(`/api/products/${encodeURIComponent(slug)}/questions`, { signal: controller.signal })
+      .then((d) => { if (!controller.signal.aborted) setQuestions(d.questions || []); })
+      .catch(() => { if (!controller.signal.aborted) setQuestions([]); });
     return () => controller.abort();
   }, [slug, attempt, initialQty]);
 
@@ -111,8 +129,31 @@ export default function ProductDetailPage() {
 
   const estimateProductId = product?._id;
   const estimateCategory = product?.category;
+  const submitQuestion = async (e) => {
+    e.preventDefault();
+    if (!requireBuyerAuth('đặt câu hỏi về sản phẩm', 'ask a question about this product')) return;
+    if (qaInput.trim().length < 5) {
+      showToast(vi ? 'Câu hỏi cần ít nhất 5 ký tự.' : 'Question must be at least 5 characters.', 'error');
+      return;
+    }
+    setQaSending(true);
+    try {
+      const data = await apiRequest(`/api/products/${encodeURIComponent(product.slug)}/questions`, {
+        method: 'POST',
+        body: { question: qaInput.trim() }
+      });
+      setQuestions((prev) => [data.question, ...prev]);
+      setQaInput('');
+      showToast(vi ? 'Đã gửi câu hỏi tới xưởng.' : 'Question sent to the workshop.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setQaSending(false);
+    }
+  };
+
   const estimateRequest = !loading && product?.slug === slug && stock > 0 ? JSON.stringify({
-    items: [{ productId: estimateProductId, qty: orderQty }],
+    items: [{ productId: estimateProductId, ...(effectiveVariantSku ? { variantSku: effectiveVariantSku } : {}), qty: orderQty }],
     countryCode: country,
     carrierCode: 'DHL',
     currency,
@@ -168,11 +209,15 @@ export default function ProductDetailPage() {
 
   const handleBuyNow = () => {
     if (!stock) return;
-    const query = new URLSearchParams({ buyNow: product.slug, qty: orderQty });
+    const query = new URLSearchParams({
+      buyNow: product.slug,
+      qty: orderQty,
+      ...(effectiveVariantSku ? { variant: effectiveVariantSku } : {})
+    });
     const checkoutPath = `/${lang}/checkout?${query}`;
     if (requireBuyerAuth('mua ngay', 'buy this item', checkoutPath)) navigate(checkoutPath);
   };
-  const estimateAmount = (amountUSD) => formatLocalAmount(amountUSD * estimate.pricing.exchangeRate, estimate.pricing.currency);
+  const estimateAmount = (amountUSD) => formatLocalAmount(amountUSD * estimate.pricing.exchangeRate, estimate.pricing.currency, lang);
 
   return (
     <div className="shop-container space-y-9 py-8">
@@ -282,17 +327,53 @@ export default function ProductDetailPage() {
         <div className="min-w-0 space-y-5 lg:col-start-2 lg:row-start-2">
             <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-3xl font-extrabold text-brand-700">
-                {formatPrice(unitPrice(product, orderQty))}
+                {formatPrice(activeUnitUSD)}
               </span>
+              {!selectedVariant && Number(product.compareAtPriceUSD || 0) > Number(product.priceUSD || 0) && (
+                <>
+                  <span className="text-base text-slate-400 line-through tabular-nums">{formatPrice(product.compareAtPriceUSD)}</span>
+                  <span className="rounded-full bg-rose-700 px-2 py-0.5 text-xs font-bold text-white">
+                    -{Math.round((1 - product.priceUSD / product.compareAtPriceUSD) * 100)}%
+                  </span>
+                </>
+              )}
               {currency !== 'USD' && (
                 <span className="text-sm text-slate-400">
-                  (${unitPrice(product, orderQty).toFixed(2)} USD)
+                  (${activeUnitUSD.toFixed(2)} USD)
                 </span>
               )}
               <span className="ml-auto text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                {t.product.stock}: {product.stock}
+                {t.product.stock}: {effectiveStockRaw}
               </span>
             </div>
+
+            {Array.isArray(product.variants) && product.variants.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">
+                  {vi ? 'Phân loại:' : 'Variant:'} <strong>{selectedVariant ? (vi ? (selectedVariant.labelVi || selectedVariant.labelEn) : selectedVariant.labelEn) : ''}</strong>
+                  <span className="ml-2 text-slate-400 font-normal">({effectiveWeightKg} kg)</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {product.variants.map((v) => {
+                    const active = selectedVariant?.sku === v.sku;
+                    return (
+                      <button
+                        key={v.sku}
+                        type="button"
+                        onClick={() => { setSelectedVariantSku(v.sku); setQty(1); }}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? 'border-[#234c38] bg-[#234c38] text-white'
+                            : 'border-slate-300 bg-white text-slate-800 hover:border-[#234c38]'
+                        } ${v.stock <= 0 ? 'opacity-50 line-through' : ''}`}
+                      >
+                        {vi ? (v.labelVi || v.labelEn) : v.labelEn} · {formatPrice(v.priceUSD)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
           {/* Micro-B2B Tier Pricing */}
           <div className="shop-panel p-4">
@@ -342,8 +423,8 @@ export default function ProductDetailPage() {
                 <button type="button" aria-label={lang === 'vi' ? 'Tăng số lượng' : 'Increase quantity'} disabled={orderQty >= stock} onClick={() => setQty(orderQty + 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">+</button>
               </div>
               <button
-                disabled={orderQty > cartRemaining}
-                onClick={() => addToCart(product, orderQty)}
+                disabled={orderQty > cartRemaining || stock <= 0}
+                onClick={() => addToCart(product, orderQty, { variant: selectedVariant })}
                 className="shop-button-outline flex-1"
               >
                 <ShoppingBag className="w-4 h-4" />
@@ -378,11 +459,12 @@ export default function ProductDetailPage() {
               </button>
               <button
                 type="button"
+                disabled={stock < 5}
                 onClick={() => {
                   if (!requireBuyerAuth('gửi yêu cầu báo giá sỉ (RFQ)', 'request a wholesale quote (RFQ)')) return;
                   setRfqOpen(true);
                 }}
-                className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs !border-amber-600 !text-amber-800 hover:!bg-amber-50"
+                className="shop-button-outline !min-h-9 !py-1.5 !px-3 text-xs !border-amber-600 !text-amber-800 hover:!bg-amber-50 disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <MessageSquareQuote size={14} />
                 {lang === 'vi' ? 'Yêu cầu báo giá sỉ (RFQ)' : 'Request Wholesale Quote'}
@@ -486,6 +568,56 @@ export default function ProductDetailPage() {
 
       {/* Verified Global Buyer Reviews */}
       <ProductReviews productSlug={product.slug} />
+
+      {/* Public Product Q&A */}
+      <section id="product-qa" className="shop-panel p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-[#1d3026]">
+            {vi ? `Hỏi & Đáp về sản phẩm (${questions.length})` : `Product Q&A (${questions.length})`}
+          </h2>
+          <span className="text-xs text-slate-500">
+            {vi ? 'Câu trả lời từ xưởng hiển thị công khai cho mọi người mua' : 'Workshop answers are visible to all buyers'}
+          </span>
+        </div>
+        {(!user || user.role === 'customer') && (
+          <form onSubmit={submitQuestion} className="flex flex-col gap-2 sm:flex-row">
+            <input
+              value={qaInput}
+              onChange={(e) => setQaInput(e.target.value)}
+              placeholder={vi ? 'Đặt câu hỏi về chất liệu, đóng gói, mã HS, MOQ…' : 'Ask about materials, export packing, HS code, MOQ…'}
+              className="shop-field flex-1"
+            />
+            <button type="submit" disabled={qaSending} className="shop-button whitespace-nowrap">
+              {qaSending ? (vi ? 'Đang gửi…' : 'Posting…') : (vi ? 'Gửi câu hỏi' : 'Ask question')}
+            </button>
+          </form>
+        )}
+        {questions.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            {vi ? 'Chưa có câu hỏi nào. Hãy là người đầu tiên hỏi xưởng!' : 'No questions yet. Be the first to ask the workshop!'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#e3e4d9]">
+            {questions.map((q) => (
+              <li key={q._id} className="py-3.5 space-y-2 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold text-slate-900">Q: {q.question}</p>
+                  <span className="shrink-0 text-xs text-slate-400">{q.askerName}</span>
+                </div>
+                {q.answer ? (
+                  <p className="rounded-lg border-l-2 border-[#234c38] bg-[#f7f8f4] px-3 py-2 text-xs text-slate-700">
+                    <strong className="text-[#1d3026]">{q.answeredByName || product.sellerName}:</strong> {q.answer}
+                  </p>
+                ) : (
+                  <p className="text-xs italic text-slate-400">
+                    {vi ? 'Đang chờ xưởng phản hồi…' : 'Awaiting workshop response…'}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Recently Viewed Strip */}
       {recentlyViewed?.filter((p) => p._id !== product._id).length > 0 && (

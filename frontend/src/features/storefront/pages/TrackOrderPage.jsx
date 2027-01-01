@@ -99,7 +99,7 @@ export default function TrackOrderPage() {
 
           <div className="grid gap-3 sm:grid-cols-4 text-xs">
             <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Tuyến' : 'Route'}</div><strong className="text-slate-900">VN → {shipment.destinationCountry} ({shipment.incoterms})</strong></div>
-            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Hãng vận chuyển' : 'Carrier'}</div><strong className="text-slate-900">{shipment.carrierName}</strong></div>
+            <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Hãng vận chuyển' : 'Carrier'}</div><strong className="text-slate-900">{shipment.carrierName}</strong>{shipment.trackingNumber && <div className="font-mono text-[11px] text-[#1d4d3a] mt-0.5">AWB: {shipment.trackingNumber}</div>}</div>
             <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Số lượng sản phẩm' : 'Items'}</div><strong className="text-slate-900">{shipment.itemsCount}</strong></div>
             <div className="rounded-lg bg-[#f7f8f4] p-3"><div className="text-slate-500">{vi ? 'Thông quan TB' : 'Customs hrs'}</div><strong className="text-slate-900">{shipment.customsHours}h</strong></div>
           </div>

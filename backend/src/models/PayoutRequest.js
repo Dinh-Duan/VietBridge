@@ -9,9 +9,10 @@ const payoutRequestSchema = new mongoose.Schema(
     accountNo: { type: String, required: true, trim: true, maxlength: 60 },
     accountHolder: { type: String, required: true, trim: true, maxlength: 120 },
     note: { type: String, default: '', trim: true, maxlength: 500 },
+    idempotencyKey: { type: String, default: undefined },
     status: {
       type: String,
-      enum: ['pending', 'approved', 'paid', 'rejected'],
+      enum: ['pending', 'approved', 'paid', 'rejected', 'cancelled'],
       default: 'pending',
       index: true
     },
@@ -23,5 +24,13 @@ const payoutRequestSchema = new mongoose.Schema(
 );
 
 payoutRequestSchema.index({ createdAt: -1 });
+payoutRequestSchema.index(
+  { sellerId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+    name: 'uniq_payout_idempotency_per_seller'
+  }
+);
 
 export default mongoose.model('PayoutRequest', payoutRequestSchema);

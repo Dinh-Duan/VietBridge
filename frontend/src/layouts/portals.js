@@ -30,6 +30,7 @@ export const portals = {
       { to: '/seller', label: { vi: 'Tổng quan', en: 'Overview' }, icon: Globe2 },
       { to: '/seller/products', label: { vi: 'Sản phẩm', en: 'Products' }, icon: Boxes },
       { to: '/seller/orders', label: { vi: 'Đơn hàng', en: 'Orders' }, icon: ClipboardList },
+      { to: '/seller/returns', label: { vi: 'Khiếu nại', en: 'Returns' }, icon: RotateCcw },
       { to: '/seller/messages', label: { vi: 'Tin nhắn', en: 'Messages' }, icon: MessageCircle },
       { to: '/seller/inquiries', label: { vi: 'Báo giá RFQ', en: 'RFQ Quotes' }, icon: MessageSquareQuote },
       { to: '/seller/reviews', label: { vi: 'Đánh giá', en: 'Reviews' }, icon: MessageSquareReply },

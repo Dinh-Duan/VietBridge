@@ -134,7 +134,7 @@ for (const fail of ['cancel_stock','cancel_voucher','cancel_notify']) {
   const final = await read(o);
   const voucher = (await admin('pricing/vouchers/all')).vouchers.find(v=>v.code===code);
   const after = await affiliate();
-  const notices = (await seller('notifications')).notifications.filter(n=>n.title.includes(o.orderNumber));
+  const notices = (await seller('notifications')).notifications.filter(n=>n.title.includes(o.orderNumber) && n.title.startsWith('Đã hủy'));
   check(final.cancellation.state==='completed' && final.cancellation.refundUSD===o.totalUSD &&
     await stock()===initial && voucher.usedCount===0 && after.conversions===before.conversions &&
     after.commissionUSD===before.commissionUSD && notices.length===1,'Resume exactly once after '+fail);
