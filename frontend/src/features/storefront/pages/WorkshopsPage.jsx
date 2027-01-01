@@ -61,18 +61,19 @@ export default function WorkshopsPage() {
               : 'Buy directly from certified Vietnamese artisan cooperatives, ceramic kilns, silk guilds, and specialty coffee producers.'}
           </p>
         </div>
-        {(!user || user.role === 'customer') && (
+        {!user ? (
+          <Link to="/seller/login?mode=register" className="shop-button">
+            <Store size={16} /> {vi ? 'Đăng ký mở xưởng bán hàng' : 'Become a workshop'}
+          </Link>
+        ) : user.role === 'customer' ? (
           <button
             type="button"
-            onClick={() => {
-              if (!requireBuyerAuth('đăng ký mở gian hàng xưởng', 'apply to become a workshop seller')) return;
-              setApplyOpen(true);
-            }}
+            onClick={() => setApplyOpen(true)}
             className="shop-button"
           >
             <Store size={16} /> {vi ? 'Đăng ký mở xưởng bán hàng' : 'Become a workshop'}
           </button>
-        )}
+        ) : null}
       </div>
 
       {loading ? (

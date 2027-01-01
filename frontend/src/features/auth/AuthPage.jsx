@@ -15,7 +15,7 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
   const portal = portals[role];
   const effectiveLang = portal ? portalLang.lang : lang;
   const vi = effectiveLang === 'vi';
-  const [register, setRegister] = useState(false);
+  const [register, setRegister] = useState(() => new URLSearchParams(location.search).get('mode') === 'register');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -36,6 +36,14 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
     document.documentElement.lang = effectiveLang;
     document.title = `${title} · VietBridge Export`;
   }, [title, effectiveLang]);
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('mode') === 'register' && (!portal || canApplyRole)) {
+      setRegister(true);
+      setRecovery(null);
+      setError('');
+    }
+  }, [location.search, portal, canApplyRole]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -478,6 +486,27 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
                   ? (vi ? 'Đăng ký tài khoản vận hành (cần Admin duyệt)' : 'Register an operator account (Admin approval)')
                   : (vi ? 'Tạo tài khoản mua hàng' : 'Create a buyer account')}
           </button>
+        )}
+        {!portal && !recovery && (
+          <div className="border-t border-slate-200 pt-4 space-y-2">
+            <p className="text-xs font-medium text-slate-500">
+              {vi ? 'Bạn muốn bán hàng hoặc tham gia vận hành?' : 'Want to sell or join our operations team?'}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Link
+                to="/seller/login?mode=register"
+                className="inline-flex items-center justify-center rounded-lg border border-[#d9e0d5] bg-[#f4f7f1] px-3 py-2 text-xs font-semibold text-[#1d3026] hover:bg-[#e7ecdf] text-center"
+              >
+                {vi ? 'Đăng ký Người bán (Xưởng)' : 'Register as Seller'}
+              </Link>
+              <Link
+                to="/operator/login?mode=register"
+                className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-center"
+              >
+                {vi ? 'Đăng ký Vận hành' : 'Register as Operator'}
+              </Link>
+            </div>
+          </div>
         )}
       </div>
     </section>
