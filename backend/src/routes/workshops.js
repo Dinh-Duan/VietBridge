@@ -3,8 +3,10 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import Review from '../models/Review.js';
-import { optionalAuth, requireAuth } from '../middleware/auth.js';
+import WorkshopApplication from '../models/WorkshopApplication.js';
+import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
 import { createNotification } from '../services/notificationService.js';
+import { recordAudit } from '../services/auditService.js';
 
 const router = express.Router();
 
@@ -77,6 +79,139 @@ router.get('/', optionalAuth, async (req, res) => {
     res.json({ workshops });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// Workshop onboarding applications (must precede /:sellerId wildcard)
+const ALLOWED_CATEGORIES = new Set(['handicrafts', 'ceramics', 'coffee_tea', 'silk_textiles']);
+
+router.post('/apply', requireAuth, requireRoles('customer'), async (req, res) => {
+  try {
+    const shopName = String(req.body.shopName || '').trim().slice(0, 140);
+    const originProvince = String(req.body.originProvince || '').trim().slice(0, 100);
+    const category = String(req.body.category || '').trim();
+    const description = String(req.body.description || '').trim().slice(0, 1500);
+    if (shopName.length < 2 || originProvince.length < 2) {
+      return res.status(400).json({ message: 'Shop name and origin province are required.' });
+    }
+    if (!ALLOWED_CATEGORIES.has(category)) {
+      return res.status(400).json({ message: 'Please select a valid craft category.' });
+    }
+    const existing = await WorkshopApplication.exists({ userId: req.user._id, status: 'pending' });
+    if (existing) {
+      return res.status(409).json({ message: 'You already have a pending workshop application.' });
+    }
+    const app = await WorkshopApplication.create({
+      userId: req.user._id,
+      applicantEmail: req.user.email,
+      applicantName: req.user.name,
+      shopName,
+      originProvince,
+      category,
+      description
+    });
+    const admins = await User.find({ role: 'admin', isActive: true }).select('_id').lean();
+    await Promise.allSettled(
+      admins.map((a) =>
+        createNotification({
+          userId: a._id,
+          type: 'system',
+          title: `Đơn đăng ký mở xưởng mới: ${shopName}`,
+          message: `${req.user.name} (${originProvince}) đăng ký bán hàng trên VietBridge.`,
+          link: '/admin/operations'
+        })
+      )
+    );
+    res.status(201).json({ application: app });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+router.get('/applications/mine', requireAuth, async (req, res) => {
+  try {
+    const applications = await WorkshopApplication.find({ userId: req.user._id })
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ applications });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.get('/applications', requireAuth, requireRoles('admin'), async (_req, res) => {
+  try {
+    const applications = await WorkshopApplication.find()
+      .sort({ status: 1, createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ applications });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.patch('/applications/:id', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Application not found.' });
+    }
+    const status = String(req.body.status || '');
+    const reviewNote = String(req.body.reviewNote || '').trim().slice(0, 600);
+    if (!['approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ message: 'Status must be approved or rejected.' });
+    }
+    if (status === 'rejected' && reviewNote.length < 3) {
+      return res.status(400).json({ message: 'Please enter a rejection reason (at least 3 characters).' });
+    }
+    const app = await WorkshopApplication.findById(req.params.id);
+    if (!app) return res.status(404).json({ message: 'Application not found.' });
+    if (app.status !== 'pending') {
+      return res.status(400).json({ message: 'Application has already been reviewed.' });
+    }
+    app.status = status;
+    app.reviewNote = reviewNote;
+    app.reviewedByName = req.user.name;
+    app.reviewedAt = new Date();
+    await app.save();
+
+    if (status === 'approved') {
+      await User.updateOne(
+        { _id: app.userId },
+        {
+          $set: {
+            role: 'seller',
+            shopName: app.shopName,
+            originProvince: app.originProvince,
+            country: 'VN',
+            timezone: 'Asia/Ho_Chi_Minh'
+          }
+        }
+      );
+    }
+
+    await recordAudit({
+      action: 'WORKSHOP_APPLICATION_RESOLVED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      resource: app.shopName,
+      details: { applicationId: String(app._id), status, applicantEmail: app.applicantEmail, reviewNote }
+    });
+
+    await createNotification({
+      userId: app.userId,
+      type: 'system',
+      title: status === 'approved' ? `Hồ sơ xưởng "${app.shopName}" đã được duyệt!` : `Hồ sơ xưởng "${app.shopName}" chưa được duyệt`,
+      message: status === 'approved'
+        ? 'Đăng nhập lại tại Kênh Người Bán (/seller/login) để bắt đầu đăng sản phẩm.'
+        : reviewNote,
+      link: status === 'approved' ? '/seller/login' : '/vi/workshops'
+    });
+
+    res.json({ application: app });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
 });
 

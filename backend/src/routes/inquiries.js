@@ -58,6 +58,12 @@ router.post('/', requireAuth, requireRoles('customer'), async (req, res) => {
     if (!sellerActive) {
       return res.status(409).json({ message: 'Xưởng của sản phẩm này hiện không hoạt động.' });
     }
+    if (qty > Number(product.stock || 0)) {
+      return res.status(400).json({
+        error: 'INSUFFICIENT_STOCK',
+        message: `Số lượng yêu cầu (${qty}) vượt quá tồn kho hiện tại (${product.stock}).`
+      });
+    }
 
     if (!['DDP', 'DAP'].includes(incoterms)) {
       return res.status(400).json({ message: 'FOB needs a separate agreement with the workshop.' });
@@ -65,6 +71,20 @@ router.post('/', requireAuth, requireRoles('customer'), async (req, res) => {
     const targetPrice = Number(targetUnitPriceUSD);
     if (targetUnitPriceUSD !== '' && targetUnitPriceUSD !== null && targetUnitPriceUSD !== undefined && (!Number.isFinite(targetPrice) || targetPrice < 0)) {
       return res.status(400).json({ message: 'Target unit price must be a non-negative number.' });
+    }
+    if (targetPrice > Number(product.priceUSD)) {
+      return res.status(400).json({ message: `Giá mục tiêu không nên cao hơn giá bán lẻ ($${Number(product.priceUSD).toFixed(2)}).` });
+    }
+    const duplicateOpen = await WholesaleInquiry.exists({
+      buyerId: req.user._id,
+      productId: product._id,
+      status: { $in: ['open', 'quoted'] }
+    });
+    if (duplicateOpen) {
+      return res.status(409).json({
+        error: 'ACTIVE_RFQ_EXISTS',
+        message: 'Bạn đang có một yêu cầu báo giá mở cho sản phẩm này. Vui lòng hoàn tất hoặc hủy yêu cầu cũ trước.'
+      });
     }
 
     const inquiry = await WholesaleInquiry.create({
@@ -234,12 +254,18 @@ router.post('/:id/cancel', requireAuth, requireRoles('customer'), async (req, re
     if (!['open', 'quoted', 'accepted'].includes(inquiry.status)) {
       return res.status(400).json({ message: 'This inquiry is already closed.' });
     }
+    if (['quoted', 'accepted'].includes(inquiry.status) && quoteExpiresAt(inquiry) <= new Date()) {
+      return res.status(409).json({
+        error: 'RFQ_EXPIRED',
+        message: 'Báo giá đã hết hạn, không cần hủy thêm.'
+      });
+    }
     const activeOrder = await Order.exists({ inquiryId: inquiry._id, status: { $ne: 'cancelled' } });
     if (activeOrder) {
       return res.status(409).json({ message: 'Cannot cancel an RFQ that is already linked to an active order.' });
     }
 
-    inquiry.status = 'declined';
+    inquiry.status = 'cancelled';
     inquiry.sellerNote = inquiry.sellerNote || 'Cancelled by buyer.';
     await inquiry.save();
 
@@ -292,9 +318,19 @@ router.patch('/:id/respond', requireAuth, requireRoles('customer'), async (req, 
       });
     }
     if (decision === 'accepted') {
-      const product = await Product.findOne({ _id: inquiry.productId, isActive: true }).select('stock').lean();
+      const product = await Product.findOne({ _id: inquiry.productId, isActive: true }).select('stock sellerId').lean();
       if (!product) {
         return res.status(409).json({ message: 'Sản phẩm đã ngừng bán, không thể chốt báo giá.' });
+      }
+      const sellerActive = await User.exists({ _id: product.sellerId, role: 'seller', isActive: true });
+      if (!sellerActive) {
+        return res.status(409).json({ error: 'WORKSHOP_INACTIVE', message: 'Xưởng hiện đang tạm ngừng hoạt động.' });
+      }
+      if (Number(product.stock || 0) < inquiry.requestedQty) {
+        return res.status(409).json({
+          error: 'INSUFFICIENT_STOCK',
+          message: `Tồn kho hiện tại (${product.stock}) không đủ cho số lượng RFQ (${inquiry.requestedQty}).`
+        });
       }
     }
 

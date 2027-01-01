@@ -1,5 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
@@ -228,15 +229,89 @@ router.post('/logout', optionalAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-router.get('/session', optionalAuth, (req, res) => {
+router.get('/session', optionalAuth, async (req, res) => {
   if (req.user) {
-    return res.json({ authenticated: true, user: sanitizeUser(req.user), canRefresh: false });
+    const out = sanitizeUser(req.user);
+    if (Array.isArray(out.wishlist) && out.wishlist.length > 0) {
+      const validIds = out.wishlist.filter((id) => mongoose.isValidObjectId(id));
+      const activeProds = await Product.find({ _id: { $in: validIds }, isActive: true }).select('_id sellerId').lean();
+      const sIds = [...new Set(activeProds.map((p) => String(p.sellerId)).filter(Boolean))];
+      const activeSellers = sIds.length
+        ? await User.find({ _id: { $in: sIds }, role: 'seller', isActive: true }).select('_id').lean()
+        : [];
+      const activeSellerSet = new Set(activeSellers.map((s) => String(s._id)));
+      out.wishlist = activeProds.filter((p) => activeSellerSet.has(String(p.sellerId))).map((p) => String(p._id));
+    }
+    return res.json({ authenticated: true, user: out, canRefresh: false });
   }
   return res.json({
     authenticated: false,
     user: null,
     canRefresh: Boolean(req.cookies?.vb_refresh)
   });
+});
+
+router.post('/forgot-password', authRateLimiter, async (req, res) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+    const user = await User.findOne({ email });
+    if (!user || user.isActive === false) {
+      return res.json({ ok: true, message: 'If an active account exists, a reset code has been generated.' });
+    }
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const hash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.resetCodeHash = hash;
+    user.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+    res.json({
+      ok: true,
+      message: 'Reset code generated (valid for 15 minutes).',
+      ...(process.env.NODE_ENV !== 'production' ? { demoResetCode: otp } : {})
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/reset-password', authRateLimiter, async (req, res) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const code = String(req.body.code || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+    if (!email || !/^\d{6}$/.test(code) || newPassword.length < 6) {
+      return res.status(400).json({ message: 'Valid email, 6-digit code, and new password (min 6 chars) are required.' });
+    }
+    const user = await User.findOne({ email }).select('+resetCodeHash +resetCodeExpiresAt');
+    if (!user || !user.resetCodeHash || !user.resetCodeExpiresAt || user.resetCodeExpiresAt < new Date()) {
+      return res.status(400).json({ message: 'Invalid or expired reset code.' });
+    }
+    const hash = crypto.createHash('sha256').update(code).digest('hex');
+    if (hash !== user.resetCodeHash) {
+      return res.status(400).json({ message: 'Invalid or expired reset code.' });
+    }
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    user.resetCodeHash = null;
+    user.resetCodeExpiresAt = null;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    await user.save();
+    await revokeAllUserRefreshTokens(user._id);
+    await recordAudit({
+      action: 'PASSWORD_RESET',
+      severity: 'info',
+      actor: user,
+      ip: req.ip,
+      country: user.country,
+      resource: 'POST /api/auth/reset-password',
+      details: { role: user.role }
+    });
+    res.json({ ok: true, message: 'Password has been reset successfully. You can now sign in.' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
 router.get('/me', requireAuth, (req, res) => {
@@ -305,7 +380,32 @@ router.patch('/profile', requireAuth, async (req, res) => {
     const prevShopName = req.user.shopName;
     const prevOrigin = req.user.originProvince;
     for (const key of allowed) {
-      if (req.body[key] !== undefined) req.user[key] = req.body[key];
+      if (req.body[key] !== undefined) {
+        if (key === 'savedAddresses' && Array.isArray(req.body.savedAddresses)) {
+          const cleaned = req.body.savedAddresses
+            .map((a) => ({
+              label: String(a?.label || 'Home').trim().slice(0, 60) || 'Home',
+              fullName: String(a?.fullName || '').trim().slice(0, 120),
+              street: String(a?.street || '').trim().slice(0, 200),
+              city: String(a?.city || '').trim().slice(0, 100),
+              postalCode: String(a?.postalCode || '').trim().slice(0, 30),
+              country: String(a?.country || req.user.country || 'US').toUpperCase().trim().slice(0, 4),
+              phone: String(a?.phone || '').trim().slice(0, 40),
+              isDefault: Boolean(a?.isDefault)
+            }))
+            .filter((a) => a.street && a.city)
+            .slice(0, 10);
+          let defaultSeen = false;
+          for (const a of cleaned) {
+            if (a.isDefault && !defaultSeen) defaultSeen = true;
+            else a.isDefault = false;
+          }
+          if (cleaned.length > 0 && !defaultSeen) cleaned[0].isDefault = true;
+          req.user.savedAddresses = cleaned;
+        } else {
+          req.user[key] = req.body[key];
+        }
+      }
     }
     await req.user.save();
     if (
@@ -328,14 +428,20 @@ router.patch('/profile', requireAuth, async (req, res) => {
   }
 });
 
-// Wishlist endpoints
+// Wishlist endpoints (filters out inactive products & suspended workshops)
 router.get('/wishlist', requireAuth, async (req, res) => {
   try {
     const user = await User.findById(req.user._id).populate({
       path: 'wishlist',
       match: { isActive: true }
     }).lean();
-    res.json({ products: user?.wishlist || [] });
+    const rawProds = (user?.wishlist || []).filter(Boolean);
+    const sIds = [...new Set(rawProds.map((p) => String(p.sellerId)).filter(Boolean))];
+    const activeSellers = sIds.length
+      ? await User.find({ _id: { $in: sIds }, role: 'seller', isActive: true }).select('_id').lean()
+      : [];
+    const activeSet = new Set(activeSellers.map((s) => String(s._id)));
+    res.json({ products: rawProds.filter((p) => activeSet.has(String(p.sellerId))) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
