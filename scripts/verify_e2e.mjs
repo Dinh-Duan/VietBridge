@@ -327,9 +327,12 @@ async function main() {
   const workshopDetail = await req(`/api/workshops/${firstWorkshop._id}`);
   assert(workshopDetail.status === 200 && workshopDetail.data.products.length >= 1, `GET /api/workshops/:sellerId returned ${workshopDetail.data.products.length} products`);
 
+  const myRfqs = await req('/api/inquiries/mine', {}, fbCookie);
+  const openRfqProdIds = new Set((myRfqs.data.inquiries || []).filter((i) => ['open', 'quoted'].includes(i.status)).map((i) => String(i.productId)));
+  const rfqProd = prods.data.products.find((p) => String(p.sellerId) === String(sampleProd.sellerId) && p.stock >= 20 && p.priceUSD >= 43 && !openRfqProdIds.has(String(p._id))) || sampleProd;
   const rfqCreate = await req('/api/inquiries', {
     method: 'POST',
-    body: { productId: sampleProd._id, requestedQty: 20, targetUnitPriceUSD: 40, destinationCountry: 'US', incoterms: 'DDP', notes: 'E2E wholesale test' }
+    body: { productId: rfqProd._id, requestedQty: 20, targetUnitPriceUSD: 40, destinationCountry: 'US', incoterms: 'DDP', notes: 'E2E wholesale test' }
   }, fbCookie);
   assert(rfqCreate.status === 201 && rfqCreate.data.inquiry.status === 'open', 'Buyer created Micro-B2B RFQ');
 
@@ -351,7 +354,7 @@ async function main() {
     const rfqPrep = await req('/api/orders/prepare-payment', {
       method: 'POST',
       body: {
-        items: [{ productId: sampleProd._id, qty: 20 }],
+        items: [{ productId: rfqProd._id, qty: 20 }],
         countryCode: 'US',
         carrierCode: 'DHL',
         currency: 'USD',
