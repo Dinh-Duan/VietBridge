@@ -46,9 +46,18 @@ const AdminOperationsPanel = lazy(() => import('./features/admin/AdminOperations
 
 function StorefrontLayout({ locale }) {
   const { setLang } = useStorefront();
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => setLang(locale), [locale, setLang]);
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
+    window.scrollTo(0, 0);
+  }, [pathname, hash]);
 
   return (
     <div className="vb-shop flex min-h-screen flex-col">

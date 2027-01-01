@@ -40,14 +40,24 @@ export default function ProductReviews({ productSlug }) {
       if (sortBy && sortBy !== 'newest') qs.set('sort', sortBy);
       const queryStr = qs.toString() ? `?${qs.toString()}` : '';
       const data = await apiRequest(`/api/products/${encodeURIComponent(productSlug)}/reviews${queryStr}`);
-      setReviews(data.reviews || []);
+      const list = data.reviews || [];
+      setReviews(list);
       setSummary((prev) => ({ ...prev, ...(data.summary || {}) }));
+      if (user?.id) {
+        const mine = list.find((r) => String(r.userId) === String(user.id));
+        if (mine) {
+          setRating(mine.rating || 5);
+          setTitle(mine.title || '');
+          setComment(mine.comment || '');
+          setUploadedImages(Array.isArray(mine.images) ? mine.images : []);
+        }
+      }
     } catch {
       setReviews([]);
     } finally {
       setLoading(false);
     }
-  }, [productSlug, starFilter, verifiedOnly, withImagesOnly, sortBy]);
+  }, [productSlug, starFilter, verifiedOnly, withImagesOnly, sortBy, user?.id]);
 
   useEffect(() => {
     loadReviews();
@@ -433,18 +443,25 @@ export default function ProductReviews({ productSlug }) {
                   )}
 
                   <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleHelpful(r._id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
-                        r.viewerHelpful
-                          ? 'border-[#234c38] bg-[#edf2ea] text-[#1d3026]'
-                          : 'border-[#e3e4d9] bg-white text-slate-600 hover:border-[#234c38]/50 hover:text-[#1d3026]'
-                      }`}
-                    >
-                      <ThumbsUp size={12} aria-hidden="true" />
-                      {vi ? 'Hữu ích' : 'Helpful'} ({r.helpfulCount || 0})
-                    </button>
+                    {(() => {
+                      const isOwnReview = Boolean(user?.id && String(r.userId) === String(user.id));
+                      return (
+                        <button
+                          type="button"
+                          disabled={isOwnReview}
+                          title={isOwnReview ? (vi ? 'Bạn không thể tự bình chọn đánh giá của chính mình' : 'You cannot mark your own review as helpful') : undefined}
+                          onClick={() => toggleHelpful(r._id)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                            r.viewerHelpful
+                              ? 'border-[#234c38] bg-[#edf2ea] text-[#1d3026]'
+                              : 'border-[#e3e4d9] bg-white text-slate-600 hover:border-[#234c38]/50 hover:text-[#1d3026]'
+                          }`}
+                        >
+                          <ThumbsUp size={12} aria-hidden="true" />
+                          {vi ? 'Hữu ích' : 'Helpful'} ({r.helpfulCount || 0})
+                        </button>
+                      );
+                    })()}
                   </div>
                 </article>
               ))

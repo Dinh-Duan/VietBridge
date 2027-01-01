@@ -61,9 +61,14 @@ export default function Navbar() {
       setUnreadMessages(0);
       return;
     }
-    apiRequest('/api/messages/unread-count')
-      .then((d) => setUnreadMessages(d.unreadCount || 0))
-      .catch(() => {});
+    const fetchUnread = () => {
+      apiRequest('/api/messages/unread-count')
+        .then((d) => setUnreadMessages(d.unreadCount || 0))
+        .catch(() => {});
+    };
+    fetchUnread();
+    window.addEventListener('vb:messages-read', fetchUnread);
+    return () => window.removeEventListener('vb:messages-read', fetchUnread);
   }, [user, pathname]);
 
   useEffect(() => {

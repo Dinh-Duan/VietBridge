@@ -91,20 +91,20 @@ export function StorefrontProvider({ children }) {
     document.documentElement.lang = nextLang;
   }, []);
 
-  const setCountry = useCallback(
-    (nextCode, syncCurrency = true) => {
-      setCountryState(nextCode);
-      localStorage.setItem('vb_country', nextCode);
-      if (syncCurrency && countries.length) {
-        const cfg = countries.find((c) => c.code === nextCode);
+  const setCountry = useCallback((nextCode, syncCurrency = true) => {
+    setCountryState(nextCode);
+    localStorage.setItem('vb_country', nextCode);
+    if (syncCurrency) {
+      setCountries((list) => {
+        const cfg = list.find((c) => c.code === nextCode);
         if (cfg) {
           setCurrencyState(cfg.currency);
           localStorage.setItem('vb_currency', cfg.currency);
         }
-      }
-    },
-    [countries]
-  );
+        return list;
+      });
+    }
+  }, []);
 
   const setCurrency = useCallback((nextCurr) => {
     setCurrencyState(nextCurr);
@@ -161,18 +161,33 @@ export function StorefrontProvider({ children }) {
           for (const item of prev) {
             const match = byId.get(String(item.productId)) || bySlug.get(item.slug);
             if (!match) continue;
-            const key = match.slug;
+            const rawSku = String(item.variantSku || '').toUpperCase();
+            const variant = rawSku
+              ? (match.variants || []).find((v) => String(v.sku || '').toUpperCase() === rawSku)
+              : null;
+            if (rawSku && !variant) continue;
+            const variantSku = variant ? String(variant.sku).toUpperCase() : '';
+            const variantLabel = variant
+              ? (lang === 'vi' ? (variant.labelVi || variant.labelEn) : variant.labelEn)
+              : '';
+            const effectiveStock = variant ? Number(variant.stock) : Number(match.stock);
+            const effectivePrice = variant ? Number(variant.priceUSD) : Number(match.priceUSD);
+            const effectiveWeight = variant ? Number(variant.weightKg) : Number(match.weightKg);
+            const key = `${match.slug}::${variantSku}`;
             const existing = seen.get(key);
-            const qty = Math.min(quantityLimit(match.stock), (existing?.qty || 0) + item.qty);
+            const qty = Math.min(quantityLimit(effectiveStock), (existing?.qty || 0) + item.qty);
             if (qty <= 0) continue;
             seen.set(key, {
               productId: match._id,
+              variantSku,
+              variantLabel,
               slug: match.slug,
               name: match.name,
-              priceUSD: match.priceUSD,
+              basePriceUSD: match.priceUSD,
+              priceUSD: effectivePrice,
               tierPricing: match.tierPricing,
-              stock: match.stock,
-              weightKg: match.weightKg,
+              stock: effectiveStock,
+              weightKg: effectiveWeight,
               hsCode: match.hsCode,
               category: match.category,
               sellerName: match.sellerName,
@@ -526,22 +541,83 @@ export function StorefrontProvider({ children }) {
     [country, currency]
   );
 
+  // Merge guest cart into buyer account cart upon login
+  useEffect(() => {
+    if (!isCustomer) return;
+    try {
+      const rawGuest = localStorage.getItem('vb_cart:guest');
+      if (!rawGuest) return;
+      const guestItems = JSON.parse(rawGuest);
+      if (!Array.isArray(guestItems) || guestItems.length === 0) {
+        localStorage.removeItem('vb_cart:guest');
+        return;
+      }
+      setCart((prev) => {
+        const map = new Map(prev.map((i) => [`${i.productId}::${i.variantSku || ''}`, i]));
+        for (const gi of guestItems) {
+          if (!gi?.productId || Number(gi.qty) < 1) continue;
+          const k = `${gi.productId}::${gi.variantSku || ''}`;
+          const lim = quantityLimit(gi.stock);
+          if (lim <= 0) continue;
+          const existing = map.get(k);
+          if (existing) {
+            map.set(k, { ...existing, qty: Math.min(lim, existing.qty + gi.qty), selected: true });
+          } else {
+            map.set(k, { ...gi, qty: Math.min(lim, gi.qty), selected: true });
+          }
+        }
+        const merged = [...map.values()];
+        localStorage.setItem(cartKey, JSON.stringify(merged));
+        return merged;
+      });
+      localStorage.removeItem('vb_cart:guest');
+    } catch {
+      // ignore corrupted guest cart
+    }
+  }, [isCustomer, cartKey]);
+
   const addToCart = useCallback(
-    (product, qty = 1) => {
-      if (!requireBuyerAuth('thêm sản phẩm vào giỏ hàng', 'add items to your cart')) return false;
-      const limit = quantityLimit(product.stock);
-      const inCart = cart.find((item) => item.productId === product._id)?.qty || 0;
-      const added = Math.min(Math.floor(Number(qty) || 0), limit - inCart);
+    (product, qty = 1, opts = {}) => {
+      const variant = opts?.variant || null;
+      const variantSku = variant ? String(variant.sku || '').toUpperCase() : '';
+      const variantLabel = variant ? (lang === 'vi' ? (variant.labelVi || variant.labelEn) : variant.labelEn) : '';
+      const effectiveStock = variant ? Number(variant.stock) : Number(product.stock);
+      const effectivePrice = variant ? Number(variant.priceUSD) : Number(product.priceUSD);
+      const effectiveWeight = variant ? Number(variant.weightKg) : Number(product.weightKg);
+      const limit = quantityLimit(effectiveStock);
+      if (limit <= 0) {
+        if (!opts?.silent) {
+          showToast(lang === 'vi' ? 'Sản phẩm hiện đã hết hàng.' : 'This item is currently out of stock.', 'error');
+        }
+        return false;
+      }
+      const keyMatch = (item) => String(item.productId) === String(product._id) && String(item.variantSku || '') === variantSku;
+      const inCart = cart.find(keyMatch)?.qty || 0;
+      const reqQty = Math.floor(Number(qty) || 0);
+      const added = Math.min(reqQty, limit - inCart);
       if (added <= 0) {
-        showToast(lang === 'vi' ? 'Đã đạt số lượng có thể mua.' : 'The available quantity is already in your cart.', 'error');
+        if (!opts?.silent) {
+          showToast(lang === 'vi' ? 'Đã đạt số lượng tối đa có thể mua.' : 'The available quantity is already in your cart.', 'error');
+        }
         return false;
       }
       setCart((prev) => {
-        const existing = prev.find((i) => i.productId === product._id);
+        const existing = prev.find(keyMatch);
         if (existing) {
           return prev.map((i) =>
-            i.productId === product._id
-              ? { ...i, stock: product.stock, name:product.name, priceUSD:product.priceUSD, tierPricing:product.tierPricing, image:product.images?.[0] || '', qty: Math.min(limit, i.qty + added), selected: true }
+            keyMatch(i)
+              ? {
+                  ...i,
+                  stock: effectiveStock,
+                  name: product.name,
+                  basePriceUSD: product.priceUSD,
+                  priceUSD: effectivePrice,
+                  tierPricing: product.tierPricing,
+                  weightKg: effectiveWeight,
+                  image: product.images?.[0] || '',
+                  qty: Math.min(limit, i.qty + added),
+                  selected: true
+                }
               : i
           );
         }
@@ -549,12 +625,15 @@ export function StorefrontProvider({ children }) {
           ...prev,
           {
             productId: product._id,
+            variantSku,
+            variantLabel,
             slug: product.slug,
             name: product.name,
-            priceUSD: product.priceUSD,
+            basePriceUSD: product.priceUSD,
+            priceUSD: effectivePrice,
             tierPricing: product.tierPricing,
-            stock: product.stock,
-            weightKg: product.weightKg,
+            stock: effectiveStock,
+            weightKg: effectiveWeight,
             hsCode: product.hsCode,
             category: product.category,
             sellerName: product.sellerName,
@@ -567,30 +646,34 @@ export function StorefrontProvider({ children }) {
       trackEvent('add_to_cart', {
         productId: product._id,
         category: product.category,
-        cartValueUSD: unitPrice(product, inCart + added) * added,
+        cartValueUSD: unitPrice({ ...product, priceUSD: effectivePrice, basePriceUSD: product.priceUSD, variantSku }, inCart + added) * added,
         hasShippingQuote: false
       });
-      showToast(
-        lang === 'vi'
-          ? `Đã thêm ${added} × ${product.name.vi} vào giỏ`
-          : `Added ${added} × ${product.name.en} to your cart`
-      );
+      if (!opts?.silent) {
+        showToast(
+          lang === 'vi'
+            ? `Đã thêm ${added} × ${product.name.vi}${variantLabel ? ` (${variantLabel})` : ''} vào giỏ`
+            : `Added ${added} × ${product.name.en}${variantLabel ? ` (${variantLabel})` : ''} to your cart`
+        );
+      }
       return true;
     },
-    [cart, lang, requireBuyerAuth, showToast, trackEvent]
+    [cart, lang, showToast, trackEvent]
   );
 
-  const updateCartQty = useCallback((productId, qty) => {
+  const updateCartQty = useCallback((productId, qty, variantSku = '') => {
+    const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(variantSku || '');
     if (!Number.isInteger(qty)) return;
     if (qty <= 0) {
-      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      setCart((prev) => prev.filter((i) => !match(i)));
     } else {
-      setCart((prev) => prev.map((i) => (i.productId === productId ? { ...i, qty: Math.max(1, Math.min(qty, quantityLimit(i.stock))) } : i)));
+      setCart((prev) => prev.map((i) => (match(i) ? { ...i, qty: Math.max(1, Math.min(qty, quantityLimit(i.stock))) } : i)));
     }
   }, []);
 
-  const removeFromCart = useCallback((productId) => {
-    setCart((prev) => prev.filter((i) => i.productId !== productId));
+  const removeFromCart = useCallback((productId, variantSku = '') => {
+    const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(variantSku || '');
+    setCart((prev) => prev.filter((i) => !match(i)));
   }, []);
 
   const removeCartItems = useCallback((productIds) => {
@@ -599,9 +682,10 @@ export function StorefrontProvider({ children }) {
     setCart((prev) => prev.filter((i) => !idSet.has(String(i.productId))));
   }, []);
 
-  const toggleCartItemSelected = useCallback((productId) => {
+  const toggleCartItemSelected = useCallback((productId, variantSku = '') => {
+    const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(variantSku || '');
     setCart((prev) =>
-      prev.map((i) => (i.productId === productId ? { ...i, selected: i.selected === false } : i))
+      prev.map((i) => (match(i) ? { ...i, selected: i.selected === false } : i))
     );
   }, []);
 
@@ -629,22 +713,35 @@ export function StorefrontProvider({ children }) {
       if (!requireBuyerAuth('quản lý giỏ hàng', 'manage your cart')) return;
       const target = savedForLater.find((i) => i.productId === productId);
       if (!target) return;
+      const limit = quantityLimit(target.stock);
+      if (limit <= 0) {
+        showToast(
+          lang === 'vi' ? 'Sản phẩm đã hết hàng, chưa thể chuyển vào giỏ.' : 'This item is out of stock and cannot be moved to your cart.',
+          'error'
+        );
+        return;
+      }
+      const existing = cart.find((i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(target.variantSku || ''));
+      if (existing && existing.qty >= limit) {
+        showToast(
+          lang === 'vi' ? 'Giỏ hàng đã có đủ số lượng tồn kho của sản phẩm này.' : 'Your cart already holds the maximum available stock for this item.',
+          'error'
+        );
+        return;
+      }
       setSavedForLater((prev) => prev.filter((i) => i.productId !== productId));
       setCart((prev) => {
-        const existing = prev.find((i) => i.productId === productId);
-        const limit = quantityLimit(target.stock);
-        if (existing) {
+        const match = (i) => String(i.productId) === String(productId) && String(i.variantSku || '') === String(target.variantSku || '');
+        if (prev.some(match)) {
           return prev.map((i) =>
-            i.productId === productId
-              ? { ...i, qty: Math.min(limit, i.qty + (target.qty || 1)), selected: true }
-              : i
+            match(i) ? { ...i, qty: Math.min(limit, i.qty + (target.qty || 1)), selected: true } : i
           );
         }
-        return [...prev, { ...target, qty: Math.min(limit || 1, target.qty || 1), selected: true }];
+        return [...prev, { ...target, qty: Math.min(limit, Math.max(1, target.qty || 1)), selected: true }];
       });
       showToast(lang === 'vi' ? 'Đã chuyển lại vào giỏ hàng' : 'Moved back to your cart');
     },
-    [lang, requireBuyerAuth, savedForLater, showToast]
+    [cart, lang, requireBuyerAuth, savedForLater, showToast]
   );
 
   const removeSavedForLater = useCallback((productId) => {
@@ -660,7 +757,8 @@ export function StorefrontProvider({ children }) {
   );
 
   const currentCountryConfig = countries.find((c) => c.code === country) || null;
-  const visibleCart = isCustomer ? cart : [];
+  // Guests can browse and manage a persistent guest cart (merged automatically on login)
+  const visibleCart = !user || isCustomer ? cart : [];
   const visibleSavedForLater = isCustomer ? savedForLater : [];
   const visibleWishlistIds = isCustomer ? wishlistIds : [];
   const cartCount = visibleCart.reduce((sum, i) => sum + i.qty, 0);

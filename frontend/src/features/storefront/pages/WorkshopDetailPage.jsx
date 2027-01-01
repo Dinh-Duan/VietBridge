@@ -168,9 +168,15 @@ export default function WorkshopDetailPage() {
 
       <section className="space-y-4">
         <h2 className="shop-title text-2xl sm:text-3xl">{vi ? 'Sản phẩm của xưởng' : 'Workshop catalog'}</h2>
-        <div className="shop-product-grid">
-          {products.map((p) => <ProductCard key={p._id} product={p} />)}
-        </div>
+        {products.length === 0 ? (
+          <p className="shop-panel p-8 text-center text-sm text-slate-600">
+            {vi ? 'Xưởng hiện chưa đăng bán sản phẩm nào.' : 'This workshop has no active products yet.'}
+          </p>
+        ) : (
+          <div className="shop-product-grid">
+            {products.map((p) => <ProductCard key={p._id} product={p} />)}
+          </div>
+        )}
       </section>
 
       {recentReviews?.length > 0 && (
