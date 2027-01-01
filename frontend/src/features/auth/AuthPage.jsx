@@ -25,7 +25,7 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoveryPassword, setRecoveryPassword] = useState('');
-  const [demoCode, setDemoCode] = useState('');
+  const [issuedCode, setIssuedCode] = useState('');
   const [notice, setNotice] = useState('');
   const canApplyRole = role === 'seller' || role === 'operator';
 
@@ -69,7 +69,7 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
     setRecovery('request');
     setError('');
     setNotice('');
-    setDemoCode('');
+    setIssuedCode('');
     setRecoveryCode('');
     setRecoveryPassword('');
   };
@@ -77,7 +77,7 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
   const closeRecovery = () => {
     setRecovery(null);
     setError('');
-    setDemoCode('');
+    setIssuedCode('');
   };
 
   const handleRequestCode = async (event) => {
@@ -87,10 +87,12 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
     setSubmitting(true);
     try {
       const data = await apiRequest('/api/auth/forgot-password', { method: 'POST', body: { email: recoveryEmail.trim() } });
-      setDemoCode(data.demoResetCode || '');
-      setNotice(vi
-        ? 'Nếu email tồn tại, mã xác nhận 6 số đã được tạo (hiệu lực 15 phút).'
-        : 'If the account exists, a 6-digit code has been issued (valid for 15 minutes).');
+      setIssuedCode(data.demoResetCode || '');
+      if (!data.demoResetCode) {
+        setNotice(vi
+          ? 'Nếu email tồn tại, mã xác nhận có hiệu lực trong 15 phút.'
+          : 'If the account exists, the verification code is valid for 15 minutes.');
+      }
       setRecovery('reset');
     } catch (err) {
       setError(err.message);
@@ -109,7 +111,7 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
         body: { email: recoveryEmail.trim(), code: recoveryCode.trim(), newPassword: recoveryPassword }
       });
       setRecovery(null);
-      setDemoCode('');
+      setIssuedCode('');
       setNotice(vi ? 'Đã đặt lại mật khẩu. Vui lòng đăng nhập bằng mật khẩu mới.' : 'Password reset. Please sign in with your new password.');
     } catch (err) {
       setError(err.message);
@@ -190,10 +192,11 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
             </div>
             {recovery === 'reset' && (
               <>
-                {demoCode && (
+                {issuedCode && (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                    {vi ? 'Môi trường demo (không gửi email) · Mã của bạn: ' : 'Demo environment (no email sent) · Your code: '}
-                    <strong className="font-mono text-sm tracking-widest">{demoCode}</strong>
+                    {vi ? 'Mã xác nhận ' : 'Verification code '}
+                    <strong className="font-mono text-sm tracking-widest">{issuedCode}</strong>
+                    {vi ? ' · Có hiệu lực 15 phút' : ' · Valid for 15 minutes'}
                   </p>
                 )}
                 <div className="space-y-1.5">
@@ -332,27 +335,6 @@ export default function AuthPage({ role = 'customer', lang = 'vi', countries = [
               ? (vi ? 'Chưa có tài khoản xưởng? Đăng ký mở gian hàng' : 'New workshop? Apply to become a seller')
               : (vi ? 'Chưa có tài khoản? Đăng ký nhân sự vận hành' : 'New staff? Apply as an operator')}
           </Link>
-        )}
-        {!portal && !recovery && (
-          <div className="border-t border-slate-200 pt-4 space-y-2">
-            <p className="text-xs font-medium text-slate-500">
-              {vi ? 'Bạn muốn bán hàng hoặc tham gia vận hành?' : 'Want to sell or join our operations team?'}
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Link
-                to={`/${effectiveLang}/become-seller`}
-                className="inline-flex items-center justify-center rounded-lg border border-[#d9e0d5] bg-[#f4f7f1] px-3 py-2 text-xs font-semibold text-[#1d3026] hover:bg-[#e7ecdf] text-center"
-              >
-                {vi ? 'Đăng ký Người bán (Xưởng)' : 'Register as Seller'}
-              </Link>
-              <Link
-                to={`/${effectiveLang}/become-operator`}
-                className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-center"
-              >
-                {vi ? 'Đăng ký Vận hành' : 'Register as Operator'}
-              </Link>
-            </div>
-          </div>
         )}
       </div>
     </section>

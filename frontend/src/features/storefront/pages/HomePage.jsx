@@ -16,6 +16,7 @@ export default function HomePage() {
   const { lang, t, trackEvent, syncSeoHead, recentlyViewed } = useStorefront();
   const [featured, setFeatured] = useState([]);
   const [featuredStatus, setFeaturedStatus] = useState('loading');
+  const [categoryCounts, setCategoryCounts] = useState({});
   const [campaigns, setCampaigns] = useState([]);
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
@@ -24,15 +25,16 @@ export default function HomePage() {
     syncSeoHead({
       title:
         lang === 'vi'
-          ? 'VietBridge Export — Nền tảng TMĐT Xuất khẩu vi mô xuyên biên giới'
-          : 'VietBridge Export — Cross-Border Micro-Export Marketplace',
+          ? 'VietBridge Export — Hàng thủ công và đặc sản Việt Nam'
+          : 'VietBridge Export — Vietnamese Crafts & Specialties',
       description: t.hero.subtitle
     });
     trackEvent('page_view');
     const controller = new AbortController();
-    apiRequest('/api/products?featured=true&limit=4', { signal: controller.signal })
+    apiRequest('/api/products?featured=true&limit=8', { signal: controller.signal })
       .then((d) => {
         setFeatured(d.products || []);
+        setCategoryCounts(d.facets?.categoryCounts || {});
         setFeaturedStatus('ready');
       })
       .catch((err) => {
@@ -47,7 +49,7 @@ export default function HomePage() {
   const perks = [
     [PackageCheck, vi ? 'Từ xưởng Việt Nam' : 'Made in Vietnam', vi ? 'Thủ công và đặc sản theo từng vùng' : 'Crafts and specialties from local workshops'],
     [Truck, vi ? 'Ước tính phí giao hàng' : 'Estimate shipping', vi ? 'Xem phí vận chuyển và thuế theo nơi nhận' : 'See freight and estimated duties by destination'],
-    [FileCheck2, vi ? 'Chứng từ theo đơn' : 'Documents for your order', vi ? 'Tải hóa đơn và packing list sau khi đặt hàng' : 'Download your invoice and packing list after checkout']
+    [FileCheck2, vi ? 'Chứng từ theo đơn' : 'Documents for your order', vi ? 'Tải hóa đơn và phiếu đóng gói sau khi đặt hàng' : 'Download your invoice and packing list after checkout']
   ];
 
   return (
@@ -99,7 +101,15 @@ export default function HomePage() {
                 <img src={image} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
               </div>
               <div className="flex items-center justify-between gap-2 px-3 py-3 text-sm font-bold sm:p-4">
-                <span>{t.categories[category]}</span><ArrowRight size={16} className="shrink-0 text-brand-700" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="block truncate">{t.categories[category]}</span>
+                  {Number(categoryCounts[category]) > 0 && (
+                    <span className="block text-xs font-normal text-slate-500 tabular-nums">
+                      {categoryCounts[category]} {vi ? 'sản phẩm' : 'products'}
+                    </span>
+                  )}
+                </div>
+                <ArrowRight size={16} className="shrink-0 text-brand-700" aria-hidden="true" />
               </div>
             </Link>
           ))}

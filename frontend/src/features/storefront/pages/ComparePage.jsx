@@ -28,7 +28,7 @@ export default function ComparePage() {
       {compareItems.length === 0 ? (
         <div className="shop-panel p-12 text-center space-y-4">
           <p className="text-sm text-slate-600">
-            {vi ? 'Chọn biểu tượng cân (So sánh) trên tối đa 4 sản phẩm để đối chiếu giá, mã HS, trọng lượng và đánh giá.' : 'Select Compare on up to 4 products to compare price, HS code, weight, and ratings side-by-side.'}
+            {vi ? 'Dùng nút So sánh để đối chiếu giá, đánh giá và thông tin đóng gói của tối đa 4 sản phẩm.' : 'Use Compare to review prices, reviews, and packing details for up to 4 products.'}
           </p>
           <Link to={`/${lang}/catalog`} className="shop-button">{vi ? 'Chọn sản phẩm để so sánh' : 'Browse products'}</Link>
         </div>
@@ -96,11 +96,8 @@ export default function ComparePage() {
                   {compareItems.map((p) => <td key={p._id} className="p-3.5 font-mono">{p.hsCode}</td>)}
                 </tr>
                 <tr>
-                  <td className="p-3.5 font-semibold text-slate-600">{vi ? 'Trọng lượng thực / quy đổi' : 'Actual / DIM weight'}</td>
-                  {compareItems.map((p) => {
-                    const vol = p.dimensionsCm ? ((p.dimensionsCm.length * p.dimensionsCm.width * p.dimensionsCm.height) / 5000).toFixed(2) : '—';
-                    return <td key={p._id} className="p-3.5 font-mono">{p.weightKg}kg / {vol}kg</td>;
-                  })}
+                  <td className="p-3.5 font-semibold text-slate-600">{vi ? 'Trọng lượng sản phẩm' : 'Product weight'}</td>
+                  {compareItems.map((p) => <td key={p._id} className="p-3.5">{p.weightKg} kg</td>)}
                 </tr>
                 <tr>
                   <td className="p-3.5 font-semibold text-slate-600">{vi ? 'Kích thước đóng gói' : 'Dimensions'}</td>

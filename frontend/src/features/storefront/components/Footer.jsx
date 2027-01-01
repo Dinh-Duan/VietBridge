@@ -18,12 +18,12 @@ export default function Footer() {
     if (!email.trim()) return;
     setSubmitting(true);
     try {
-      const res = await apiRequest('/api/marketing/newsletter', {
+      await apiRequest('/api/marketing/newsletter', {
         method: 'POST',
         body: { email: email.trim(), country, language: lang }
       });
       setEmail('');
-      showToast(res.message);
+      showToast(vi ? 'Đã đăng ký nhận ưu đãi.' : 'You are subscribed to offers.');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -59,26 +59,24 @@ export default function Footer() {
           <Link to={`${prefix}/track`} className="hover:underline">{vi ? 'Tra cứu vận đơn' : 'Track order'}</Link>
           <Link to={`${prefix}/orders`} className="hover:underline">{t.nav.orders}</Link>
           <Link to={`${prefix}/verify`} className="hover:underline">{t.nav.verify}</Link>
-          <Link to={`${prefix}/protection`} className="hover:underline">{vi ? 'Bảo vệ người mua & FAQ' : 'Buyer protection & FAQ'}</Link>
+          <Link to={`${prefix}/protection`} className="hover:underline">{vi ? 'Bảo vệ người mua' : 'Buyer protection'}</Link>
           <div className="mt-2 pt-2 border-t border-white/15 grid gap-1.5 text-xs text-[#c9d9c7]">
             <Link to={`${prefix}/become-seller`} className="font-semibold text-white hover:underline">
               {vi ? 'Đăng ký mở xưởng (Người bán)' : 'Register a Seller workshop'}
-            </Link>
-            <Link to={`${prefix}/become-operator`} className="font-semibold text-white hover:underline">
-              {vi ? 'Đăng ký tài khoản vận hành' : 'Apply as Operations staff'}
             </Link>
           </div>
         </div>
 
         <div className="space-y-3">
-          <h2 className="font-bold text-white text-sm">{vi ? 'Nhận ưu đãi theo múi giờ' : 'Timezone-aware offers'}</h2>
+          <h2 className="font-bold text-white text-sm">{vi ? 'Nhận ưu đãi qua email' : 'Get offers by email'}</h2>
           <p className="text-xs text-[#c9d9c7]">
-            {vi ? 'Đăng ký để nhận mã freeship & bộ sưu tập mới vào 09:30 giờ địa phương của bạn.' : 'Get regional shipping deals delivered at 09:30 your local time.'}
+            {vi ? 'Đăng ký nhận ưu đãi vận chuyển và tin về sản phẩm mới.' : 'Sign up for shipping deals and new product updates.'}
           </p>
           <form onSubmit={subscribe} className="flex gap-1.5">
             <input
               type="email"
               required
+              aria-label={vi ? 'Email nhận ưu đãi' : 'Email address for offers'}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"

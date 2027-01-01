@@ -138,28 +138,37 @@ export function StorefrontProvider({ children }) {
     }
   });
 
-  // Reconcile localStorage cart/wishlist/compare against exact live active products via batch lookup
+  // Reconcile stored products by ID, or by SKU/slug when the catalog has been reseeded.
   useEffect(() => {
-    const ids = new Set();
-    for (const it of cart) if (it?.productId) ids.add(String(it.productId));
-    for (const it of savedForLater) if (it?.productId) ids.add(String(it.productId));
-    for (const it of compareItems) if (it?._id) ids.add(String(it._id));
-    for (const id of wishlistIds) if (id) ids.add(String(id));
-    if (ids.size === 0) return;
+    const ids = new Set(wishlistIds.filter(Boolean).map(String));
+    const skus = new Set();
+    const slugs = new Set();
+    for (const item of [...cart, ...savedForLater, ...compareItems, ...recentlyViewed]) {
+      const id = item?.productId || item?._id;
+      if (id) ids.add(String(id));
+      if (item?.sku) skus.add(item.sku);
+      if (item?.slug) slugs.add(item.slug);
+    }
+    if (!ids.size && !skus.size && !slugs.size) return;
 
     apiRequest('/api/products/by-ids', {
       method: 'POST',
-      body: { ids: [...ids] }
+      body: { ids: [...ids], skus: [...skus], slugs: [...slugs] }
     })
       .then((data) => {
         const live = data.products || [];
         const byId = new Map(live.map((p) => [String(p._id), p]));
+        const bySku = new Map(live.filter((p) => p.sku).map((p) => [p.sku, p]));
         const bySlug = new Map(live.map((p) => [p.slug, p]));
+        const findMatch = (item) =>
+          byId.get(String(item.productId || item._id || '')) ||
+          (item.sku ? bySku.get(item.sku) : null) ||
+          bySlug.get(item.slug);
 
         setCart((prev) => {
           const seen = new Map();
           for (const item of prev) {
-            const match = byId.get(String(item.productId)) || bySlug.get(item.slug);
+            const match = findMatch(item);
             if (!match) continue;
             const rawSku = String(item.variantSku || '').toUpperCase();
             const variant = rawSku
@@ -173,12 +182,13 @@ export function StorefrontProvider({ children }) {
             const effectiveStock = variant ? Number(variant.stock) : Number(match.stock);
             const effectivePrice = variant ? Number(variant.priceUSD) : Number(match.priceUSD);
             const effectiveWeight = variant ? Number(variant.weightKg) : Number(match.weightKg);
-            const key = `${match.slug}::${variantSku}`;
+            const key = `${match.sku || match.slug}::${variantSku}`;
             const existing = seen.get(key);
             const qty = Math.min(quantityLimit(effectiveStock), (existing?.qty || 0) + item.qty);
             if (qty <= 0) continue;
             seen.set(key, {
               productId: match._id,
+              sku: match.sku,
               variantSku,
               variantLabel,
               slug: match.slug,
@@ -204,10 +214,13 @@ export function StorefrontProvider({ children }) {
         setSavedForLater((prev) => {
           const seen = new Map();
           for (const item of prev) {
-            const match = byId.get(String(item.productId)) || bySlug.get(item.slug);
-            if (!match || seen.has(match.slug)) continue;
-            seen.set(match.slug, {
+            const match = findMatch(item);
+            if (!match) continue;
+            const key = match.sku || match.slug;
+            if (seen.has(key)) continue;
+            seen.set(key, {
               productId: match._id,
+              sku: match.sku,
               slug: match.slug,
               name: match.name,
               priceUSD: match.priceUSD,
@@ -229,10 +242,13 @@ export function StorefrontProvider({ children }) {
         setCompareItems((prev) => {
           const seen = new Map();
           for (const item of prev) {
-            const match = byId.get(String(item._id)) || bySlug.get(item.slug);
-            if (!match || seen.has(match.slug)) continue;
-            seen.set(match.slug, {
+            const match = findMatch(item);
+            if (!match) continue;
+            const key = match.sku || match.slug;
+            if (seen.has(key)) continue;
+            seen.set(key, {
               _id: match._id,
+              sku: match.sku,
               slug: match.slug,
               name: match.name,
               category: match.category,
@@ -264,15 +280,20 @@ export function StorefrontProvider({ children }) {
         setRecentlyViewed((prev) => {
           const seen = new Map();
           for (const item of prev) {
-            const match = byId.get(String(item._id)) || bySlug.get(item.slug);
-            if (!match || seen.has(match.slug)) continue;
-            seen.set(match.slug, {
+            const match = findMatch(item);
+            if (!match) continue;
+            const key = match.sku || match.slug;
+            if (seen.has(key)) continue;
+            seen.set(key, {
               _id: match._id,
+              sku: match.sku,
               slug: match.slug,
               name: match.name,
               category: match.category,
               priceUSD: match.priceUSD,
               rating: match.rating,
+              reviewCount: match.reviewCount,
+              stock: match.stock,
               originProvince: match.originProvince,
               sellerName: match.sellerName,
               sellerId: match.sellerId,
@@ -400,6 +421,7 @@ export function StorefrontProvider({ children }) {
         }
         const compact = {
           _id: product._id,
+          sku: product.sku,
           slug: product.slug,
           name: product.name,
           category: product.category,
@@ -445,11 +467,13 @@ export function StorefrontProvider({ children }) {
     setRecentlyViewed((prev) => {
       const compact = {
         _id: product._id,
+        sku: product.sku,
         slug: product.slug,
         name: product.name,
         category: product.category,
         priceUSD: product.priceUSD,
         rating: product.rating,
+        reviewCount: product.reviewCount,
         originProvince: product.originProvince,
         sellerName: product.sellerName,
         sellerId: product.sellerId,
@@ -631,6 +655,8 @@ export function StorefrontProvider({ children }) {
             keyMatch(i)
               ? {
                   ...i,
+                  sku: product.sku,
+                  slug: product.slug,
                   stock: effectiveStock,
                   name: product.name,
                   basePriceUSD: product.priceUSD,
@@ -648,6 +674,7 @@ export function StorefrontProvider({ children }) {
           ...prev,
           {
             productId: product._id,
+            sku: product.sku,
             variantSku,
             variantLabel,
             slug: product.slug,
