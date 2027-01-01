@@ -2,8 +2,8 @@ import mongoose from 'mongoose';
 
 const tierPricingSchema = new mongoose.Schema(
   {
-    minQty: { type: Number, required: true },
-    priceUSD: { type: Number, required: true }
+    minQty: { type: Number, required: true, min: 2 },
+    priceUSD: { type: Number, required: true, min: 0.01 }
   },
   { _id: false }
 );
@@ -36,11 +36,11 @@ const productSchema = new mongoose.Schema(
     sellerName: { type: String, required: true },
     priceUSD: { type: Number, required: true, min: 1 },
     tierPricing: { type: [tierPricingSchema], default: [] },
-    weightKg: { type: Number, required: true, min: 0.05 },
+    weightKg: { type: Number, required: true, min: 0.01 },
     dimensionsCm: {
-      length: { type: Number, required: true },
-      width: { type: Number, required: true },
-      height: { type: Number, required: true }
+      length: { type: Number, required: true, min: 1 },
+      width: { type: Number, required: true, min: 1 },
+      height: { type: Number, required: true, min: 1 }
     },
     restoredOrders: { type: [mongoose.Schema.Types.ObjectId], select: false, default: undefined },
     stock: { type: Number, required: true, default: 50, min: 0, validate: Number.isSafeInteger },

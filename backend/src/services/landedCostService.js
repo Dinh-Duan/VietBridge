@@ -68,7 +68,7 @@ export async function calculateLandedCost({
     if (!acceptedInquiry || quoteExpiresAt(acceptedInquiry) <= new Date() || items.length !== 1 ||
         totals.get(String(acceptedInquiry.productId)) !== acceptedInquiry.requestedQty ||
         country.code !== acceptedInquiry.destinationCountry || incoterms !== acceptedInquiry.incoterms ||
-        await Order.exists({inquiryId:acceptedInquiry._id})) {
+        await Order.exists({ inquiryId: acceptedInquiry._id, status: { $ne: 'cancelled' } })) {
       throw new Error('Báo giá đã sử dụng hoặc không khớp sản phẩm, số lượng, thị trường và điều kiện giao hàng.');
     }
   }

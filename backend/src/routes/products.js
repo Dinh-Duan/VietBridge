@@ -1,18 +1,76 @@
 import express from 'express';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Review from '../models/Review.js';
 import Order from '../models/Order.js';
+import User from '../models/User.js';
 import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
-
-function sanitizeImageUrls(input) {
-  if (!Array.isArray(input)) return [];
-  return input
-    .map((u) => String(u || '').trim())
-    .filter((u) => u.startsWith('/uploads/') || u.startsWith('https://') || u.startsWith('http://'))
-    .slice(0, 4);
-}
 import { createNotification } from '../services/notificationService.js';
+
+function sanitizeImageUrls(input, maxCount = 4, allowLocalImages = false) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of input) {
+    const u = String(raw || '').trim();
+    const ok =
+      u.startsWith('/uploads/') ||
+      (allowLocalImages && u.startsWith('/images/')) ||
+      u.startsWith('https://') ||
+      u.startsWith('http://');
+    if (!u || !ok || u.includes('..') || u.length > 500 || seen.has(u)) continue;
+    seen.add(u);
+    out.push(u);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
+function validateTierPricing(priceUSD, tiers) {
+  if (!Array.isArray(tiers)) return { tiers: [], error: null };
+  const normalized = [];
+  const seenQty = new Set();
+  for (const raw of tiers) {
+    const minQty = Number(raw?.minQty);
+    const tierPrice = Number(raw?.priceUSD);
+    if (!Number.isInteger(minQty) || minQty < 2 || minQty > 200) {
+      return { tiers: [], error: 'Wholesale tier quantity must be an integer between 2 and 200.' };
+    }
+    if (seenQty.has(minQty)) {
+      return { tiers: [], error: `Duplicate wholesale tier quantity: ${minQty}.` };
+    }
+    seenQty.add(minQty);
+    if (!Number.isFinite(tierPrice) || tierPrice <= 0) {
+      return { tiers: [], error: 'Wholesale tier price must be greater than $0.' };
+    }
+    if (tierPrice > priceUSD) {
+      return { tiers: [], error: `Wholesale tier price ($${tierPrice}) cannot exceed retail price ($${priceUSD}).` };
+    }
+    normalized.push({ minQty, priceUSD: Number(tierPrice.toFixed(2)) });
+  }
+  normalized.sort((a, b) => a.minQty - b.minQty);
+  for (let i = 1; i < normalized.length; i += 1) {
+    if (normalized[i].priceUSD > normalized[i - 1].priceUSD) {
+      return {
+        tiers: [],
+        error: `Tier ${normalized[i].minQty}+ ($${normalized[i].priceUSD}) cannot be higher than tier ${normalized[i - 1].minQty}+ ($${normalized[i - 1].priceUSD}).`
+      };
+    }
+  }
+  return { tiers: normalized, error: null };
+}
+
+function validateDimensions(dim) {
+  if (!dim || typeof dim !== 'object') return null;
+  const length = Number(dim.length);
+  const width = Number(dim.width);
+  const height = Number(dim.height);
+  if (![length, width, height].every((v) => Number.isFinite(v) && v >= 1 && v <= 500)) {
+    return null;
+  }
+  return { length, width, height };
+}
 
 const router = express.Router();
 
@@ -46,16 +104,26 @@ router.get('/', async (req, res) => {
     if (originProvince && originProvince !== 'all') {
       filter.originProvince = new RegExp(`^${String(originProvince).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
     }
-    if (minRating !== undefined && minRating !== '' && Number(minRating) > 0) {
-      filter.rating = { $gte: Number(minRating) };
+    if (minRating !== undefined && minRating !== '') {
+      const mr = Number(minRating);
+      if (Number.isFinite(mr) && mr > 0) filter.rating = { $gte: mr };
     }
     if (featured === 'true') filter.featured = true;
     if (inStock === 'true') filter.stock = { $gt: 0 };
 
-    if (minPrice || maxPrice) {
-      filter.priceUSD = {};
-      if (minPrice) filter.priceUSD.$gte = Number(minPrice);
-      if (maxPrice) filter.priceUSD.$lte = Number(maxPrice);
+    if (minPrice !== undefined && minPrice !== '' || maxPrice !== undefined && maxPrice !== '') {
+      const priceCond = {};
+      if (minPrice !== undefined && minPrice !== '') {
+        const minP = Number(minPrice);
+        if (!Number.isFinite(minP) || minP < 0) return res.status(400).json({ message: 'Invalid minPrice filter.' });
+        priceCond.$gte = minP;
+      }
+      if (maxPrice !== undefined && maxPrice !== '') {
+        const maxP = Number(maxPrice);
+        if (!Number.isFinite(maxP) || maxP < 0) return res.status(400).json({ message: 'Invalid maxPrice filter.' });
+        priceCond.$lte = maxP;
+      }
+      if (Object.keys(priceCond).length) filter.priceUSD = priceCond;
     }
 
     if (search && String(search).trim()) {
@@ -133,10 +201,27 @@ router.get('/seller/reviews', requireAuth, requireRoles('seller'), async (req, r
     const productMap = new Map(myProducts.map((p) => [String(p._id), p]));
     const productIds = myProducts.map((p) => p._id);
 
-    const reviews = await Review.find({ productId: { $in: productIds } })
-      .sort({ createdAt: -1 })
-      .limit(120)
-      .lean();
+    const [reviews, aggStats] = await Promise.all([
+      Review.find({ productId: { $in: productIds } })
+        .sort({ createdAt: -1 })
+        .limit(120)
+        .lean(),
+      Review.aggregate([
+        { $match: { productId: { $in: productIds } } },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            avg: { $avg: '$rating' },
+            repliedCount: {
+              $sum: {
+                $cond: [{ $gt: [{ $strLenCP: { $ifNull: ['$sellerReply.text', ''] } }, 0] }, 1, 0]
+              }
+            }
+          }
+        }
+      ])
+    ]);
 
     const formatted = reviews.map((r) => {
       const prod = productMap.get(String(r.productId));
@@ -151,15 +236,14 @@ router.get('/seller/reviews', requireAuth, requireRoles('seller'), async (req, r
       };
     });
 
-    const total = formatted.length;
-    const unrepliedCount = formatted.filter((r) => !r.sellerReply?.text).length;
-    const avg = total
-      ? Number((formatted.reduce((sum, r) => sum + (r.rating || 0), 0) / total).toFixed(1))
-      : 0;
+    const stats = aggStats[0] || { total: 0, avg: 0, repliedCount: 0 };
+    const total = stats.total || 0;
+    const repliedCount = stats.repliedCount || 0;
+    const avg = total ? Number(stats.avg.toFixed(1)) : 0;
 
     res.json({
       reviews: formatted,
-      summary: { total, avg, unrepliedCount, repliedCount: total - unrepliedCount }
+      summary: { total, avg, unrepliedCount: total - repliedCount, repliedCount }
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -193,12 +277,14 @@ router.patch('/reviews/:reviewId/reply', requireAuth, requireRoles('seller'), as
     };
     await review.save();
 
+    const buyer = await User.findById(review.userId).select('preferredLang').lean();
+    const buyerLang = buyer?.preferredLang === 'en' ? 'en' : 'vi';
     await createNotification({
       userId: review.userId,
       type: 'system',
       title: `Phản hồi đánh giá từ ${review.sellerReply.repliedByName}`,
       message: review.sellerReply.text.slice(0, 120),
-      link: product.slug ? `/vi/products/${product.slug}#product-reviews` : '/vi/catalog'
+      link: product.slug ? `/${buyerLang}/products/${product.slug}#product-reviews` : `/${buyerLang}/catalog`
     });
 
     res.json({ review });
@@ -207,8 +293,8 @@ router.patch('/reviews/:reviewId/reply', requireAuth, requireRoles('seller'), as
   }
 });
 
-// Toggle helpful vote on a product review (must precede /:slugOrId)
-router.post('/reviews/:reviewId/helpful', requireAuth, async (req, res) => {
+// Seller or Admin deletes a workshop reply on a review
+router.delete('/reviews/:reviewId/reply', requireAuth, requireRoles('seller', 'admin'), async (req, res) => {
   try {
     const { reviewId } = req.params;
     if (!mongoose.isValidObjectId(reviewId)) {
@@ -217,20 +303,58 @@ router.post('/reviews/:reviewId/helpful', requireAuth, async (req, res) => {
     const review = await Review.findById(reviewId);
     if (!review) return res.status(404).json({ message: 'Review not found.' });
 
-    const uid = String(req.user._id);
-    const alreadyVoted = (review.helpfulBy || []).some((id) => String(id) === uid);
-    if (alreadyVoted) {
-      review.helpfulBy = review.helpfulBy.filter((id) => String(id) !== uid);
-    } else {
-      review.helpfulBy.push(req.user._id);
+    if (req.user.role === 'seller') {
+      const product = await Product.findById(review.productId).select('sellerId').lean();
+      if (!product || String(product.sellerId) !== String(req.user._id)) {
+        return res.status(403).json({ message: 'You can only remove replies on your own workshop products.' });
+      }
     }
-    review.helpfulCount = review.helpfulBy.length;
-    await review.save();
 
-    res.json({
-      reviewId: review._id,
-      helpful: !alreadyVoted,
-      helpfulCount: review.helpfulCount
+    review.sellerReply = { text: '', repliedByName: '', repliedAt: null };
+    await review.save();
+    res.json({ ok: true, review });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Toggle helpful vote on a product review (atomic, blocks self-vote by workshop owner)
+router.post('/reviews/:reviewId/helpful', requireAuth, async (req, res) => {
+  try {
+    const { reviewId } = req.params;
+    if (!mongoose.isValidObjectId(reviewId)) {
+      return res.status(400).json({ message: 'Invalid review ID.' });
+    }
+    const review = await Review.findById(reviewId).select('_id productId').lean();
+    if (!review) return res.status(404).json({ message: 'Review not found.' });
+
+    if (req.user.role === 'seller') {
+      const product = await Product.findById(review.productId).select('sellerId').lean();
+      if (product && String(product.sellerId) === String(req.user._id)) {
+        return res.status(403).json({ message: 'Workshops cannot vote helpful on reviews of their own products.' });
+      }
+    }
+
+    const added = await Review.findOneAndUpdate(
+      { _id: reviewId, helpfulBy: { $ne: req.user._id } },
+      { $addToSet: { helpfulBy: req.user._id }, $inc: { helpfulCount: 1 } },
+      { new: true }
+    ).select('_id helpfulCount').lean();
+
+    if (added) {
+      return res.json({ reviewId: added._id, helpful: true, helpfulCount: added.helpfulCount });
+    }
+
+    const removed = await Review.findOneAndUpdate(
+      { _id: reviewId, helpfulBy: req.user._id },
+      { $pull: { helpfulBy: req.user._id }, $inc: { helpfulCount: -1 } },
+      { new: true }
+    ).select('_id helpfulCount').lean();
+
+    return res.json({
+      reviewId: removed?._id || reviewId,
+      helpful: false,
+      helpfulCount: Math.max(0, removed?.helpfulCount || 0)
     });
   } catch (err) {
     res.status(400).json({ message: err.message });
@@ -312,12 +436,15 @@ router.get('/:slugOrId/reviews', optionalAuth, async (req, res) => {
   }
 });
 
-router.post('/:slugOrId/reviews', requireAuth, async (req, res) => {
+router.post('/:slugOrId/reviews', requireAuth, requireRoles('customer'), async (req, res) => {
   try {
     const key = req.params.slugOrId;
     const query = mongoose.isValidObjectId(key) ? { _id: key } : { slug: key };
     const product = await Product.findOne({ ...query, isActive: true });
     if (!product) return res.status(404).json({ message: 'Product not found' });
+    if (String(product.sellerId) === String(req.user._id)) {
+      return res.status(403).json({ message: 'You cannot review your own workshop product.' });
+    }
 
     const rating = Math.round(Number(req.body.rating));
     const comment = String(req.body.comment || '').trim();
@@ -396,9 +523,43 @@ router.get('/:slugOrId', async (req, res) => {
 router.post('/', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
     const body = req.body;
-    const slug = `${slugify(body.name?.en || body.sku)}-${Date.now().toString().slice(-4)}`;
+    const priceUSD = Number(body.priceUSD);
+    if (!Number.isFinite(priceUSD) || priceUSD < 1) {
+      return res.status(400).json({ message: 'Retail price must be at least $1.00 USD.' });
+    }
+    const weightKg = body.weightKg === undefined || body.weightKg === '' ? 0.5 : Number(body.weightKg);
+    if (!Number.isFinite(weightKg) || weightKg < 0.01) {
+      return res.status(400).json({ message: 'Net weight must be at least 0.01 kg.' });
+    }
+    const dimensionsCm = body.dimensionsCm !== undefined
+      ? validateDimensions(body.dimensionsCm)
+      : { length: 25, width: 20, height: 12 };
+    if (!dimensionsCm) {
+      return res.status(400).json({ message: 'Package dimensions must be between 1 and 500 cm.' });
+    }
+    const stock = body.stock === undefined || body.stock === '' ? 50 : Number(body.stock);
+    if (!Number.isSafeInteger(stock) || stock < 0) {
+      return res.status(400).json({ message: 'Stock must be a non-negative integer.' });
+    }
+
+    let tierPricing;
+    if (body.tierPricing !== undefined) {
+      const validated = validateTierPricing(priceUSD, body.tierPricing);
+      if (validated.error) return res.status(400).json({ message: validated.error });
+      tierPricing = validated.tiers;
+    } else {
+      tierPricing = [
+        { minQty: 5, priceUSD: Number((priceUSD * 0.92).toFixed(2)) },
+        { minQty: 15, priceUSD: Number((priceUSD * 0.85).toFixed(2)) }
+      ];
+    }
+
+    const cleanImages = sanitizeImageUrls(body.images, 8, true);
+    const suffix = crypto.randomBytes(3).toString('hex');
+    const baseSlug = slugify(body.name?.en || body.sku) || 'export-item';
+    const slug = `${baseSlug}-${suffix}`;
     const product = await Product.create({
-      sku: body.sku || `VB-${Date.now().toString().slice(-6)}`,
+      sku: body.sku ? String(body.sku).trim().toUpperCase() : `VB-${suffix.toUpperCase()}`,
       slug,
       name: body.name,
       shortDesc: body.shortDesc || body.name,
@@ -408,21 +569,19 @@ router.post('/', requireAuth, requireRoles('seller'), async (req, res) => {
       originProvince: body.originProvince || req.user.originProvince || 'Ha Noi',
       sellerId: req.user._id,
       sellerName: req.user.shopName || req.user.name,
-      priceUSD: Number(body.priceUSD),
-      tierPricing: body.tierPricing || [
-        { minQty: 5, priceUSD: Number((Number(body.priceUSD) * 0.92).toFixed(2)) },
-        { minQty: 15, priceUSD: Number((Number(body.priceUSD) * 0.85).toFixed(2)) }
-      ],
-      weightKg: Number(body.weightKg || 0.5),
-      dimensionsCm: body.dimensionsCm || { length: 25, width: 20, height: 12 },
-      stock: Number(body.stock ?? 50),
-      images: body.images?.length
-        ? body.images
-        : ['https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=700&q=80'],
+      priceUSD: Number(priceUSD.toFixed(2)),
+      tierPricing,
+      weightKg,
+      dimensionsCm,
+      stock,
+      images: cleanImages.length ? cleanImages : ['/images/products/ceramics-tableware.jpg'],
       tags: body.tags || ['vietnam-export', body.category || 'handicrafts']
     });
     res.status(201).json({ product });
   } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ message: 'A product with that SKU or slug already exists.' });
+    }
     res.status(400).json({ message: err.message });
   }
 });
@@ -455,6 +614,7 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
     if (counting && !Number.isSafeInteger(req.body.stockVersion)) {
       return res.status(409).json({message:'Cần tải lại tồn kho trước khi kiểm kê.'});
     }
+    // NOTE: 'featured' is intentionally excluded — platform curation is Admin-only
     const editable = [
       'name',
       'shortDesc',
@@ -468,18 +628,36 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
       'dimensionsCm',
       'stock',
       'images',
-      'featured',
       'isActive'
     ];
     const previousPriceUSD = product.priceUSD;
     for (const k of editable) {
-      if (req.body[k] !== undefined) product[k] = req.body[k];
+      if (req.body[k] !== undefined) {
+        if (k === 'images') {
+          const clean = sanitizeImageUrls(req.body.images, 8, true);
+          if (clean.length > 0) product.images = clean;
+        } else if (k === 'dimensionsCm') {
+          const validDim = validateDimensions(req.body.dimensionsCm);
+          if (!validDim) return res.status(400).json({ message: 'Package dimensions must be between 1 and 500 cm.' });
+          product.dimensionsCm = validDim;
+        } else if (k === 'weightKg') {
+          const w = Number(req.body.weightKg);
+          if (!Number.isFinite(w) || w < 0.01) return res.status(400).json({ message: 'Net weight must be at least 0.01 kg.' });
+          product.weightKg = w;
+        } else if (k === 'priceUSD') {
+          const p = Number(req.body.priceUSD);
+          if (!Number.isFinite(p) || p < 1) return res.status(400).json({ message: 'Retail price must be at least $1.00 USD.' });
+          product.priceUSD = Number(p.toFixed(2));
+        } else {
+          product[k] = req.body[k];
+        }
+      }
     }
-    if (
-      req.body.priceUSD !== undefined &&
-      req.body.tierPricing === undefined &&
-      Number(req.body.priceUSD) !== previousPriceUSD
-    ) {
+    if (req.body.tierPricing !== undefined) {
+      const validated = validateTierPricing(Number(product.priceUSD), req.body.tierPricing);
+      if (validated.error) return res.status(400).json({ message: validated.error });
+      product.tierPricing = validated.tiers;
+    } else if (req.body.priceUSD !== undefined && Number(product.priceUSD) !== previousPriceUSD) {
       const nextPrice = Number(product.priceUSD);
       product.tierPricing = [
         { minQty: 5, priceUSD: Number((nextPrice * 0.92).toFixed(2)) },
