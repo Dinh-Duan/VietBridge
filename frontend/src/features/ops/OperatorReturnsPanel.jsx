@@ -194,6 +194,17 @@ export default function OperatorReturnsPanel({ embedded = false }) {
 
                 <p className="text-sm text-slate-700">{c.description}</p>
 
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2.5 py-0.5 font-semibold ${c.resolutionType === 'exchange' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-700'}`}>
+                    {c.resolutionType === 'exchange' ? t('Khách muốn đổi hàng mới', 'Buyer wants an exchange') : t('Khách muốn hoàn tiền', 'Buyer wants a refund')}
+                  </span>
+                  {c.returnTrackingNumber ? (
+                    <span className="text-slate-600">{t('Mã vận đơn gửi trả', 'Return tracking')}: <strong className="font-mono">{c.returnTrackingNumber}</strong></span>
+                  ) : c.status === 'approved' ? (
+                    <span className="text-amber-700">{t('Chờ khách gửi mã vận đơn hoàn hàng', 'Awaiting buyer return tracking number')}</span>
+                  ) : null}
+                </div>
+
                 {ctx && (
                   <div className="grid gap-3 rounded-lg bg-slate-50 border border-slate-200 p-3 sm:grid-cols-2">
                     <div className="space-y-1">

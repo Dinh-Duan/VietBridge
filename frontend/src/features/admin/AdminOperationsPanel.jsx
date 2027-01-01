@@ -55,6 +55,9 @@ export default function AdminOperationsPanel() {
   const [modSearch, setModSearch] = useState('');
   const [modLoading, setModLoading] = useState(false);
   const [modData, setModData] = useState({ products: [], reviews: [] });
+  const [applications, setApplications] = useState([]);
+  const [appNotes, setAppNotes] = useState({});
+  const [appBusyId, setAppBusyId] = useState('');
   const [deleteReviewTarget, setDeleteReviewTarget] = useState(null);
   const [retryingOrderId, setRetryingOrderId] = useState('');
 
@@ -62,14 +65,49 @@ export default function AdminOperationsPanel() {
     setModLoading(true);
     try {
       const qs = modSearch.trim() ? `?search=${encodeURIComponent(modSearch.trim())}` : '';
-      const data = await apiRequest(`/api/products/admin/moderation${qs}`);
+      const [data, appData] = await Promise.all([
+        apiRequest(`/api/products/admin/moderation${qs}`),
+        apiRequest('/api/workshops/applications').catch(() => ({ applications: [] }))
+      ]);
       setModData({ products: data.products || [], reviews: data.reviews || [] });
+      setApplications(appData.applications || []);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
       setModLoading(false);
     }
   }, [modSearch, showToast]);
+
+  const handleResolveApplication = async (app, status) => {
+    if (appBusyId) return;
+    const reviewNote = String(appNotes[app._id] || '').trim();
+    if (status === 'rejected' && reviewNote.length < 3) {
+      showToast(t('Vui lòng nhập lý do từ chối (tối thiểu 3 ký tự).', 'Please enter a rejection reason (at least 3 characters).'), 'error');
+      return;
+    }
+    setAppBusyId(app._id);
+    try {
+      await apiRequest(`/api/workshops/applications/${app._id}`, {
+        method: 'PATCH',
+        body: { status, reviewNote }
+      });
+      showToast(
+        status === 'approved'
+          ? t(`Đã duyệt hồ sơ xưởng "${app.shopName}".`, `Approved workshop "${app.shopName}".`)
+          : t(`Đã từ chối hồ sơ xưởng "${app.shopName}".`, `Rejected workshop "${app.shopName}".`)
+      );
+      setAppNotes((prev) => {
+        const next = { ...prev };
+        delete next[app._id];
+        return next;
+      });
+      await loadModeration();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setAppBusyId('');
+    }
+  };
 
   useEffect(() => {
     if (tab === 'moderation') loadModeration();
@@ -204,6 +242,94 @@ export default function AdminOperationsPanel() {
             <button type="button" onClick={loadModeration} className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50" aria-label={t('Tải lại', 'Reload')}>
               <RefreshCw size={14} />
             </button>
+          </div>
+
+          <div className="card-glass overflow-x-auto">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900">
+                {t(`Hồ sơ đăng ký mở xưởng (${applications.length})`, `Workshop Applications (${applications.length})`)}
+              </h2>
+            </div>
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
+                <tr>
+                  <th className="p-3">{t('Tên xưởng / Tỉnh', 'Workshop / Province')}</th>
+                  <th className="p-3">{t('Người đăng ký', 'Applicant')}</th>
+                  <th className="p-3">{t('Danh mục / Mô tả', 'Category / Description')}</th>
+                  <th className="p-3">{t('Trạng thái', 'Status')}</th>
+                  <th className="p-3">{t('Xét duyệt', 'Review')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {modLoading ? (
+                  <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Đang tải hồ sơ mở xưởng…', 'Loading workshop applications…')}</td></tr>
+                ) : applications.length === 0 ? (
+                  <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Chưa có hồ sơ đăng ký mở xưởng nào.', 'No workshop applications yet.')}</td></tr>
+                ) : applications.map((app) => {
+                  const isPending = app.status === 'pending';
+                  const isBusy = appBusyId === app._id;
+                  const badgeCls = app.status === 'approved'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : app.status === 'rejected'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-amber-100 text-amber-800';
+                  return (
+                    <tr key={app._id} className="hover:bg-slate-50">
+                      <td className="p-3">
+                        <div className="font-semibold text-slate-900">{app.shopName}</div>
+                        <div className="text-[11px] text-slate-500">{app.originProvince} · {new Date(app.createdAt).toLocaleDateString(locale)}</div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-medium text-slate-800">{app.applicantName}</div>
+                        <div className="text-[11px] text-slate-500">{app.applicantEmail}</div>
+                      </td>
+                      <td className="p-3 max-w-xs">
+                        <div className="font-mono text-[11px] text-slate-700">{app.category}</div>
+                        {app.description && <div className="text-slate-600 line-clamp-2">{app.description}</div>}
+                      </td>
+                      <td className="p-3 whitespace-nowrap">
+                        <span className={`px-2.5 py-0.5 rounded-full font-bold ${badgeCls}`}>
+                          {app.status === 'approved' ? t('Đã duyệt', 'Approved') : app.status === 'rejected' ? t('Từ chối', 'Rejected') : t('Chờ duyệt', 'Pending')}
+                        </span>
+                        {app.reviewNote && <div className="mt-1 max-w-44 whitespace-normal text-[11px] text-slate-500">{app.reviewNote}</div>}
+                      </td>
+                      <td className="p-3">
+                        {isPending ? (
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-56">
+                            <input
+                              aria-label={t('Ghi chú xét duyệt', 'Review note')}
+                              value={appNotes[app._id] || ''}
+                              onChange={(e) => setAppNotes((prev) => ({ ...prev, [app._id]: e.target.value }))}
+                              placeholder={t('Ghi chú (bắt buộc khi từ chối)…', 'Note (required to reject)…')}
+                              disabled={isBusy}
+                              className="flex-1 min-w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveApplication(app, 'approved')}
+                              className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              {t('Duyệt', 'Approve')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveApplication(app, 'rejected')}
+                              className="rounded-lg border border-rose-300 px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            >
+                              {t('Từ chối', 'Reject')}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-500">{app.reviewedByName || '—'}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
 
           <div className="card-glass overflow-x-auto">
