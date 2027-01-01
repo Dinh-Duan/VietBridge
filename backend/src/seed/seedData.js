@@ -507,8 +507,8 @@ export async function runSeed({ force = false } = {}) {
         vi: `${nameVi} chuẩn xuất khẩu từ ${seller.originProvince}, Việt Nam. Giao quốc tế kèm ước tính thuế & chứng từ hải quan ký số.`
       },
       description: {
-        en: `Handcrafted directly by ${seller.shopName} (${seller.originProvince}, Vietnam). Packed at VietBridge Export Hub in moisture-resistant double-wall export cartons. Classified under HS Code ${hsCode} for transparent international duty estimation and seamless customs declaration. Micro-B2B tier pricing available for boutiques and global resellers.`,
-        vi: `Sản phẩm được chế tác trực tiếp bởi ${seller.shopName} (${seller.originProvince}, Việt Nam), gom hàng và đóng gói chuẩn xuất khẩu tại VietBridge Export Hub. Phân loại rõ mã HS ${hsCode} giúp tự động tính thuế nhập khẩu & phát hành bộ chứng từ Commercial Invoice / Packing List có chữ ký số RSA-2048. Có giá sỉ ưu đãi cho tiểu thương quốc tế.`
+        en: `Made by ${seller.shopName} (${seller.originProvince}, Vietnam). Packed at VietBridge Export Hub in moisture-resistant double-wall cartons.`,
+        vi: `Sản phẩm đến từ ${seller.shopName} (${seller.originProvince}, Việt Nam) và được đóng gói tại VietBridge Export Hub để giao quốc tế.`
       },
       category: catKey,
       hsCode,
@@ -746,7 +746,7 @@ export async function runSeed({ force = false } = {}) {
     const deliveredAt = new Date(inTransitAt.getTime() + transitHours * 3600 * 1000);
 
     const timeline = [
-      { status: 'paid', location: 'VietBridge Export Hub (HCMC)', note: 'Payment HMAC verified', timestamp: createdAt }
+      { status: 'paid', location: 'VietBridge Export Hub (HCMC)', note: 'Payment confirmed', timestamp: createdAt }
     ];
     if (status === 'cancelled') {
       timeline.push({

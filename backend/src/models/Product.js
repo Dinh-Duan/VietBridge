@@ -57,7 +57,7 @@ const productSchema = new mongoose.Schema(
       height: { type: Number, required: true, min: 1 }
     },
     restoredOrders: { type: [mongoose.Schema.Types.ObjectId], select: false, default: undefined },
-    stock: { type: Number, required: true, default: 50, min: 0, validate: Number.isSafeInteger },
+    stock: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     images: { type: [String], default: [] },
     tags: { type: [String], default: [] },
     rating: { type: Number, default: 0, min: 0, max: 5 },
