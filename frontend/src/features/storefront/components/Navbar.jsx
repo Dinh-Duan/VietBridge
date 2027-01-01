@@ -123,11 +123,11 @@ export default function Navbar() {
         <div className="shop-container flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="hidden md:inline">{vi ? 'Từ làng nghề Việt Nam đến nhà bạn' : 'From Vietnamese makers to your door'}</span>
-            <Link to="/seller/login?mode=register" className="font-semibold underline-offset-2 hover:underline">
+            <Link to={`${prefix}/become-seller`} className="font-semibold underline-offset-2 hover:underline">
               {vi ? 'Bán hàng cùng VietBridge' : 'Sell on VietBridge'}
             </Link>
             <span className="text-white/40" aria-hidden="true">|</span>
-            <Link to="/operator/login?mode=register" className="font-semibold underline-offset-2 hover:underline">
+            <Link to={`${prefix}/become-operator`} className="font-semibold underline-offset-2 hover:underline">
               {vi ? 'Đăng ký vận hành' : 'Join as Operator'}
             </Link>
           </div>

@@ -30,6 +30,7 @@ const VouchersPage = lazy(() => import('./features/storefront/pages/VouchersPage
 const ProtectionPage = lazy(() => import('./features/storefront/pages/ProtectionPage.jsx'));
 const MessagesPage = lazy(() => import('./features/storefront/pages/MessagesPage.jsx'));
 const CampaignLandingPage = lazy(() => import('./features/storefront/pages/CampaignLandingPage.jsx'));
+const PartnerRegisterPage = lazy(() => import('./features/storefront/pages/PartnerRegisterPage.jsx'));
 const DocumentVerification = lazy(() => import('./features/documents/VerifyDocumentPage.jsx'));
 const AuthPage = lazy(() => import('./features/auth/AuthPage.jsx'));
 
@@ -148,6 +149,8 @@ export default function App() {
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="verify/:docNumber?" element={<VerifyPage />} />
                 <Route path="campaigns/:slug" element={<CampaignLandingPage />} />
+                <Route path="become-seller" element={<PartnerRegisterPage role="seller" />} />
+                <Route path="become-operator" element={<PartnerRegisterPage role="operator" />} />
                 <Route path="auth" element={<BuyerAuth />} />
               </Route>
               <Route path="/verify/:docNumber?" element={<VerifyPage standalone />} />

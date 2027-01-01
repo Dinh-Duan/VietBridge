@@ -62,7 +62,7 @@ export default function WorkshopsPage() {
           </p>
         </div>
         {!user ? (
-          <Link to="/seller/login?mode=register" className="shop-button">
+          <Link to={`/${lang}/become-seller`} className="shop-button">
             <Store size={16} /> {vi ? 'Đăng ký mở xưởng bán hàng' : 'Become a workshop'}
           </Link>
         ) : user.role === 'customer' ? (

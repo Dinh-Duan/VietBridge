@@ -61,10 +61,10 @@ export default function Footer() {
           <Link to={`${prefix}/verify`} className="hover:underline">{t.nav.verify}</Link>
           <Link to={`${prefix}/protection`} className="hover:underline">{vi ? 'Bảo vệ người mua & FAQ' : 'Buyer protection & FAQ'}</Link>
           <div className="mt-2 pt-2 border-t border-white/15 grid gap-1.5 text-xs text-[#c9d9c7]">
-            <Link to="/seller/login?mode=register" className="font-semibold text-white hover:underline">
+            <Link to={`${prefix}/become-seller`} className="font-semibold text-white hover:underline">
               {vi ? 'Đăng ký mở xưởng (Người bán)' : 'Register a Seller workshop'}
             </Link>
-            <Link to="/operator/login?mode=register" className="font-semibold text-white hover:underline">
+            <Link to={`${prefix}/become-operator`} className="font-semibold text-white hover:underline">
               {vi ? 'Đăng ký tài khoản vận hành' : 'Apply as Operations staff'}
             </Link>
           </div>
