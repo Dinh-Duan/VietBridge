@@ -58,14 +58,14 @@ Các nguyên tắc kỹ thuật được giữ xuyên suốt trong mã nguồn:
 | --- | --- |
 | **Frontend** | React 18, Vite 6, React Router 7, Tailwind CSS 3, ECharts 5 (`echarts/core`), `world-atlas`, `topojson-client`, Lucide React, Socket.IO Client |
 | **Backend** | Node.js (ESM), Express 4, Mongoose 8, Socket.IO 4, Luxon, Multer |
-| **Cơ sở dữ liệu** | MongoDB (hoặc `mongodb-memory-server` tích hợp sẵn cho dev/demo) |
+| **Cơ sở dữ liệu** | MongoDB (hoặc `mongodb-memory-server` cho môi trường phát triển và kiểm thử) |
 | **Chứng từ & Mã hóa** | PDFKit, QRCode, `bwip-js` (Code128), Node Crypto (RSA-2048, HMAC-SHA256) |
 | **Bảo mật** | JWT + Refresh Token rotation (`cookie-parser`), `bcryptjs`, `helmet`, `express-rate-limit` |
 | **Kiểm thử** | Node.js native test scripts (E2E, fault-injection recovery, settlement, KPI, pagination) |
 
 ## Khởi chạy nhanh
 
-**Yêu cầu:** Node.js (v18 trở lên) và npm. MongoDB là tùy chọn — ở môi trường dev hoặc khi đặt `USE_MEMORY_DB=true`, backend tự khởi chạy **MongoDB in-memory** và tự nạp dữ liệu minh họa khi cơ sở dữ liệu trống.
+**Yêu cầu** gồm Node.js 20.19 trở lên trong dòng 20, hoặc Node.js 22 trở lên, cùng npm. `USE_MEMORY_DB=true` dùng MongoDB in-memory. Trong môi trường phát triển, backend cũng dùng in-memory nếu không kết nối được MongoDB cục bộ. Cơ sở dữ liệu trống được nạp dữ liệu mẫu.
 
 ```bash
 git clone https://github.com/Dinh-Duan/VietBridge.git
@@ -83,7 +83,7 @@ Kiểm tra `MONGODB_URI` trong `backend/.env` nếu dùng MongoDB cài sẵn, sa
 npm run dev
 ```
 
-Hoặc chạy bản build qua Express (khuyên dùng khi demo để bật tính năng chèn thẻ SSR SEO `hreflang` / JSON-LD):
+Chạy bản build qua Express để bật tính năng chèn thẻ SEO `hreflang` và JSON-LD:
 
 ```powershell
 # Windows PowerShell
@@ -112,7 +112,7 @@ Chạy riêng từng thành phần hoặc nạp lại dữ liệu mẫu:
 npm run dev:backend     # Chỉ chạy Express API + Socket.IO (port 5000)
 npm run dev:frontend    # Chỉ chạy Vite dev server (port 5173)
 npm run build           # Build production cho frontend
-npm run seed            # Nạp lại dữ liệu seed vào MongoDB
+npm run seed            # Tạo lại dữ liệu mẫu trong cơ sở dữ liệu phát triển
 ```
 
 Dự án có 9 bộ kiểm thử tự động trong `scripts/`. Chạy từng bộ với dữ liệu mẫu trên máy chủ tạm vì kiểm thử có tạo và cập nhật đơn hàng.
@@ -180,7 +180,7 @@ vietbridge-export/
 │       ├── i18n/             # Từ điển song ngữ VI/EN
 │       └── layouts/          # Khung giao diện và cấu hình cổng nội bộ
 ├── scripts/                  # 9 bộ kiểm thử tự động + công cụ đồng bộ ảnh Cloudinary
-├── docs/                     # Tài liệu đồ án và kịch bản demo bảo vệ
+├── docs/                     # Tài liệu kỹ thuật theo chủ đề
 └── package.json              # Scripts điều phối monorepo (dev, build, start, seed, install:all)
 ```
 
@@ -188,7 +188,7 @@ vietbridge-export/
 
 | Chủ đề | Liên kết |
 | --- | --- |
-| Tài liệu phân tích, thiết kế, kết quả kiểm thử & kịch bản bảo vệ | [docs/DO_AN_VIETBRIDGE_EXPORT.md](docs/DO_AN_VIETBRIDGE_EXPORT.md) |
+| Phạm vi, kiến trúc, API, dữ liệu, nghiệp vụ, tiếp thị và BI | [Mục lục tài liệu](docs/README.md) |
 | Cấu hình biến môi trường mẫu | [backend/.env.example](backend/.env.example) |
 | Bộ kiểm thử tự động | [scripts/](scripts) |
 
