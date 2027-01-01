@@ -61,9 +61,14 @@ export default function Navbar() {
       setUnreadMessages(0);
       return;
     }
-    apiRequest('/api/messages/unread-count')
-      .then((d) => setUnreadMessages(d.unreadCount || 0))
-      .catch(() => {});
+    const fetchUnread = () => {
+      apiRequest('/api/messages/unread-count')
+        .then((d) => setUnreadMessages(d.unreadCount || 0))
+        .catch(() => {});
+    };
+    fetchUnread();
+    window.addEventListener('vb:messages-read', fetchUnread);
+    return () => window.removeEventListener('vb:messages-read', fetchUnread);
   }, [user, pathname]);
 
   useEffect(() => {
@@ -116,7 +121,16 @@ export default function Navbar() {
     <header className="border-b border-[#e3e4d9] bg-white">
       <div className="bg-[#234332] text-[#edf2e8]">
         <div className="shop-container flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 text-xs">
-          <span className="hidden sm:block">{vi ? 'Từ làng nghề Việt Nam đến nhà bạn' : 'From Vietnamese makers to your door'}</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="hidden md:inline">{vi ? 'Từ làng nghề Việt Nam đến nhà bạn' : 'From Vietnamese makers to your door'}</span>
+            <Link to={`${prefix}/become-seller`} className="font-semibold underline-offset-2 hover:underline">
+              {vi ? 'Bán hàng cùng VietBridge' : 'Sell on VietBridge'}
+            </Link>
+            <span className="text-white/40" aria-hidden="true">|</span>
+            <Link to={`${prefix}/become-operator`} className="font-semibold underline-offset-2 hover:underline">
+              {vi ? 'Đăng ký vận hành' : 'Join as Operator'}
+            </Link>
+          </div>
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
             <label className="inline-flex min-w-0 items-center gap-1.5">
               <Globe2 size={14} className="shrink-0" aria-hidden="true" />

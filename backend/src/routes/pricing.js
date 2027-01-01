@@ -1,10 +1,11 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import CountryConfig from '../models/CountryConfig.js';
+import Order from '../models/Order.js';
 import Voucher from '../models/Voucher.js';
 import { getExchangeRates } from '../services/exchangeRateService.js';
 import { calculateLandedCost } from '../services/landedCostService.js';
-import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
 import { recordAudit } from '../services/auditService.js';
 
 const router = express.Router();
@@ -101,13 +102,120 @@ router.post('/estimate', async (req, res) => {
   }
 });
 
-router.get('/vouchers', async (_req, res) => {
-  const vouchers = await Voucher.find({
-    isActive: true,
-    expiresAt: { $gt: new Date() },
-    $expr: { $lt: ['$usedCount', '$maxUses'] }
-  }).lean();
-  res.json({ vouchers });
+router.get('/vouchers', optionalAuth, async (req, res) => {
+  try {
+    const raw = await Voucher.find({
+      isActive: true,
+      expiresAt: { $gt: new Date() },
+      $expr: { $lt: ['$usedCount', '$maxUses'] }
+    }).lean();
+    if (!req.user) {
+      return res.json({ vouchers: raw });
+    }
+    const perUserCapped = raw.filter((v) => v.maxUsesPerUser > 0).map((v) => v.code);
+    let usageMap = new Map();
+    if (perUserCapped.length > 0) {
+      const agg = await Order.aggregate([
+        {
+          $match: {
+            userId: req.user._id,
+            voucherCode: { $in: perUserCapped },
+            status: { $ne: 'cancelled' }
+          }
+        },
+        { $group: { _id: '$voucherCode', count: { $sum: 1 } } }
+      ]);
+      usageMap = new Map(agg.map((a) => [a._id, a.count]));
+    }
+    const vouchers = raw.filter((v) => !v.maxUsesPerUser || (usageMap.get(v.code) || 0) < v.maxUsesPerUser);
+    res.json({ vouchers });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Seller Shop Vouchers (scoped exclusively to the owning workshop's items)
+router.get('/vouchers/seller', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    const vouchers = await Voucher.find({ sellerId: req.user._id }).sort({ createdAt: -1 }).lean();
+    res.json({ vouchers });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/vouchers/seller', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    const code = String(req.body.code || '').toUpperCase().trim();
+    if (!VOUCHER_CODE_RX.test(code)) {
+      return res.status(400).json({ message: 'Voucher code must be 3–32 characters (A–Z, 0–9, _ or -).' });
+    }
+    const discountType = String(req.body.discountType || 'percent');
+    if (!['percent', 'fixed_usd'].includes(discountType)) {
+      return res.status(400).json({ message: 'Shop vouchers support percent or fixed_usd.' });
+    }
+    const maxVal = discountType === 'percent' ? 80 : 5000;
+    const valRes = parseBoundedNumber(req.body.discountValue, { min: 0.01, max: maxVal, label: 'Discount value' });
+    if (valRes.error) return res.status(400).json({ message: valRes.error });
+    const minRes = parseBoundedNumber(req.body.minOrderUSD ?? 0, { min: 0, max: 50000, label: 'Min order (USD)' });
+    if (minRes.error) return res.status(400).json({ message: minRes.error });
+    const maxUsesRes = parseBoundedNumber(req.body.maxUses ?? 100, { min: 1, max: 100000, label: 'Max uses' });
+    if (maxUsesRes.error || !Number.isInteger(maxUsesRes.value)) {
+      return res.status(400).json({ message: 'Max uses must be a whole number >= 1.' });
+    }
+    const maxPerUserRes = parseBoundedNumber(req.body.maxUsesPerUser ?? 1, { min: 0, max: 100, label: 'Max uses per user' });
+    if (maxPerUserRes.error || !Number.isInteger(maxPerUserRes.value)) {
+      return res.status(400).json({ message: 'Max uses per user must be a whole number >= 0.' });
+    }
+    const expiresAt = req.body.expiresAt ? new Date(req.body.expiresAt) : new Date(Date.now() + 30 * 86400000);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) {
+      return res.status(400).json({ message: 'Expiry date must be in the future.' });
+    }
+    const shopName = req.user.shopName || req.user.name;
+    const v = await Voucher.create({
+      code,
+      description: {
+        vi: String(req.body.description?.vi || `Ưu đãi riêng từ ${shopName}`).trim(),
+        en: String(req.body.description?.en || `Shop offer from ${shopName}`).trim()
+      },
+      discountType,
+      discountValue: Number(valRes.value.toFixed(2)),
+      minOrderUSD: Number(minRes.value.toFixed(2)),
+      maxUses: maxUsesRes.value,
+      maxUsesPerUser: maxPerUserRes.value,
+      expiresAt,
+      sellerId: req.user._id,
+      sellerName: shopName
+    });
+    res.status(201).json({ voucher: v });
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({
+        error: 'DUPLICATE_VOUCHER',
+        message: 'Mã ưu đãi này đã tồn tại / Voucher code already exists.'
+      });
+    }
+    res.status(400).json({ message: err.message });
+  }
+});
+
+router.patch('/vouchers/seller/:id', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Voucher not found' });
+    }
+    const patch = {};
+    if (req.body.isActive !== undefined) patch.isActive = Boolean(req.body.isActive);
+    const updated = await Voucher.findOneAndUpdate(
+      { _id: req.params.id, sellerId: req.user._id },
+      { $set: patch },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ message: 'Voucher not found' });
+    res.json({ voucher: updated });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
 });
 
 router.get('/vouchers/all', requireAuth, requireRoles('admin'), async (_req, res) => {

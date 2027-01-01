@@ -175,12 +175,18 @@ async function main() {
   }, 'POST', [400]);
   check(exhRes.data.error === 'VOUCHER_EXHAUSTED', 'Exhausted voucher mid-checkout returns 400 VOUCHER_EXHAUSTED (not PAYMENT_TAMPER_DETECTED)');
 
-  // 5. RFQ quote bounds + voucher stacking blocked on negotiated RFQ
+  // 5. RFQ create/quote bounds + voucher stacking blocked on negotiated RFQ
   const rfq = (await buyer('inquiries', { productId: prodA._id, requestedQty: 5, incoterms: 'DAP' })).data.inquiry;
   await sellerA(`inquiries/${rfq._id}/quote`, { quotedUnitPriceUSD: prodA.priceUSD + 10 }, 'PATCH', [400]);
-  const rfqBig = (await buyer('inquiries', { productId: prodA._id, requestedQty: Math.min(200, prodA.stock + 5), incoterms: 'DAP' })).data.inquiry;
-  if (rfqBig.requestedQty > prodA.stock) {
-    await sellerA(`inquiries/${rfqBig._id}/quote`, { quotedUnitPriceUSD: Math.max(1, prodA.priceUSD - 1) }, 'PATCH', [409]);
+  if (prodA.stock + 5 <= 200) {
+    await buyer('inquiries', { productId: prodA._id, requestedQty: prodA.stock + 5, incoterms: 'DAP' }, 'POST', [400]);
+  }
+  const prodA2 = (await sellerA('products/seller/mine')).data.products.find((p) => p.isActive && String(p._id) !== String(prodA._id) && p.stock >= 10 && p.stock <= 190);
+  if (prodA2) {
+    const rfqStockDrop = (await buyer('inquiries', { productId: prodA2._id, requestedQty: prodA2.stock, incoterms: 'DAP' })).data.inquiry;
+    const dropped = (await sellerA(`products/${prodA2._id}`, { stock: Math.max(0, prodA2.stock - 2), stockVersion: prodA2.__v ?? 0 }, 'PUT')).data.product;
+    await sellerA(`inquiries/${rfqStockDrop._id}/quote`, { quotedUnitPriceUSD: Math.max(1, prodA2.priceUSD - 1) }, 'PATCH', [409]);
+    await sellerA(`products/${prodA2._id}`, { stock: prodA2.stock, stockVersion: dropped.__v ?? 0 }, 'PUT');
   }
   await sellerA(`inquiries/${rfq._id}/quote`, { quotedUnitPriceUSD: Math.max(1, Number((prodA.priceUSD * 0.7).toFixed(2))) }, 'PATCH');
   await buyer(`inquiries/${rfq._id}/respond`, { decision: 'accepted' }, 'PATCH');

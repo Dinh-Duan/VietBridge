@@ -222,6 +222,7 @@ router.post('/', requireAuth, requireRoles('customer'), async (req, res) => {
           description: cleanDesc.slice(0, 1500),
           evidenceImages: sanitizeEvidenceImages(evidenceImages),
           claimedItems: normalizedItems,
+          resolutionType: req.body.resolutionType === 'exchange' ? 'exchange' : 'refund',
           requestedRefundUSD: fromCents(requestedCents)
         });
       } catch (createErr) {
@@ -274,6 +275,38 @@ router.post('/', requireAuth, requireRoles('customer'), async (req, res) => {
     });
 
     return res.status(outcome.status).json(outcome.body);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Buyer submits return shipment tracking number after claim is approved
+router.patch('/:id/return-tracking', requireAuth, requireRoles('customer'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Return request not found.' });
+    }
+    const tracking = String(req.body.returnTrackingNumber || '').trim().slice(0, 120);
+    if (tracking.length < 3) {
+      return res.status(400).json({ message: 'Please enter a valid return tracking number (min 3 characters).' });
+    }
+    const claim = await ReturnRequest.findById(req.params.id);
+    if (!claim) return res.status(404).json({ message: 'Return request not found.' });
+    if (String(claim.userId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'Not authorized to update this return request.' });
+    }
+    if (claim.status !== 'approved') {
+      return res.status(400).json({ message: 'Return tracking can only be added once the claim is approved.' });
+    }
+    claim.returnTrackingNumber = tracking;
+    await claim.save();
+    await notifyOperators({
+      type: 'return',
+      title: `Mã vận đơn hoàn hàng · ${claim.orderNumber}`,
+      message: `Khách đã cập nhật mã gửi trả: ${tracking}`,
+      link: '/operator/returns'
+    });
+    res.json({ returnRequest: claim });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
@@ -350,6 +383,8 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
         resolvedByName: c.resolvedByName,
         resolvedAt: c.resolvedAt,
         sellerResponse: myResponse,
+        resolutionType: c.resolutionType || 'refund',
+        returnTrackingNumber: c.returnTrackingNumber || '',
         createdAt: c.createdAt
       };
     });

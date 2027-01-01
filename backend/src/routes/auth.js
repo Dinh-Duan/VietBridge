@@ -1,9 +1,12 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import WholesaleInquiry from '../models/WholesaleInquiry.js';
+import WorkshopApplication from '../models/WorkshopApplication.js';
+import { createNotification } from '../services/notificationService.js';
 import {
   signAuthToken,
   setAuthCookie,
@@ -50,6 +53,11 @@ function sanitizeUser(u) {
     wishlist: (u.wishlist || []).map((id) => String(id._id || id)),
     followedWorkshops: (u.followedWorkshops || []).map((id) => String(id._id || id)),
     emailMarketingOptIn: u.emailMarketingOptIn,
+    approvalStatus: u.approvalStatus || 'approved',
+    approvalNote: u.approvalNote || '',
+    approvedByName: u.approvedByName || '',
+    approvedAt: u.approvedAt || null,
+    requestedRole: u.requestedRole || '',
     isActive: u.isActive,
     createdAt: u.createdAt
   };
@@ -74,7 +82,7 @@ router.post('/register', authRateLimiter, async (req, res) => {
     }
 
     if (role !== 'customer') {
-      return res.status(403).json({ error: 'FORBIDDEN_ROLE', message: 'Public registration is for buyer accounts.' });
+      return res.status(403).json({ error: 'FORBIDDEN_ROLE', message: 'Public registration is for buyer accounts. Use /api/auth/register/seller or /api/auth/register/operator to submit an application.' });
     }
 
     const existing = await User.findOne({ email: String(email).toLowerCase().trim() });
@@ -115,6 +123,147 @@ router.post('/register', authRateLimiter, async (req, res) => {
   }
 });
 
+router.post('/register/:portal', authRateLimiter, async (req, res) => {
+  try {
+    const portal = String(req.params.portal || '').toLowerCase();
+    if (!['seller', 'operator'].includes(portal)) {
+      return res.status(403).json({
+        error: 'FORBIDDEN_ROLE',
+        message: 'Only seller and operator applications can be submitted here.'
+      });
+    }
+
+    const name = String(req.body.name || '').trim().slice(0, 120);
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const password = String(req.body.password || '');
+    const phone = String(req.body.phone || '').trim().slice(0, 40);
+    const taxOrLicenseCode = String(req.body.taxOrLicenseCode || '').trim().slice(0, 80);
+    const description = String(req.body.description || '').trim().slice(0, 1500);
+    const portfolioOrDocsNote = String(req.body.portfolioOrDocsNote || '').trim().slice(0, 1000);
+
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Vui lòng nhập họ tên và email hợp lệ.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ message: 'Mật khẩu tài khoản người bán / vận hành cần tối thiểu 8 ký tự.' });
+    }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      return res.status(400).json({ message: 'Vui lòng nhập số điện thoại liên hệ hợp lệ (8–15 chữ số).' });
+    }
+    if (taxOrLicenseCode.length < 5) {
+      return res.status(400).json({
+        message: portal === 'seller'
+          ? 'Vui lòng nhập Mã số thuế / Số GPKD / đăng ký hộ kinh doanh (tối thiểu 5 ký tự).'
+          : 'Vui lòng nhập số CCCD / Mã nhân sự / Chứng chỉ XNK (tối thiểu 5 ký tự).'
+      });
+    }
+    if (description.length < 20) {
+      return res.status(400).json({
+        message: 'Vui lòng mô tả chi tiết xưởng sản xuất hoặc kinh nghiệm vận hành (tối thiểu 20 ký tự).'
+      });
+    }
+
+    const ALLOWED_CATEGORIES = new Set(['handicrafts', 'ceramics', 'coffee_tea', 'silk_textiles']);
+    const ALLOWED_DEPARTMENTS = new Set(['customs', 'warehouse', 'logistics', 'disputes']);
+    let roleFields = {};
+    if (portal === 'seller') {
+      const shopName = String(req.body.shopName || '').trim().slice(0, 140);
+      const originProvince = String(req.body.originProvince || '').trim().slice(0, 100);
+      const category = String(req.body.category || '').trim();
+      if (shopName.length < 2 || originProvince.length < 2) {
+        return res.status(400).json({ message: 'Vui lòng nhập tên xưởng và tỉnh/thành phố sản xuất.' });
+      }
+      if (!ALLOWED_CATEGORIES.has(category)) {
+        return res.status(400).json({ message: 'Vui lòng chọn danh mục ngành hàng hợp lệ.' });
+      }
+      roleFields = { shopName, originProvince, category };
+    } else {
+      const department = String(req.body.department || '').trim();
+      const experienceYears = Number(req.body.experienceYears ?? 0);
+      if (!ALLOWED_DEPARTMENTS.has(department)) {
+        return res.status(400).json({ message: 'Vui lòng chọn bộ phận vận hành ứng tuyển hợp lệ.' });
+      }
+      if (!Number.isInteger(experienceYears) || experienceYears < 0 || experienceYears > 60) {
+        return res.status(400).json({ message: 'Số năm kinh nghiệm phải là số nguyên từ 0 đến 60.' });
+      }
+      roleFields = { department, experienceYears, category: '' };
+    }
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ message: 'Email này đã được đăng ký trong hệ thống.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      name,
+      email,
+      passwordHash,
+      role: portal,
+      requestedRole: portal,
+      approvalStatus: 'pending',
+      shopName: portal === 'seller' ? roleFields.shopName : '',
+      originProvince: portal === 'seller' ? roleFields.originProvince : '',
+      country: 'VN',
+      timezone: 'Asia/Ho_Chi_Minh',
+      preferredLang: req.body.preferredLang === 'en' ? 'en' : 'vi',
+      preferredCurrency: 'VND',
+      isActive: true
+    });
+
+    const application = await WorkshopApplication.create({
+      userId: user._id,
+      applicationType: portal,
+      source: 'direct_register',
+      applicantEmail: email,
+      applicantName: name,
+      phone,
+      taxOrLicenseCode,
+      ...roleFields,
+      portfolioOrDocsNote,
+      description,
+      status: 'pending'
+    });
+
+    await recordAudit({
+      action: 'STAFF_APPLICATION_SUBMITTED',
+      severity: 'info',
+      actor: user,
+      ip: req.ip,
+      country: 'VN',
+      resource: `POST /api/auth/register/${portal}`,
+      details: { applicationId: String(application._id), applicationType: portal, taxOrLicenseCode }
+    });
+
+    const admins = await User.find({ role: 'admin', isActive: true }).select('_id').lean();
+    await Promise.allSettled(
+      admins.map((a) =>
+        createNotification({
+          userId: a._id,
+          type: 'system',
+          title: portal === 'seller'
+            ? `Hồ sơ đăng ký người bán mới: ${roleFields.shopName}`
+            : `Hồ sơ đăng ký vận hành mới: ${name}`,
+          message: `${name} (${email} · ${phone}) đang chờ Admin xác minh & xét duyệt.`,
+          link: '/admin/operations'
+        })
+      )
+    );
+
+    return res.status(201).json({
+      ok: true,
+      pendingApproval: true,
+      applicationId: String(application._id),
+      role: portal,
+      message: 'Đã gửi hồ sơ đăng ký. Admin sẽ xác minh thông tin và xét duyệt trước khi kích hoạt đăng nhập.'
+    });
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ message: 'Email này đã được đăng ký trong hệ thống.' });
+    return res.status(500).json({ message: err.message });
+  }
+});
+
 router.post('/login/:portal?', authRateLimiter, async (req, res) => {
   try {
     const portalRole = portalRoles.get(req.params.portal || 'customer');
@@ -146,6 +295,19 @@ router.post('/login/:portal?', authRateLimiter, async (req, res) => {
 
     if (!user.isActive) {
       return res.status(403).json({ message: 'Account has been suspended by administrator.' });
+    }
+    if (user.approvalStatus === 'pending') {
+      return res.status(403).json({
+        error: 'PENDING_APPROVAL',
+        message: 'Hồ sơ đăng ký của bạn đang chờ Admin xét duyệt. Vui lòng chờ thông báo kích hoạt trước khi đăng nhập.'
+      });
+    }
+    if (user.approvalStatus === 'rejected') {
+      const reason = user.approvalNote ? `: ${user.approvalNote}` : '.';
+      return res.status(403).json({
+        error: 'APPLICATION_REJECTED',
+        message: `Hồ sơ đăng ký đã bị từ chối${reason}`
+      });
     }
 
     const ok = await bcrypt.compare(password, user.passwordHash);
@@ -228,15 +390,89 @@ router.post('/logout', optionalAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-router.get('/session', optionalAuth, (req, res) => {
+router.get('/session', optionalAuth, async (req, res) => {
   if (req.user) {
-    return res.json({ authenticated: true, user: sanitizeUser(req.user), canRefresh: false });
+    const out = sanitizeUser(req.user);
+    if (Array.isArray(out.wishlist) && out.wishlist.length > 0) {
+      const validIds = out.wishlist.filter((id) => mongoose.isValidObjectId(id));
+      const activeProds = await Product.find({ _id: { $in: validIds }, isActive: true }).select('_id sellerId').lean();
+      const sIds = [...new Set(activeProds.map((p) => String(p.sellerId)).filter(Boolean))];
+      const activeSellers = sIds.length
+        ? await User.find({ _id: { $in: sIds }, role: 'seller', isActive: true }).select('_id').lean()
+        : [];
+      const activeSellerSet = new Set(activeSellers.map((s) => String(s._id)));
+      out.wishlist = activeProds.filter((p) => activeSellerSet.has(String(p.sellerId))).map((p) => String(p._id));
+    }
+    return res.json({ authenticated: true, user: out, canRefresh: false });
   }
   return res.json({
     authenticated: false,
     user: null,
     canRefresh: Boolean(req.cookies?.vb_refresh)
   });
+});
+
+router.post('/forgot-password', authRateLimiter, async (req, res) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+    const user = await User.findOne({ email });
+    if (!user || user.isActive === false) {
+      return res.json({ ok: true, message: 'If an active account exists, a reset code has been generated.' });
+    }
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const hash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.resetCodeHash = hash;
+    user.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+    res.json({
+      ok: true,
+      message: 'Reset code generated (valid for 15 minutes).',
+      ...(process.env.NODE_ENV !== 'production' ? { demoResetCode: otp } : {})
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/reset-password', authRateLimiter, async (req, res) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const code = String(req.body.code || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+    if (!email || !/^\d{6}$/.test(code) || newPassword.length < 6) {
+      return res.status(400).json({ message: 'Valid email, 6-digit code, and new password (min 6 chars) are required.' });
+    }
+    const user = await User.findOne({ email }).select('+resetCodeHash +resetCodeExpiresAt');
+    if (!user || !user.resetCodeHash || !user.resetCodeExpiresAt || user.resetCodeExpiresAt < new Date()) {
+      return res.status(400).json({ message: 'Invalid or expired reset code.' });
+    }
+    const hash = crypto.createHash('sha256').update(code).digest('hex');
+    if (hash !== user.resetCodeHash) {
+      return res.status(400).json({ message: 'Invalid or expired reset code.' });
+    }
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    user.resetCodeHash = null;
+    user.resetCodeExpiresAt = null;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    await user.save();
+    await revokeAllUserRefreshTokens(user._id);
+    await recordAudit({
+      action: 'PASSWORD_RESET',
+      severity: 'info',
+      actor: user,
+      ip: req.ip,
+      country: user.country,
+      resource: 'POST /api/auth/reset-password',
+      details: { role: user.role }
+    });
+    res.json({ ok: true, message: 'Password has been reset successfully. You can now sign in.' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
 router.get('/me', requireAuth, (req, res) => {
@@ -305,7 +541,32 @@ router.patch('/profile', requireAuth, async (req, res) => {
     const prevShopName = req.user.shopName;
     const prevOrigin = req.user.originProvince;
     for (const key of allowed) {
-      if (req.body[key] !== undefined) req.user[key] = req.body[key];
+      if (req.body[key] !== undefined) {
+        if (key === 'savedAddresses' && Array.isArray(req.body.savedAddresses)) {
+          const cleaned = req.body.savedAddresses
+            .map((a) => ({
+              label: String(a?.label || 'Home').trim().slice(0, 60) || 'Home',
+              fullName: String(a?.fullName || '').trim().slice(0, 120),
+              street: String(a?.street || '').trim().slice(0, 200),
+              city: String(a?.city || '').trim().slice(0, 100),
+              postalCode: String(a?.postalCode || '').trim().slice(0, 30),
+              country: String(a?.country || req.user.country || 'US').toUpperCase().trim().slice(0, 4),
+              phone: String(a?.phone || '').trim().slice(0, 40),
+              isDefault: Boolean(a?.isDefault)
+            }))
+            .filter((a) => a.street && a.city)
+            .slice(0, 10);
+          let defaultSeen = false;
+          for (const a of cleaned) {
+            if (a.isDefault && !defaultSeen) defaultSeen = true;
+            else a.isDefault = false;
+          }
+          if (cleaned.length > 0 && !defaultSeen) cleaned[0].isDefault = true;
+          req.user.savedAddresses = cleaned;
+        } else {
+          req.user[key] = req.body[key];
+        }
+      }
     }
     await req.user.save();
     if (
@@ -328,14 +589,20 @@ router.patch('/profile', requireAuth, async (req, res) => {
   }
 });
 
-// Wishlist endpoints
+// Wishlist endpoints (filters out inactive products & suspended workshops)
 router.get('/wishlist', requireAuth, async (req, res) => {
   try {
     const user = await User.findById(req.user._id).populate({
       path: 'wishlist',
       match: { isActive: true }
     }).lean();
-    res.json({ products: user?.wishlist || [] });
+    const rawProds = (user?.wishlist || []).filter(Boolean);
+    const sIds = [...new Set(rawProds.map((p) => String(p.sellerId)).filter(Boolean))];
+    const activeSellers = sIds.length
+      ? await User.find({ _id: { $in: sIds }, role: 'seller', isActive: true }).select('_id').lean()
+      : [];
+    const activeSet = new Set(activeSellers.map((s) => String(s._id)));
+    res.json({ products: rawProds.filter((p) => activeSet.has(String(p.sellerId))) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

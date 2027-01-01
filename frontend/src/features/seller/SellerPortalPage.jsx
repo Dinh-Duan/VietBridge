@@ -6,6 +6,7 @@ import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { apiRequest, uploadImages } from '../../utils/api.js';
 import ModalDialog from '../../components/ModalDialog.jsx';
+import SellerShopVouchersPanel from './SellerShopVouchersPanel.jsx';
 
 const BarChartBox = lazy(() => import('../../components/BarChartBox.jsx'));
 
@@ -557,6 +558,8 @@ export default function SellerPortalPage({ section }) {
               </button>
             </div>
           </form>
+
+          <SellerShopVouchersPanel />
         </div>
       )}
 
@@ -878,8 +881,14 @@ export default function SellerPortalPage({ section }) {
                     <td role="cell" className="p-3">
                       <span className="portal-record-label">{t('Sản phẩm của xưởng', 'Workshop Items')}</span>
                       {o.sellerItems.map((it, idx) => (
-                        <div key={idx}>{itemDisplayName(it)} × {it.qty}</div>
+                        <div key={idx}>{itemDisplayName(it)}{it.variantLabel ? ` (${it.variantLabel})` : ''} × {it.qty}</div>
                       ))}
+                      {o.giftWrap && (
+                        <div className="mt-1 inline-block rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                          {t('Gói quà', 'Gift wrap')}{o.giftMessage ? ` · “${o.giftMessage}”` : ''}
+                        </div>
+                      )}
+                      {o.orderNote && <div className="mt-0.5 text-[11px] italic text-slate-600">{t('Ghi chú của khách', 'Buyer note')}: {o.orderNote}</div>}
                     </td>
                     <td role="cell" className="p-3 font-semibold text-[#944320] tabular-nums">
                       <span className="portal-record-label">{t('Doanh thu xưởng', 'Workshop Revenue')}</span>
@@ -1021,8 +1030,8 @@ export default function SellerPortalPage({ section }) {
                 {packingOrder.sellerItems.map((it, idx) => (
                   <tr key={idx}>
                     <td className="p-2">
-                      <div className="font-bold text-slate-900">{itemDisplayName(it)}</div>
-                      <div className="font-mono text-[10px] text-slate-500">HS {it.hsCode} {it.sku ? `· ${it.sku}` : ''}</div>
+                      <div className="font-bold text-slate-900">{itemDisplayName(it)}{it.variantLabel ? ` · ${it.variantLabel}` : ''}</div>
+                      <div className="font-mono text-[10px] text-slate-500">HS {it.hsCode} {it.variantSku ? `· ${it.variantSku}` : it.sku ? `· ${it.sku}` : ''}</div>
                     </td>
                     <td className="p-2 text-center font-bold">{it.qty}</td>
                     <td className="p-2 text-right">{((it.weightKg || 0.5) * it.qty).toFixed(2)} kg</td>
@@ -1031,6 +1040,13 @@ export default function SellerPortalPage({ section }) {
                 ))}
               </tbody>
             </table>
+
+            {(packingOrder.giftWrap || packingOrder.orderNote) && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50/60 p-2.5 text-rose-900 space-y-0.5">
+                {packingOrder.giftWrap && <div className="font-bold">{t('Yêu cầu gói quà', 'Gift wrap requested')}{packingOrder.giftMessage ? ` — “${packingOrder.giftMessage}”` : ''}</div>}
+                {packingOrder.orderNote && <div>{t('Ghi chú của khách', 'Buyer note')}: {packingOrder.orderNote}</div>}
+              </div>
+            )}
 
             <div className="border-t border-slate-200 pt-3 space-y-1 text-xs">
               {Number(packingOrder.refundedDeductionUSD || 0) > 0 && (

@@ -80,7 +80,7 @@ export async function rotateRefreshToken(req, res) {
   if (!existing) return null;
 
   const user = await User.findById(existing.userId).select('-passwordHash');
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || (user.approvalStatus && user.approvalStatus !== 'approved')) {
     existing.revokedAt = new Date();
     await existing.save();
     return null;
@@ -122,7 +122,7 @@ export async function readAuthSession(token) {
   if (!token) return null;
   const decoded = jwt.verify(token, JWT_SECRET(), { algorithms: ['HS256'] });
   const user = await User.findById(decoded.sub).select('-passwordHash');
-  if (!user?.isActive || user.role !== decoded.role) return null;
+  if (!user?.isActive || user.role !== decoded.role || (user.approvalStatus && user.approvalStatus !== 'approved')) return null;
   return { user, expiresAt: decoded.exp * 1000 };
 }
 

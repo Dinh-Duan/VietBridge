@@ -1421,7 +1421,8 @@ export default function AdminDashboardPage({ activeTab }) {
                         <td className="p-2.5">
                           <select
                             aria-label={`${t('Vai trò của', 'Role for')} ${u.email}`}
-                            disabled={isSelf}
+                            disabled={isSelf || u.approvalStatus === 'pending'}
+                            title={u.approvalStatus === 'pending' ? t('Hãy duyệt hồ sơ tại Kiểm duyệt', 'Review application in Moderation') : undefined}
                             value={u.role}
                             onChange={(e) => handleUnlockOrRole(u, { role: e.target.value })}
                             className="border rounded-lg px-2 py-1 font-bold disabled:opacity-60"
@@ -1436,6 +1437,10 @@ export default function AdminDashboardPage({ activeTab }) {
                         <td className="p-2.5">
                           {u.isActive === false ? (
                             <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">{t('Đã khóa', 'Suspended')}</span>
+                          ) : u.approvalStatus === 'pending' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">{t('Chờ duyệt', 'Pending approval')}</span>
+                          ) : u.approvalStatus === 'rejected' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">{t('Từ chối', 'Rejected')}</span>
                           ) : u.failedLoginAttempts > 0 ? (
                             <button
                               type="button"
