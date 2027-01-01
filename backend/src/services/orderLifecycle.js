@@ -51,7 +51,7 @@ export async function notifyCancellation(order, failStage = '') {
   }[state];
 
   const buyerMessage = state === 'recovering'
-    ? 'Đã dừng xử lý đơn. Hoàn tiền mô phỏng: $' + order.cancellation.refundUSD.toFixed(2)
+    ? 'Đã hủy đơn hàng. Đã ghi nhận hoàn tiền: $' + order.cancellation.refundUSD.toFixed(2)
     : state === 'requested' ? 'Tạm dừng đóng gói và chờ vận hành xác nhận.' : 'Tiếp tục xử lý đơn hàng.';
 
   // Scoped message for sellers — never leak buyer's full multi-seller order total/refundUSD

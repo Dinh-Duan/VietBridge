@@ -12,6 +12,34 @@ import { createNotification } from '../services/notificationService.js';
 import { recordAudit } from '../services/auditService.js';
 import { toCents } from '../services/settlementService.js';
 
+const hsCodesByCategory = {
+  handicrafts: [{ code: '4602.12' }],
+  ceramics: [{ code: '6912.00' }],
+  coffee_tea: [
+    { code: '0901.21', label: { vi: 'Cà phê', en: 'Coffee' } },
+    { code: '0902.10', label: { vi: 'Trà', en: 'Tea' } }
+  ],
+  silk_textiles: [{ code: '6214.10' }]
+};
+
+const invalidHsCode = {
+  error: 'INVALID_PRODUCT_HS_CODE',
+  message: 'Vui lòng chọn mã HS phù hợp với danh mục sản phẩm.'
+};
+
+function getHsCodeOptions(category) {
+  return typeof category === 'string' && Object.hasOwn(hsCodesByCategory, category)
+    ? hsCodesByCategory[category]
+    : [];
+}
+
+const defaultCategoryImages = {
+  handicrafts: '/images/products/handicrafts-lamp.jpg',
+  ceramics: '/images/products/ceramics-teapot.jpg',
+  coffee_tea: '/images/products/coffee-beans.jpg',
+  silk_textiles: '/images/products/silk-scarf.jpg'
+};
+
 function sanitizeImageUrls(input, maxCount = 4, allowLocalImages = false) {
   if (!Array.isArray(input)) return [];
   const seen = new Set();
@@ -134,7 +162,8 @@ router.get('/', async (req, res) => {
     } = req.query;
 
     const activeSellerIds = await getActiveSellerIds();
-    const filter = { isActive: true, sellerId: { $in: activeSellerIds } };
+    const activeCatalog = { isActive: true, sellerId: { $in: activeSellerIds } };
+    const filter = { ...activeCatalog };
     if (category && category !== 'all') filter.category = category;
     if (sellerId && mongoose.isValidObjectId(sellerId)) {
       const allowed = activeSellerIds.some((id) => String(id) === String(sellerId));
@@ -189,9 +218,13 @@ router.get('/', async (req, res) => {
     const pageNum = Math.max(1, Math.min(10000, parseInt(page, 10) || 1));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 24));
 
-    const [total, provinces] = await Promise.all([
+    const [total, provinces, categoryAgg] = await Promise.all([
       Product.countDocuments(filter),
-      Product.distinct('originProvince', { isActive: true, sellerId: { $in: activeSellerIds } })
+      Product.distinct('originProvince', activeCatalog),
+      Product.aggregate([
+        { $match: activeCatalog },
+        { $group: { _id: '$category', count: { $sum: 1 } } }
+      ])
     ]);
     const totalPages = Math.ceil(total / limitNum);
     const effectivePage = totalPages > 0 ? Math.min(pageNum, totalPages) : 1;
@@ -202,9 +235,11 @@ router.get('/', async (req, res) => {
       .limit(limitNum)
       .lean();
 
+    const categoryCounts = Object.fromEntries(categoryAgg.map((row) => [row._id, row.count]));
+
     res.json({
       products,
-      facets: { provinces: provinces.filter(Boolean).sort() },
+      facets: { provinces: provinces.filter(Boolean).sort(), categoryCounts },
       pagination: {
         page: effectivePage,
         limit: limitNum,
@@ -227,7 +262,7 @@ router.get('/suggest', async (req, res) => {
     const suggestions = await Product.find({
       isActive: true,
       sellerId: { $in: activeSellerIds },
-      $or: [{ 'name.en': rx }, { 'name.vi': rx }, { hsCode: rx }, { sellerName: rx }, { originProvince: rx }]
+      $or: [{ 'name.en': rx }, { 'name.vi': rx }, { sku: rx }, { hsCode: rx }, { sellerName: rx }, { originProvince: rx }]
     })
       .select('slug name priceUSD category images originProvince rating')
       .limit(6)
@@ -408,8 +443,8 @@ router.post('/reviews/:reviewId/helpful', requireAuth, async (req, res) => {
 // Seller's own catalog (RBAC enforced)
 router.get('/seller/mine', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
-    const products = await Product.find({ sellerId: req.user._id }).sort({ createdAt: -1 }).lean();
-    res.json({ products });
+    const products = await Product.find({ sellerId: req.user._id }).sort({ createdAt: -1, _id: -1 }).lean();
+    res.json({ products, hsCodesByCategory });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -707,36 +742,34 @@ router.get('/:slugOrId', async (req, res) => {
 router.post('/', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
     const body = req.body;
-    const priceUSD = Number(body.priceUSD);
-    if (!Number.isFinite(priceUSD) || priceUSD < 1) {
-      return res.status(400).json({ message: 'Retail price must be at least $1.00 USD.' });
-    }
-    const weightKg = body.weightKg === undefined || body.weightKg === '' ? 0.5 : Number(body.weightKg);
-    if (!Number.isFinite(weightKg) || weightKg < 0.01) {
-      return res.status(400).json({ message: 'Net weight must be at least 0.01 kg.' });
-    }
-    const dimensionsCm = body.dimensionsCm !== undefined
-      ? validateDimensions(body.dimensionsCm)
-      : { length: 25, width: 20, height: 12 };
-    if (!dimensionsCm) {
-      return res.status(400).json({ message: 'Package dimensions must be between 1 and 500 cm.' });
-    }
-    const stock = body.stock === undefined || body.stock === '' ? 50 : Number(body.stock);
-    if (!Number.isSafeInteger(stock) || stock < 0) {
-      return res.status(400).json({ message: 'Stock must be a non-negative integer.' });
+    const { category = 'handicrafts' } = body;
+    const options = getHsCodeOptions(category);
+    const { hsCode = options.length === 1 ? options[0].code : '' } = body;
+    if (!options.some(({ code }) => code === hsCode)) {
+      return res.status(400).json(invalidHsCode);
     }
 
-    let tierPricing;
-    if (body.tierPricing !== undefined) {
-      const validated = validateTierPricing(priceUSD, body.tierPricing);
-      if (validated.error) return res.status(400).json({ message: validated.error });
-      tierPricing = validated.tiers;
-    } else {
-      tierPricing = [
-        { minQty: 5, priceUSD: Number((priceUSD * 0.92).toFixed(2)) },
-        { minQty: 15, priceUSD: Number((priceUSD * 0.85).toFixed(2)) }
-      ];
+    const priceUSD = Number(body.priceUSD);
+    if (!Number.isFinite(priceUSD) || priceUSD < 1) {
+      return res.status(400).json({ field: 'priceUSD', message: 'Retail price must be at least $1.00 USD.' });
     }
+    const weightKg = Number(body.weightKg);
+    if (!Number.isFinite(weightKg) || weightKg < 0.01) {
+      return res.status(400).json({ field: 'weightKg', message: 'Net weight must be at least 0.01 kg.' });
+    }
+    const dimensionsCm = validateDimensions(body.dimensionsCm);
+    if (!dimensionsCm) {
+      return res.status(400).json({ field: 'dimensionsCm', message: 'Package dimensions must be between 1 and 500 cm.' });
+    }
+    const stock = typeof body.stock === 'string' && body.stock.trim() ? Number(body.stock) : body.stock;
+    if (!Number.isSafeInteger(stock) || stock < 0) {
+      return res.status(400).json({ field: 'stock', message: 'Stock must be a non-negative integer.' });
+    }
+
+    const { tiers: tierPricing, error: tierError } = validateTierPricing(priceUSD, body.tierPricing);
+    if (tierError) return res.status(400).json({ message: tierError });
+    const { variants, error: variantError } = validateVariants(body.variants);
+    if (variantError) return res.status(400).json({ message: variantError });
 
     const cleanImages = sanitizeImageUrls(body.images, 8, true);
     const suffix = crypto.randomBytes(3).toString('hex');
@@ -748,8 +781,8 @@ router.post('/', requireAuth, requireRoles('seller'), async (req, res) => {
       name: body.name,
       shortDesc: body.shortDesc || body.name,
       description: body.description || body.name,
-      category: body.category || 'handicrafts',
-      hsCode: body.hsCode || '4602.12',
+      category,
+      hsCode,
       originProvince: body.originProvince || req.user.originProvince || 'Ha Noi',
       sellerId: req.user._id,
       sellerName: req.user.shopName || req.user.name,
@@ -758,18 +791,14 @@ router.post('/', requireAuth, requireRoles('seller'), async (req, res) => {
         ? { compareAtPriceUSD: Number(Number(body.compareAtPriceUSD).toFixed(2)) }
         : {}),
       tierPricing,
-      ...(Array.isArray(body.variants)
-        ? (() => {
-            const vr = validateVariants(body.variants);
-            if (vr.error) throw new Error(vr.error);
-            return { variants: vr.variants };
-          })()
-        : {}),
+      variants,
       weightKg,
       dimensionsCm,
       stock,
-      images: cleanImages.length ? cleanImages : ['/images/products/ceramics-tableware.jpg'],
-      tags: body.tags || ['vietnam-export', body.category || 'handicrafts']
+      images: cleanImages.length
+        ? cleanImages
+        : [defaultCategoryImages[category] || '/images/products/ceramics-teapot.jpg'],
+      tags: body.tags || ['vietnam-export', category]
     });
     res.status(201).json({ product });
   } catch (err) {
@@ -782,11 +811,23 @@ router.post('/', requireAuth, requireRoles('seller'), async (req, res) => {
 
 router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
     const product = await Product.findById(req.params.id);
     if (!product) return res.status(404).json({ message: 'Product not found' });
 
     if (String(product.sellerId) !== String(req.user._id)) {
       return res.status(403).json({ message: 'Sellers can only edit their own workshop products.' });
+    }
+
+    const updatesClassification = req.body.category !== undefined || req.body.hsCode !== undefined;
+    const currentClassification = updatesClassification ? { category: product.category, hsCode: product.hsCode } : {};
+    if (updatesClassification) {
+      const { category = product.category, hsCode = product.hsCode } = req.body;
+      if (!getHsCodeOptions(category).some(({ code }) => code === hsCode)) {
+        return res.status(400).json(invalidHsCode);
+      }
     }
 
     if (req.body.stockDelta !== undefined) {
@@ -826,7 +867,6 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
       'images',
       'isActive'
     ];
-    const previousPriceUSD = product.priceUSD;
     for (const k of editable) {
       if (req.body[k] !== undefined) {
         if (k === 'images') {
@@ -862,41 +902,51 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
         }
       }
     }
-    if (req.body.tierPricing !== undefined) {
-      const validated = validateTierPricing(Number(product.priceUSD), req.body.tierPricing);
+    if (req.body.tierPricing !== undefined || req.body.priceUSD !== undefined) {
+      const validated = validateTierPricing(Number(product.priceUSD), product.tierPricing);
       if (validated.error) return res.status(400).json({ message: validated.error });
-      product.tierPricing = validated.tiers;
-    } else if (req.body.priceUSD !== undefined && Number(product.priceUSD) !== previousPriceUSD) {
-      const nextPrice = Number(product.priceUSD);
-      product.tierPricing = [
-        { minQty: 5, priceUSD: Number((nextPrice * 0.92).toFixed(2)) },
-        { minQty: 15, priceUSD: Number((nextPrice * 0.85).toFixed(2)) }
-      ];
+      if (req.body.tierPricing !== undefined) product.tierPricing = validated.tiers;
     }
     const changes = Object.fromEntries(editable.filter(k => req.body[k] !== undefined || product.isModified(k))
       .map(k => [k, product[k]]));
     const updated = await Product.findOneAndUpdate(
-      {_id:product._id, sellerId:req.user._id, ...(counting && {__v:req.body.stockVersion})},
+      {_id:product._id, sellerId:req.user._id, ...currentClassification, ...(counting && {__v:req.body.stockVersion})},
       {$set:changes, ...(counting && {$inc:{__v:1}})}, {new:true, runValidators:true}
     );
-    if (!updated) return res.status(409).json({message:'Tồn kho đã thay đổi. Tải lại sản phẩm để kiểm kê.'});
+    if (!updated) return res.status(409).json({ message: 'Sản phẩm đã thay đổi. Vui lòng tải lại trước khi cập nhật.' });
     res.json({ product: updated });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
 });
 
-// Public batch lookup for cart/wishlist/compare reconciliation (avoids 100-product truncation)
+// Public batch lookup for stored catalog items, including SKUs or slugs from an older seed.
 router.post('/by-ids', async (req, res) => {
   try {
     const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
     const validIds = [...new Set(rawIds.map(String).filter((id) => mongoose.isValidObjectId(id)))].slice(0, 100);
-    if (validIds.length === 0) return res.json({ products: [] });
+    const skuKeys = Array.isArray(req.body?.skus) ? req.body.skus : [];
+    const slugKeys = Array.isArray(req.body?.slugs) ? req.body.slugs : [];
+    const skus = [...new Set(skuKeys.filter((key) => typeof key === 'string' && key && key.length <= 160)
+      .map((key) => key.trim().toUpperCase()).filter(Boolean))].slice(0, 100);
+    const slugs = [...new Set(slugKeys.filter((key) => typeof key === 'string' && key && key.length <= 160)
+      .map((key) => key.trim().toLowerCase()).filter(Boolean))].slice(0, 100);
+    const selectors = [
+      ...(validIds.length ? [{ _id: { $in: validIds } }] : []),
+      ...(skus.length ? [{ sku: { $in: skus } }] : []),
+      ...(slugs.length ? [{ slug: { $in: slugs } }] : [])
+    ];
+    if (!selectors.length) return res.json({ products: [] });
 
-    const products = await Product.find({ _id: { $in: validIds }, isActive: true }).lean();
+    const products = await Product.find({ $or: selectors, isActive: true }).lean();
     const sellerIds = [...new Set(products.map((p) => String(p.sellerId)).filter(Boolean))];
     const activeSellers = sellerIds.length
-      ? await User.find({ _id: { $in: sellerIds }, role: 'seller', isActive: true }).select('_id').lean()
+      ? await User.find({
+          _id: { $in: sellerIds },
+          role: 'seller',
+          isActive: true,
+          approvalStatus: { $nin: ['pending', 'rejected'] }
+        }).select('_id').lean()
       : [];
     const activeSet = new Set(activeSellers.map((s) => String(s._id)));
     res.json({ products: products.filter((p) => activeSet.has(String(p.sellerId))) });
@@ -1006,6 +1056,9 @@ router.delete('/reviews/:reviewId', requireAuth, requireRoles('admin'), async (r
 
 router.delete('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
     const product = await Product.findById(req.params.id);
     if (!product) return res.status(404).json({ message: 'Product not found' });
     if (String(product.sellerId) !== String(req.user._id)) {

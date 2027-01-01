@@ -30,6 +30,8 @@ router.get('/sitemap.xml', async (_req, res) => {
     const staticPages = [
       { vi: '/vi', en: '/en', priority: '1.0' },
       { vi: '/vi/catalog', en: '/en/catalog', priority: '0.9' },
+      { vi: '/vi/workshops', en: '/en/workshops', priority: '0.8' },
+      { vi: '/vi/vouchers', en: '/en/vouchers', priority: '0.7' },
       { vi: '/vi/campaigns/us-handicrafts', en: '/en/campaigns/us-handicrafts', priority: '0.8' },
       { vi: '/vi/campaigns/eu-specialty-coffee', en: '/en/campaigns/eu-specialty-coffee', priority: '0.8' },
       { vi: '/vi/campaigns/jp-artisan-ceramics', en: '/en/campaigns/jp-artisan-ceramics', priority: '0.8' },
@@ -81,12 +83,12 @@ export async function buildSeoHeadTags(reqPath) {
   const canonical = isVi ? viUrl : enUrl;
 
   let title = isVi
-    ? 'VietBridge Export — Nền tảng TMĐT Xuất khẩu vi mô xuyên biên giới'
-    : 'VietBridge Export — Cross-Border Micro-Export Marketplace from Vietnam';
+    ? 'VietBridge Export — Hàng thủ công và đặc sản Việt Nam'
+    : 'VietBridge Export — Vietnamese Crafts & Specialties';
   let description = isVi
-    ? 'Xuất khẩu trực tiếp thủ công mỹ nghệ, gốm sứ, cà phê đặc sản & lụa Việt Nam ra toàn cầu. Ước tính thuế & phí ship tự động, hóa đơn hải quan ký số RSA.'
-    : 'Direct cross-border micro-export of Vietnamese handicrafts, ceramics, specialty coffee & silk. Live FX API, automated landed cost & RSA-signed customs invoices.';
-  let ogImage = 'https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=1200&q=80';
+    ? 'Mua hàng thủ công và đặc sản từ xưởng Việt Nam với dịch vụ giao hàng quốc tế. Xem phí vận chuyển và thuế nhập khẩu dự kiến trước khi đặt hàng.'
+    : 'Shop crafts and specialties from Vietnamese workshops with international delivery. See estimated shipping and import charges before you order.';
+  let ogImage = `${base}/images/products/ceramics-teapot.jpg`;
 
   const schemas = [
     {
@@ -104,14 +106,16 @@ export async function buildSeoHeadTags(reqPath) {
     if (product) {
       title = `${isVi ? product.name.vi : product.name.en} | VietBridge Export`;
       description = isVi ? product.shortDesc.vi : product.shortDesc.en;
-      if (product.images?.[0]) ogImage = product.images[0];
+      const toAbsoluteUrl = (u) => (typeof u === 'string' && u.startsWith('/') ? `${base}${u}` : u);
+      const absoluteImages = (product.images || []).map(toAbsoluteUrl).filter(Boolean);
+      if (absoluteImages[0]) ogImage = absoluteImages[0];
 
       schemas.push({
         '@context': 'https://schema.org',
         '@type': 'Product',
         name: isVi ? product.name.vi : product.name.en,
         sku: product.sku,
-        image: product.images,
+        image: absoluteImages,
         description,
         brand: { '@type': 'Brand', name: product.sellerName },
         offers: {

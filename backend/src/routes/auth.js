@@ -475,8 +475,23 @@ router.post('/reset-password', authRateLimiter, async (req, res) => {
   }
 });
 
-router.get('/me', requireAuth, (req, res) => {
-  res.json({ user: sanitizeUser(req.user) });
+router.get('/me', requireAuth, async (req, res) => {
+  try {
+    let verifiedApplication = null;
+    if (req.user.role === 'seller' || req.user.role === 'operator') {
+      const app = await WorkshopApplication.findOne({
+        userId: req.user._id,
+        status: 'approved'
+      })
+        .sort({ reviewedAt: -1, createdAt: -1 })
+        .select('applicationType phone taxOrLicenseCode category department experienceYears reviewedAt reviewedByName')
+        .lean();
+      if (app) verifiedApplication = app;
+    }
+    res.json({ user: sanitizeUser(req.user), verifiedApplication });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
 router.post('/change-password', requireAuth, async (req, res) => {
@@ -563,6 +578,12 @@ router.patch('/profile', requireAuth, async (req, res) => {
           }
           if (cleaned.length > 0 && !defaultSeen) cleaned[0].isDefault = true;
           req.user.savedAddresses = cleaned;
+        } else if (key === 'workshopBanner' || key === 'workshopLogo') {
+          const rawUrl = String(req.body[key] ?? '').trim().slice(0, 600);
+          if (rawUrl && !/^(\/(uploads|images)\/|https?:\/\/)/i.test(rawUrl)) {
+            return res.status(400).json({ message: `Invalid image URL for ${key}.` });
+          }
+          req.user[key] = rawUrl;
         } else {
           req.user[key] = req.body[key];
         }

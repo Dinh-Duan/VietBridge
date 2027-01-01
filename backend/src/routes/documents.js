@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { withOrderLifecycleLock } from '../services/orderLifecycle.js';
 import Order from '../models/Order.js';
 import CustomsDocument from '../models/CustomsDocument.js';
@@ -57,6 +58,9 @@ router.get('/samples', async (req, res) => {
 // Get or lazily sign customs document for an order
 router.get('/order/:orderId', requireAuth, documentRoles, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.orderId)) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (!canReadOrder(req.user, order)) return res.status(403).json({ message: 'Access denied to this order document.' });
