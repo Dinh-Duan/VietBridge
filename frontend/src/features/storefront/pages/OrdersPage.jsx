@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Camera, CheckCircle2, FileDown, Gift, ShieldCheck, Package, MapPin, MessageCircle, ChevronRight, Repeat, RotateCcw, MessageSquareQuote, Star, Truck, X } from 'lucide-react';
+import { Camera, CheckCircle2, FileDown, Gift, ShieldCheck, Package, MapPin, MessageCircle, ChevronRight, Repeat, RotateCcw, Search, Star, Truck, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { useDialog } from '../../../context/DialogContext.jsx';
 import { apiRequest, uploadImages } from '../../../utils/api.js';
@@ -71,6 +71,7 @@ export default function OrdersPage() {
       state: { orderView: { activeSection, orderSearch, statusFilter, ...changes } }
     });
   };
+  const orderSearchRef = useRef(null);
   const uploadToken = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -454,8 +455,8 @@ export default function OrdersPage() {
 
   if (!user) {
     return (
-      <div className="shop-container py-14 text-center">
-        <h1 className="shop-title mb-5 text-4xl">{t.nav.orders}</h1>
+      <div className="shop-container shop-page space-y-4 text-center">
+        <h1 className="shop-page-title">{t.nav.orders}</h1>
         <Link to={`/${lang}/auth`} state={{ from: `/${lang}/orders${params.size ? '?' + params.toString() : ''}` }} className="shop-button">
           {lang === 'vi' ? 'Đăng nhập để xem đơn hàng' : 'Sign in to view your export orders'}
         </Link>
@@ -476,18 +477,28 @@ export default function OrdersPage() {
     : '';
 
   return (
-    <div className="shop-container space-y-6 py-8 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="shop-title text-4xl sm:text-5xl">{t.nav.orders}</h1>
-        <div className="inline-flex rounded-xl border border-[#d9e0d5] bg-white p-1 text-xs font-bold">
-          <button type="button" onClick={() => changeView({ activeSection: 'orders' }, params.get('order'))} className={`rounded-lg px-3 py-1.5 ${activeSection === 'orders' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
-            {vi ? `Đơn hàng (${orders.length})` : `Orders (${orders.length})`}
-          </button>
-          <button type="button" onClick={() => changeView({ activeSection: 'rfq' }, params.get('order'))} className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${activeSection === 'rfq' ? 'bg-[#234332] text-white' : 'text-slate-600'}`}>
-            <MessageSquareQuote size={14} /> {vi ? `Báo giá sỉ (${inquiries.length})` : `Wholesale RFQs (${inquiries.length})`}
-          </button>
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-5">
+        <h1 className="shop-page-title">{t.nav.orders}</h1>
+        <div role="group" aria-label={vi ? 'Chọn danh sách' : 'Choose list'} className="inline-flex gap-1 rounded-xl border border-[#d9e0d5] bg-white p-1 text-[13px] font-semibold">
+          {[
+            ['orders', t.nav.orders, orders.length],
+            ['rfq', vi ? 'Báo giá sỉ' : 'Wholesale quotes', inquiries.length]
+          ].map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={activeSection === key}
+              onClick={() => changeView({ activeSection: key }, params.get('order'))}
+              className={`min-h-9 whitespace-nowrap rounded-lg px-2.5 tabular-nums transition-colors sm:px-3 ${
+                activeSection === key ? 'bg-[#234332] text-white' : 'text-[#43574a] hover:bg-[#eef2e9]'
+              }`}
+            >
+              {label} ({count})
+            </button>
+          ))}
         </div>
-      </div>
+      </header>
 
       {activeSection === 'rfq' ? (
         <div className="space-y-3">
@@ -560,29 +571,55 @@ export default function OrdersPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="shop-panel p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <input
-              type="search"
-              value={orderSearch}
-              onChange={(e) => changeView({ orderSearch: e.target.value })}
-              placeholder={vi ? 'Tìm mã đơn, quốc gia, sản phẩm…' : 'Search order #, country, item…'}
-              className="shop-field !min-h-9 sm:w-64"
-            />
-            <div className="flex flex-wrap gap-1.5">
+          <div className="shop-panel grid !rounded-xl lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-center lg:p-1.5">
+            <div
+              role="group"
+              aria-label={vi ? 'Lọc theo trạng thái đơn hàng' : 'Filter by order status'}
+              className="flex min-w-0 gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:py-0 lg:pl-0"
+            >
               {orderFilterGroups.map(([key, labelVi, labelEn]) => (
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={statusFilter === key}
                   onClick={() => changeView({ statusFilter: key })}
-                  className={`rounded-full px-3 py-1 font-medium transition ${
+                  className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg px-3 text-[13px] font-semibold transition-colors focus-visible:-outline-offset-2 focus-visible:outline-current ${
                     statusFilter === key
                       ? 'bg-[#234332] text-white'
-                      : 'bg-[#f4f7f1] text-slate-700 hover:bg-[#e7ecdf]'
+                      : 'text-[#43574a] hover:bg-[#eef2e9]'
                   }`}
                 >
                   {vi ? labelVi : labelEn}
                 </button>
               ))}
+            </div>
+            <div className="min-w-0 border-t border-[#e6e9e0] p-1.5 lg:border-l lg:border-t-0 lg:py-0 lg:pl-2.5 lg:pr-0">
+              <div className="flex min-h-10 min-w-0 items-center gap-2 rounded-lg border border-[#d6dcce] bg-[#f5f7f2] px-2.5 text-sm text-[#43574a] focus-within:border-[#234332] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#234332]/15">
+                <Search size={16} className="shrink-0" aria-hidden="true" />
+                <input
+                  ref={orderSearchRef}
+                  type="search"
+                  aria-label={vi ? 'Tìm theo mã đơn, quốc gia hoặc sản phẩm' : 'Search by order number, country or product'}
+                  spellCheck={false}
+                  value={orderSearch}
+                  onChange={(e) => changeView({ orderSearch: e.target.value })}
+                  placeholder={vi ? 'Tìm đơn hàng…' : 'Search orders…'}
+                  className="shop-composite-input min-w-0 flex-1 bg-transparent py-2 text-[#1d3026] outline-none placeholder:text-[#627166] [&::-webkit-search-cancel-button]:hidden"
+                />
+                {orderSearch && (
+                  <button
+                    type="button"
+                    aria-label={vi ? 'Xóa từ khóa tìm đơn' : 'Clear order search'}
+                    onClick={() => {
+                      changeView({ orderSearch: '' });
+                      orderSearchRef.current?.focus();
+                    }}
+                    className="grid size-7 shrink-0 place-items-center rounded-md text-[#526056] hover:bg-[#e7ecdf]"
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -592,13 +629,30 @@ export default function OrdersPage() {
             const pagedOrders = filteredOrders.slice((safePage - 1) * ORDERS_PAGE_SIZE, safePage * ORDERS_PAGE_SIZE);
             return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="min-w-0 lg:col-span-5 space-y-3">
             {filteredOrders.length === 0 ? (
-              <div className="shop-panel p-6 text-center text-xs text-slate-500">
-                {vi ? 'Không tìm thấy đơn hàng phù hợp bộ lọc.' : 'No orders match the current filter.'}
-              </div>
+              <section className="shop-panel grid justify-items-center gap-3 px-4 py-8 text-center sm:py-10 lg:col-span-full">
+                <span className="grid size-10 place-items-center rounded-xl bg-[#edf2ea] text-brand-800" aria-hidden="true">
+                  <Search size={20} />
+                </span>
+                <div className="space-y-1" role="status">
+                  <h2 className="text-base font-semibold text-[#1d3026]">{vi ? 'Không tìm thấy đơn hàng' : 'No orders found'}</h2>
+                  <p className="text-sm text-slate-600">
+                    {vi ? 'Thử mã đơn khác hoặc chọn trạng thái khác.' : 'Try a different order number or status.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    changeView({ orderSearch: '', statusFilter: 'all' });
+                    orderSearchRef.current?.focus();
+                  }}
+                  className="shop-button-outline"
+                >
+                  {vi ? 'Xem tất cả đơn hàng' : 'View all orders'}
+                </button>
+              </section>
             ) : (
-              <>
+              <div className="min-w-0 space-y-3 lg:col-span-5">
                 {pagedOrders.map((o) => {
                   const statusTone = statuses[o.status]?.[2] || 'bg-slate-100 text-slate-700';
                   return (
@@ -655,9 +709,8 @@ export default function OrdersPage() {
                     </div>
                   </div>
                 )}
-              </>
+              </div>
             )}
-          </div>
 
           {selectedOrder && (
             <section className="shop-panel min-w-0 space-y-5 p-4 sm:p-5 lg:col-span-7 [overflow-wrap:anywhere]">

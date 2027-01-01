@@ -4,6 +4,7 @@ import {
   Scale,
   Box,
   Store,
+  ChevronLeft,
   ChevronDown,
   ShoppingBag,
   ArrowRight,
@@ -224,21 +225,17 @@ export default function ProductDetailPage() {
   const estimateAmount = (amountUSD) => formatLocalAmount(amountUSD * estimate.pricing.exchangeRate, estimate.pricing.currency, lang);
 
   return (
-    <div className="shop-container space-y-9 py-8">
-      {/* Breadcrumb */}
-      <nav className="text-xs text-slate-500 flex items-center gap-2">
-        <Link to={`/${lang}`} className="hover:text-brand-700">{t.nav.home}</Link>
-        <span>/</span>
-        <Link to={`/${lang}/catalog?category=${product.category}`} className="hover:text-brand-700">
-          {t.categories[product.category]}
-        </Link>
-        <span>/</span>
-        <span className="text-slate-900 font-medium truncate">{title}</span>
-      </nav>
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <Link
+        to={`/${lang}/catalog?category=${product.category}`}
+        className="inline-flex items-center gap-1 text-sm font-semibold text-brand-800 hover:underline"
+      >
+        <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Về danh mục' : 'Back to catalog'}
+      </Link>
 
       <div className="grid min-w-0 gap-y-5 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-8">
         <header className="min-w-0 lg:col-start-2 lg:row-start-1">
-          <h1 className="shop-title break-words text-4xl sm:text-5xl">{title}</h1>
+          <h1 className="shop-page-title break-words">{title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <Link
               to={`/${lang}/workshops/${product.sellerId}`}
@@ -415,7 +412,7 @@ export default function ProductDetailPage() {
 
             {/* Qty + Action Buttons */}
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white transition focus-within:border-brand-700 focus-within:ring-2 focus-within:ring-brand-700/20">
+              <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white transition focus-within:border-brand-700 focus-within:ring-2 focus-within:ring-brand-700/20">
                 <button type="button" aria-label={lang === 'vi' ? 'Giảm số lượng' : 'Decrease quantity'} disabled={orderQty <= 1} onClick={() => setQty(orderQty - 1)} className="px-3 py-2 font-bold hover:bg-slate-100 disabled:opacity-40">−</button>
                 <input
                   type="number"

@@ -154,8 +154,8 @@ export default function MessagesPage() {
 
   if (!user) {
     return (
-      <div className="shop-container py-14 text-center space-y-5">
-        <h1 className="shop-title text-4xl">{vi ? 'Tin nhắn với xưởng' : 'Workshop messages'}</h1>
+      <div className="shop-container shop-page space-y-4 text-center">
+        <h1 className="shop-page-title">{vi ? 'Tin nhắn với xưởng' : 'Workshop messages'}</h1>
         <p className="text-sm text-slate-600">
           {vi ? 'Đăng nhập để trao đổi trực tiếp 1-1 với xưởng về đóng gói, tùy chỉnh và giao vận quốc tế.' : 'Sign in to chat 1-on-1 directly with Vietnamese workshops about packing, customization, and export shipping.'}
         </p>
@@ -171,13 +171,10 @@ export default function MessagesPage() {
   }
 
   return (
-    <div className="shop-container py-8 sm:py-10 space-y-5">
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="shop-title text-3xl sm:text-4xl flex items-center gap-2.5">
-            <MessageCircle size={30} className="text-brand-800" />
-            {vi ? 'Tin nhắn trực tiếp với xưởng' : 'Direct workshop chat'}
-          </h1>
+          <h1 className="shop-page-title">{vi ? 'Tin nhắn trực tiếp với xưởng' : 'Direct workshop chat'}</h1>
           <p className="text-xs text-slate-500 mt-1">
             {socketConnected
               ? (vi ? 'Trực tuyến · Tin nhắn đồng bộ tức thì' : 'Online · Messages sync live')

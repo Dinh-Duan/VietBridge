@@ -84,9 +84,9 @@ export default function WorkshopDetailPage() {
   const { workshop, products, recentReviews } = data;
 
   return (
-    <div className="shop-container py-8 sm:py-12 space-y-8">
-      <Link to={`/${lang}/workshops`} className="inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
-        <ChevronLeft size={16} /> {vi ? 'Tất cả làng nghề & xưởng' : 'All workshops'}
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <Link to={`/${lang}/workshops`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-800 hover:underline">
+        <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Về danh sách xưởng' : 'Back to workshops'}
       </Link>
 
       <header className="shop-panel overflow-hidden bg-[#eff3ea]">
@@ -95,7 +95,7 @@ export default function WorkshopDetailPage() {
             <img src={workshop.workshopBanner} alt="" className="h-full w-full object-cover" />
           </div>
         )}
-        <div className="p-6 sm:p-8 space-y-4">
+        <div className="space-y-3 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1 rounded-full bg-[#234332] px-3 py-1 font-bold text-white">
@@ -143,7 +143,7 @@ export default function WorkshopDetailPage() {
           </div>
         </div>
 
-        <h1 className="shop-title text-3xl sm:text-5xl flex items-center gap-3">
+        <h1 className="shop-page-title flex items-center gap-3">
           {workshop.workshopLogo ? (
             <img src={workshop.workshopLogo} alt="" className="h-12 w-12 rounded-xl border border-slate-200 bg-white object-cover shrink-0" />
           ) : (
