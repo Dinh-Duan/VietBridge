@@ -1,6 +1,6 @@
 import express from 'express';
 import { cancellationMode, cancellationTransition, deliverCancellationNotice, finishCancellation, nextShipmentStatuses, refundedCents } from '../services/orderLifecycle.js';
-import { computeOrderWorkshopSettlement, getReturnBreakdownByOrderIds, toCents, fromCents } from '../services/settlementService.js';
+import { computeOrderWorkshopSettlement, getRefundedCentsByOrderIds, getReturnBreakdownByOrderIds, toCents, fromCents } from '../services/settlementService.js';
 import ReturnRequest from '../models/ReturnRequest.js';
 import User from '../models/User.js';
 import Order from '../models/Order.js';

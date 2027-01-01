@@ -543,9 +543,6 @@ router.patch('/:id', requireAuth, requireRoles('operator', 'admin'), async (req,
     }
 
     const cleanNote = String(resolutionNote || '').trim().slice(0, 1200);
-    if (status === 'rejected' && cleanNote.length < 3) {
-      return res.status(400).json({ message: 'Vui lòng nhập lý do từ chối khiếu nại (tối thiểu 3 ký tự).' });
-    }
 
     const existing = await ReturnRequest.findById(req.params.id).lean();
     if (!existing) return res.status(404).json({ message: 'Return request not found.' });
@@ -560,6 +557,16 @@ router.patch('/:id', requireAuth, requireRoles('operator', 'admin'), async (req,
           body: {
             error: 'INVALID_RETURN_STATE',
             message: `Yêu cầu đổi trả đã ở trạng thái cuối "${current.status}" và không thể cập nhật lại.`
+          }
+        };
+      }
+
+      if (status === 'rejected' && cleanNote.length < 3) {
+        return {
+          status: 400,
+          body: {
+            error: 'REJECTION_NOTE_REQUIRED',
+            message: 'Vui lòng nhập lý do từ chối khiếu nại (tối thiểu 3 ký tự).'
           }
         };
       }
