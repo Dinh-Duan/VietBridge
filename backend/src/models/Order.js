@@ -115,6 +115,11 @@ const orderSchema = new mongoose.Schema(
       notificationPending: { type: Boolean, default: false },
       reason: String,
       requestedAt: Date,
+      requestCount: { type: Number, default: 0 },
+      skipRestockSellerIds: {
+        type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+        default: []
+      },
       recallResponses: [{
         _id: false,
         sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -126,6 +131,7 @@ const orderSchema = new mongoose.Schema(
       refundUSD: Number,
       refundedAt: Date
     },
+    deliveredAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     documentId: { type: mongoose.Schema.Types.ObjectId, ref: 'CustomsDocument', default: null },
     documentNumber: { type: String, default: '' },
@@ -145,7 +151,19 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-orderSchema.index({ inquiryId: 1 }, { unique: true, sparse: true });
+orderSchema.index(
+  { inquiryId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      inquiryId: { $type: 'objectId' },
+      status: {
+        $in: ['pending_payment', 'paid', 'processing', 'packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered', 'lost']
+      }
+    },
+    name: 'uniq_active_order_per_inquiry'
+  }
+);
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'items.sellerId': 1 });
 orderSchema.index(

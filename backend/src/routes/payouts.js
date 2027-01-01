@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import PayoutRequest from '../models/PayoutRequest.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { recordAudit } from '../services/auditService.js';
@@ -18,21 +19,30 @@ const ALLOWED_PAYOUT_TRANSITIONS = {
   pending: ['approved', 'rejected'],
   approved: ['paid', 'rejected'],
   paid: [],
-  rejected: []
+  rejected: [],
+  cancelled: []
 };
 
 const PAYOUT_STATUS_VI = {
   pending: 'Chờ duyệt',
   approved: 'Đã duyệt chi',
   paid: 'Đã chuyển khoản',
-  rejected: 'Từ chối'
+  rejected: 'Từ chối',
+  cancelled: 'Đã hủy'
 };
 
 // Seller finance overview, settlement ledger & payout history
 router.get('/seller/summary', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
-    const data = await computeSellerFinance(req.user._id);
-    const { availableBalanceCents: _a, deficitCents: _d, ...publicSummary } = data.summary;
+    const ledgerLimit = Math.min(200, Math.max(10, parseInt(req.query.ledgerLimit, 10) || 30));
+    const data = await computeSellerFinance(req.user._id, { ledgerLimit });
+    const {
+      availableBalanceCents: _a,
+      disputeHoldCents: _h,
+      safeWithdrawableCents: _s,
+      deficitCents: _d,
+      ...publicSummary
+    } = data.summary;
     res.json({
       summary: publicSummary,
       payouts: data.payouts,
@@ -43,7 +53,7 @@ router.get('/seller/summary', requireAuth, requireRoles('seller'), async (req, r
   }
 });
 
-// Seller requests a payout from available settled balance (concurrency-locked per seller)
+// Seller requests a payout from available settled balance (concurrency-locked + idempotent)
 router.post('/seller/request', requireAuth, requireRoles('seller'), async (req, res) => {
   try {
     if (!isValidTwoDecimalPositive(req.body.amountUSD)) {
@@ -55,15 +65,30 @@ router.post('/seller/request', requireAuth, requireRoles('seller'), async (req, 
     const accountNo = String(req.body.accountNo || '').trim();
     const accountHolder = String(req.body.accountHolder || '').trim();
     const note = String(req.body.note || '').trim().slice(0, 500);
+    const rawIdem = req.body.idempotencyKey || req.headers['idempotency-key'];
+    const idempotencyKey = rawIdem ? String(rawIdem).trim().slice(0, 120) : undefined;
 
     if (amountCents < 1000) {
       return res.status(400).json({ message: 'Số tiền rút tối thiểu là $10.00 USD.' });
     }
-    if (!bankName || !accountNo || !accountHolder) {
-      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ ngân hàng, số tài khoản và tên chủ tài khoản.' });
+    if (!bankName || bankName.length < 2) {
+      return res.status(400).json({ message: 'Vui lòng nhập tên ngân hàng nhận hợp lệ.' });
+    }
+    if (!/^[A-Za-z0-9\- ]{6,30}$/.test(accountNo)) {
+      return res.status(400).json({ message: 'Số tài khoản phải dài 6–30 ký tự (chỉ gồm chữ, số, khoảng trắng hoặc dấu gạch).' });
+    }
+    if (accountHolder.length < 2 || accountHolder.length > 100) {
+      return res.status(400).json({ message: 'Vui lòng nhập tên chủ tài khoản hợp lệ.' });
     }
 
     const result = await withKeyLock(`seller-payout:${req.user._id}`, async () => {
+      if (idempotencyKey) {
+        const existing = await PayoutRequest.findOne({ sellerId: req.user._id, idempotencyKey }).lean();
+        if (existing) {
+          return { status: 200, body: { payout: existing, idempotentReplay: true } };
+        }
+      }
+
       const { summary } = await computeSellerFinance(req.user._id);
       if (amountCents > summary.availableBalanceCents) {
         return {
@@ -71,6 +96,15 @@ router.post('/seller/request', requireAuth, requireRoles('seller'), async (req, 
           body: {
             error: 'INSUFFICIENT_BALANCE',
             message: `Số dư khả dụng hiện tại là $${summary.availableBalanceUSD.toFixed(2)} USD.`
+          }
+        };
+      }
+      if (summary.disputeHoldCents > 0 && amountCents > summary.safeWithdrawableCents) {
+        return {
+          status: 400,
+          body: {
+            error: 'DISPUTE_HOLD_EXCEEDED',
+            message: `Đang có $${summary.disputeHoldUSD.toFixed(2)} USD bị tạm phong tỏa do ${summary.openDisputesCount} khiếu nại mở. Số tiền rút an toàn tối đa là $${summary.safeWithdrawableUSD.toFixed(2)} USD.`
           }
         };
       }
@@ -82,7 +116,8 @@ router.post('/seller/request', requireAuth, requireRoles('seller'), async (req, 
         bankName,
         accountNo,
         accountHolder,
-        note
+        note,
+        ...(idempotencyKey ? { idempotencyKey } : {})
       });
 
       await recordAudit({
@@ -100,11 +135,64 @@ router.post('/seller/request', requireAuth, requireRoles('seller'), async (req, 
 
     return res.status(result.status).json(result.body);
   } catch (err) {
+    if (err?.code === 11000 && err?.keyPattern?.idempotencyKey) {
+      const rawIdem = req.body.idempotencyKey || req.headers['idempotency-key'];
+      const existing = await PayoutRequest.findOne({ sellerId: req.user._id, idempotencyKey: String(rawIdem).trim() }).lean();
+      if (existing) return res.status(200).json({ payout: existing, idempotentReplay: true });
+    }
     res.status(400).json({ message: err.message });
   }
 });
 
-// Admin global payout queue with full-dataset KPI summary & pagination
+// Seller cancels their own pending payout request
+router.post('/seller/:id/cancel', requireAuth, requireRoles('seller'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Không tìm thấy yêu cầu rút tiền.' });
+    }
+    const result = await withKeyLock(`seller-payout:${req.user._id}`, async () => {
+      const updated = await PayoutRequest.findOneAndUpdate(
+        { _id: req.params.id, sellerId: req.user._id, status: 'pending' },
+        {
+          $set: {
+            status: 'cancelled',
+            resolutionNote: 'Xưởng tự hủy yêu cầu khi đang chờ duyệt.',
+            resolvedByName: req.user.name,
+            resolvedAt: new Date()
+          }
+        },
+        { new: true }
+      );
+      if (!updated) {
+        const exists = await PayoutRequest.findOne({ _id: req.params.id, sellerId: req.user._id }).lean();
+        if (!exists) return { status: 404, body: { message: 'Không tìm thấy yêu cầu rút tiền.' } };
+        return {
+          status: 400,
+          body: {
+            error: 'INVALID_PAYOUT_STATE',
+            message: 'Chỉ có thể hủy yêu cầu rút tiền khi đang ở trạng thái chờ duyệt.'
+          }
+        };
+      }
+
+      await recordAudit({
+        action: 'PAYOUT_CANCELLED_BY_SELLER',
+        severity: 'info',
+        actor: req.user,
+        ip: req.ip,
+        country: 'VN',
+        resource: String(updated._id),
+        details: { amountUSD: updated.amountUSD }
+      });
+      return { status: 200, body: { payout: updated } };
+    });
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Admin global payout queue with full-dataset KPI summary, seller risk snapshot, & pagination
 router.get('/', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
     const filter = {};
@@ -134,6 +222,21 @@ router.get('/', requireAuth, requireRoles('admin'), async (req, res) => {
       ])
     ]);
 
+    const uniqueSellerIds = [...new Set(rawPayouts.map((p) => String(p.sellerId)))];
+    const financeMap = new Map();
+    await Promise.all(
+      uniqueSellerIds.map(async (sid) => {
+        const fin = await computeSellerFinance(sid, { ledgerLimit: 0 });
+        financeMap.set(sid, {
+          availableBalanceUSD: fin.summary.availableBalanceUSD,
+          disputeHoldUSD: fin.summary.disputeHoldUSD,
+          safeWithdrawableUSD: fin.summary.safeWithdrawableUSD,
+          openDisputesCount: fin.summary.openDisputesCount,
+          deficitUSD: fin.summary.deficitUSD
+        });
+      })
+    );
+
     const byStatus = new Map(kpiAgg.map((r) => [r._id, r]));
     const pendingCount = byStatus.get('pending')?.count || 0;
     const approvedCount = byStatus.get('approved')?.count || 0;
@@ -146,7 +249,8 @@ router.get('/', requireAuth, requireRoles('admin'), async (req, res) => {
 
     const payouts = rawPayouts.map((p) => ({
       ...p,
-      accountNoMasked: maskBankAccount(p.accountNo)
+      accountNoMasked: maskBankAccount(p.accountNo),
+      sellerFinance: financeMap.get(String(p.sellerId)) || null
     }));
 
     res.json({
@@ -171,10 +275,13 @@ router.get('/', requireAuth, requireRoles('admin'), async (req, res) => {
   }
 });
 
-// Admin resolves payout request with strict state transitions, balance re-check, and concurrency control
+// Admin resolves payout request with strict state transitions, balance/dispute re-check, and concurrency control
 router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
-    const { status, resolutionNote = '' } = req.body;
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Không tìm thấy yêu cầu rút tiền.' });
+    }
+    const { status, resolutionNote = '', overrideDisputeHold = false } = req.body;
     if (!['approved', 'paid', 'rejected'].includes(status)) {
       return res.status(400).json({
         error: 'INVALID_PAYOUT_STATE',
@@ -204,7 +311,6 @@ router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
         };
       }
 
-      // Re-verify settled balance before approving or marking paid (excluding this payout's own hold)
       if (status === 'approved' || status === 'paid') {
         const { summary } = await computeSellerFinance(current.sellerId, {
           excludePayoutId: current._id
@@ -216,6 +322,20 @@ router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
             body: {
               error: 'INSUFFICIENT_BALANCE_AFTER_REFUND',
               message: `Số dư khả dụng sau đối soát/hoàn tiền chỉ còn $${summary.availableBalanceUSD.toFixed(2)} USD, không đủ chi trả $${current.amountUSD.toFixed(2)} USD.`
+            }
+          };
+        }
+        if (
+          status === 'paid' &&
+          summary.disputeHoldCents > 0 &&
+          payoutCents > summary.safeWithdrawableCents &&
+          overrideDisputeHold !== true
+        ) {
+          return {
+            status: 400,
+            body: {
+              error: 'DISPUTE_HOLD_EXCEEDED',
+              message: `Xưởng đang có $${summary.disputeHoldUSD.toFixed(2)} USD tạm phong tỏa (${summary.openDisputesCount} khiếu nại mở). Số tiền chi an toàn tối đa là $${summary.safeWithdrawableUSD.toFixed(2)} USD.`
             }
           };
         }
@@ -259,6 +379,7 @@ router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
           previousStatus: current.status,
           nextStatus: updated.status,
           amountUSD: updated.amountUSD,
+          overrideDisputeHold: Boolean(overrideDisputeHold),
           resolvedBy: req.user.name,
           resolvedAt: resolvedAt.toISOString(),
           resolutionNote: cleanNote
