@@ -2,7 +2,7 @@
 
 **Đề tài số 5 · Nền tảng TMĐT xuất khẩu vi mô xuyên biên giới (Cross-border Micro-export)**
 **Môn học · Thương mại điện tử (ECOM430984)**
-**Ngày rà soát · 31/12/2026**
+**Ngày rà soát · 01/01/2027**
 
 ## 1. Giới thiệu đề tài
 
@@ -24,7 +24,7 @@ VietBridge Export kết nối các xưởng và làng nghề Việt Nam với kh
 - **Thời gian thông quan và vận chuyển thực đo** ([analyticsService.js](../backend/src/services/analyticsService.js)): đo nghiêm ngặt từ mốc `customs_clearance → cleared` (thông quan thực đo) và `in_transit → delivered` (vận chuyển thực đo) theo thứ tự thời gian hợp lệ, **không lấy `paid` làm mốc thay thế** và không ghi đè giá trị ước tính lúc báo giá. Dashboard tách riêng số liệu thực đo (kèm cỡ mẫu `n`), ước tính báo giá và mục tiêu SLA.
 - **Quy ước đối soát & hoàn tiền mô phỏng** ([settlementService.js](../backend/src/services/settlementService.js)):
   - Phí sàn chuẩn `8%` tính trên doanh thu hàng hóa (`lineTotalUSD`) của từng xưởng cho các đơn `delivered`; hoa hồng KOL/Affiliate phân bổ theo tỷ trọng doanh thu xưởng bằng thuật toán phần dư lớn nhất theo đơn vị **cent** (số nguyên).
-  - Do yêu cầu đổi trả hiện ở cấp đơn, hệ thống áp dụng quy ước đồ án: khoản thực hoàn (`refundedAmountUSD`, hỗ trợ hoàn một phần, tổng cộng dồn không vượt `order.totalUSD`) phân bổ theo cùng tỷ lệ `tổng thực hoàn / totalUSD` lên phần hàng, ship và thuế thực thu. Sàn chịu phần ship/thuế và tài trợ voucher; phí sàn và phần affiliate khấu trừ của xưởng được giảm theo tỷ lệ tương ứng. Tổng khấu trừ giữa các xưởng khớp tuyệt đối đến từng cent.
+  - Yêu cầu đổi trả hỗ trợ cả cấp đơn lẫn chọn từng sản phẩm/xưởng lỗi (`claimedItems`), giới hạn hạn khiếu nại sau giao (`RETURN_WINDOW_DAYS`, mặc định 14 ngày) và cho phép xưởng phản biện/nộp bằng chứng tại `/seller/returns` trước khi Operator/Admin chốt lỗi (`faultParty`), hướng xử lý tồn kho (`inventoryDisposition`) và số tiền thực hoàn (`refundedAmountUSD`, hỗ trợ hoàn một phần, tổng cộng dồn không vượt `order.totalUSD`). Khi còn khiếu nại `pending`/`approved`, hệ thống tạm phong tỏa khoản ước tính (`disputeHoldUSD`) khỏi số dư rút an toàn (`safeWithdrawableUSD`). Khoản thực hoàn được phân bổ theo tỷ lệ lên phần hàng, ship và thuế thực thu; sàn chịu phần ship/thuế và tài trợ voucher; phí sàn và phần affiliate khấu trừ của xưởng được giảm theo tỷ lệ tương ứng, khớp tuyệt đối đến từng cent.
   - Nếu hoàn tiền phát sinh sau khi xưởng đã rút số dư dẫn tới âm tạm thời, hệ thống hiển thị khoản cần bù trừ (`deficitUSD`) và tự động bù trừ vào doanh thu quyết toán tiếp theo; đồng thời kiểm tra lại số dư khả dụng trước khi Admin duyệt chi hoặc xác nhận chuyển khoản.
 
 ## 3. Phân tích và thiết kế hệ thống
@@ -35,7 +35,7 @@ VietBridge Export kết nối các xưởng và làng nghề Việt Nam với kh
 flowchart LR
     U["Buyer, Seller, Operator, Admin"] --> C["React 18 + Vite 6 + Tailwind + ECharts Core"]
     C -->|REST + HttpOnly JWT/Refresh| A["Express / Node.js ESM (16 route modules)"]
-    A -->|Mongoose (21 models)| D["MongoDB / In-Memory MongoDB"]
+    A -->|Mongoose (22 models)| D["MongoDB / In-Memory MongoDB"]
     A -->|Live FX + cache 6h + fallback| F["ExchangeRate-API"]
     A -->|SSR SEO hreflang / JSON-LD / sitemap| C
     A -->|Socket.IO Realtime| B["Chat 1-1 & Admin BI Monitor"]
@@ -45,21 +45,21 @@ flowchart LR
 | --- | --- |
 | Frontend (`frontend/src/`) | [App.jsx](../frontend/src/App.jsx) khai báo toàn bộ tuyến công khai và 3 cổng nội bộ lazy-load. [StorefrontContext.jsx](../frontend/src/features/storefront/StorefrontContext.jsx) quản lý ngôn ngữ, tiền tệ, giỏ chọn món + lưu mua sau, wishlist, so sánh, UTM, affiliate ref và event tracking. [EChartBox.jsx](../frontend/src/components/EChartBox.jsx) và [AdminChart.jsx](../frontend/src/features/admin/AdminChart.jsx) tải có chọn lọc `echarts/core` theo từng tính năng cho 8 biểu đồ BI và `RouteMap`. |
 | Backend (`backend/src/`) | [index.js](../backend/src/index.js) khởi tạo Express, 16 nhóm REST routes, Socket.IO, MongoDB, seed tự động khi trống, startup recovery cho đơn chưa xong chứng từ/email và `emailScheduler`. Các service nghiệp vụ gồm `landedCostService`, `documentService`, `checkoutRecoveryService`, `settlementService`, `analyticsService`, `emailService`, `exchangeRateService`, `paymentService`, `notificationService`, `auditService`, `realtimeService`. |
-| Dữ liệu & Kiểm thử | **20 Mongoose models** trong `backend/src/models/`, **16 route modules** trong `backend/src/routes/`, [seedData.js](../backend/src/seed/seedData.js), cùng 5 bộ kiểm thử tự động: [verify_e2e.mjs](../scripts/verify_e2e.mjs), [test_checkout_recovery.mjs](../scripts/test_checkout_recovery.mjs), [test_settlement_payouts.mjs](../scripts/test_settlement_payouts.mjs), [test_analytics_kpis.mjs](../scripts/test_analytics_kpis.mjs) và [test_order_queue_pagination.mjs](../scripts/test_order_queue_pagination.mjs). |
+| Dữ liệu & Kiểm thử | **22 Mongoose models** trong `backend/src/models/`, **16 route modules** trong `backend/src/routes/`, [seedData.js](../backend/src/seed/seedData.js) (**64 SKU cố định với 64 ảnh riêng biệt**), cùng 9 bộ kiểm thử tự động: [verify_e2e.mjs](../scripts/verify_e2e.mjs), [test_checkout_recovery.mjs](../scripts/test_checkout_recovery.mjs), [test_settlement_payouts.mjs](../scripts/test_settlement_payouts.mjs), [test_analytics_kpis.mjs](../scripts/test_analytics_kpis.mjs), [test_order_queue_pagination.mjs](../scripts/test_order_queue_pagination.mjs), [test_order_lifecycle.mjs](../scripts/test_order_lifecycle.mjs), [test_seller_disputes_and_hardening.mjs](../scripts/test_seller_disputes_and_hardening.mjs), [test_business_logic_hardening.mjs](../scripts/test_business_logic_hardening.mjs) và [test_user_features_and_logic.mjs](../scripts/test_user_features_and_logic.mjs). |
 
 ### Vai trò và nghiệp vụ (4 vai trò)
 
 | Vai trò | Cổng vào | Nghiệp vụ triển khai |
 | --- | --- | --- |
 | Khách vãng lai & `customer` | `/vi`, `/en`, `/vi/auth` | Tìm kiếm autocomplete, lọc đa chiều, so sánh, wishlist, theo dõi xưởng, chat 1-1 realtime, đánh giá kèm ảnh & lọc sao, yêu cầu báo giá sỉ RFQ → checkout theo giá chốt, giỏ chọn từng món + lưu mua sau, thanh toán sandbox/VietQR có phục hồi chứng từ, theo dõi đơn & xác minh QR công khai, xác nhận nhận hàng, gửi đổi trả/hoàn tiền kèm ảnh bằng chứng. |
-| `seller` | `/seller/login` | 7 mục quản trị: Tổng quan & branding xưởng (banner, logo, bio song ngữ, chính sách MOQ), Sản phẩm (upload ảnh, `tierPricing`, tồn kho, ẩn/hiện lại), Đơn hàng (tiến độ đóng gói từng xưởng trên đơn nhiều xưởng, in Packing Slip), Chat 1-1, Báo giá RFQ (báo giá/từ chối), Phản hồi đánh giá, Tài chính & Đối soát (sổ chi tiết khấu trừ hoàn tiền, tạo yêu cầu rút tiền). |
+| `seller` | `/seller/login` | 8 mục quản trị: Tổng quan & branding xưởng (banner, logo, bio song ngữ, chính sách MOQ, voucher xưởng), Sản phẩm (upload ảnh, biến thể, `tierPricing`, tồn kho, ẩn/hiện lại), Đơn hàng (tiến độ đóng gói từng xưởng trên đơn nhiều xưởng, in Packing Slip), Khiếu nại đổi trả (`/seller/returns` — xem khiếu nại liên quan & gửi phản biện/bằng chứng), Tin nhắn 1-1, Báo giá RFQ (báo giá/từ chối), Phản hồi đánh giá & Hỏi đáp sản phẩm, Tài chính & Đối soát (sổ chi tiết khấu trừ hoàn tiền, khoản phong tỏa tranh chấp, tạo yêu cầu rút tiền). |
 | `operator` | `/operator/login` | Quản lý hàng đợi đơn xuất khẩu & thông quan, theo dõi tiến độ đóng gói nhiều xưởng (bị chặn nhảy cóc sang `packed`+ khi còn thiếu xưởng, chặn mở lại đơn `delivered`/`cancelled`), xử lý yêu cầu đổi trả & xác nhận số tiền thực hoàn (`refundedAmountUSD`), xác minh chứng từ RSA. |
-| `admin` | `/admin/login` | Dashboard BI 8 biểu đồ lọc chéo + Drill-Down + xuất CSV + Giám sát an toàn thời gian thực; Đơn hàng toàn sàn, Đổi trả/Hoàn tiền & hàng đợi duyệt **Đối soát & Rút tiền** (che số tài khoản trong danh sách, xem chi tiết, kiểm soát trạng thái `pending → approved → paid/rejected`); Tiếp thị (Email múi giờ, Voucher, Affiliate + chống click ảo); Cấu hình (SEO Inspector, FX API, Thuế/De Minimis/VAT, quản trị RBAC & khóa/mở tài khoản). |
+| `admin` | `/admin/login` | Dashboard BI 8 biểu đồ lọc chéo + Drill-Down + xuất CSV + Giám sát an toàn thời gian thực; Vận hành & Đối soát (Đơn hàng toàn sàn, Đổi trả/Hoàn tiền, hàng đợi duyệt **Đối soát & Rút tiền** theo trạng thái `pending → approved → paid/rejected`, Kiểm duyệt hồ sơ Seller/Operator & sản phẩm/đánh giá); Tiếp thị (Email theo múi giờ, Voucher, Affiliate + chống click ảo); Cấu hình (Tỷ giá hối đoái, Thuế/De Minimis/VAT, quản trị tài khoản & phân quyền). |
 
-### Mô hình MongoDB (20 models)
+### Mô hình MongoDB (22 models)
 
-- **Người dùng & Xác thực (2):** `User`, `RefreshToken` (lưu hash SHA-256, hỗ trợ xoay vòng và thu hồi).
-- **Danh mục & Tương tác cửa hàng (4):** `Product`, `Review` (có ảnh, helpful vote, `sellerReply`), `WholesaleInquiry`, `Notification`.
+- **Người dùng, Xác thực & Hồ sơ đối tác (3):** `User`, `RefreshToken` (lưu hash SHA-256, hỗ trợ xoay vòng và thu hồi), `WorkshopApplication` (hồ sơ đăng ký Seller/Operator chờ Admin xét duyệt theo checklist 4 tiêu chí).
+- **Danh mục & Tương tác cửa hàng (5):** `Product` (hỗ trợ biến thể `variants`, giá bậc sỉ `tierPricing`, `compareAtPriceUSD`), `Review` (có ảnh, helpful vote, `sellerReply`), `ProductQuestion` (hỏi đáp sản phẩm Q&A), `WholesaleInquiry`, `Notification`.
 - **Chat 1-1 Realtime (2):** `Conversation`, `DirectMessage` (có đính kèm thẻ sản phẩm).
 - **Đơn hàng, Chứng từ & Hậu mãi (4):** `Order` (lưu `readySellerIds`, `postCheckout`, `idempotencyKey`, snapshot items, timeline, payment, UTM, affiliate), `CustomsDocument` (hash SHA-256 + chữ ký RSA-2048), `ReturnRequest` (tách `requestedRefundUSD` và `refundedAmountUSD`), `PayoutRequest`.
 - **Cấu hình giá & Tiếp thị (6):** `CountryConfig`, `ExchangeRate`, `Voucher`, `EmailCampaign`, `AffiliatePartner`, `AffiliateClick`.
@@ -79,19 +79,24 @@ flowchart LR
 - **Lưu trữ ảnh tải lên:** Ảnh review, bằng chứng đổi trả, sản phẩm và branding xưởng được lưu trên đĩa local (`backend/uploads/`) qua `multer` (kiểm tra MIME và giới hạn 3 MB/ảnh, tối đa 4 ảnh/lần); khi triển khai production stateless cần thay bằng object storage (S3/R2).
 - **Dữ liệu & Tỷ giá:** Cơ sở dữ liệu mặc định dùng bộ dữ liệu seed minh họa (`64` sản phẩm, `450` đơn, `4.925` event, `120` email, `127` review...). Tỷ giá gọi `open.er-api.com` (Live API, cache 6 giờ) và tự chuyển sang bảng tỷ giá dự phòng nếu mạng không truy cập được API ngoài. Trong lần kiểm thử ngày `31/12/2026`, API tỷ giá live hoạt động bình thường (`open.er-api.com`, `1 USD ≈ 25.954 VND`).
 
-## 5. Kết quả kiểm thử, hiệu năng và nghiệm thu (`31/12/2026`)
+## 5. Kết quả kiểm thử, hiệu năng và nghiệm thu (`01/01/2027`)
 
 Tóm tắt các kết quả kiểm thử thực đo:
 
 - **Kiểm tra cú pháp (`node --check`):** `0` lỗi trên toàn bộ `backend/src/**/*.js` và `scripts/*.mjs`.
-- **Kiểm thử tự động trên DB in-memory độc lập (162/162 PASS, 0 bỏ qua):**
-  - `scripts/verify_e2e.mjs`: **110/110 PASS** (chạy thành công cả ở chế độ Express `CLIENT_URL=http://localhost:5095` và Vite mặc định `http://localhost:5173`).
-  - `scripts/test_checkout_recovery.mjs`: **17/17 PASS** (tiêm lỗi trước lưu đơn, ngay sau lưu đơn, ký/liên kết chứng từ, lập lịch email, gửi trùng đồng thời, hủy đồng thời Buyer + Ops).
-  - `scripts/test_settlement_payouts.mjs`: **24/24 PASS** (toán học chính xác đến cent trên ví dụ 2 xưởng `$60/$40`, hoàn 25%, hoàn toàn bộ, tiền lẻ + affiliate, cạnh tranh rút tiền/duyệt payout, hoàn tiền giữa lúc duyệt và chi).
-  - `scripts/test_analytics_kpis.mjs`: **11/11 PASS** (cửa sổ bỏ giỏ 30 phút, loại phiên đang hoạt động, đổi thị trường giữa phiên, không gộp session khuyết, đo mốc timeline `08:00→11:00` = 3h và `12:00→12:00` hôm sau = 24h, phân biệt không có mẫu `null` với `0%`).
-- **Tối ưu bundle ECharts (`npm.cmd run build`):**
-  - Chunk `EChartBox`: giảm từ **1.036,92 kB → 640,43 kB** minify (**-396,49 kB / -38,24%**) và từ **343,69 kB → 212,91 kB** gzip (**-130,78 kB / -38,05%**).
-  - Chunk khởi tạo `index`: `473,80 kB` minify (`142,16 kB` gzip). `worldMap` (`109,98 kB`) và `EChartBox` giữ nguyên lazy-load.
+- **Kiểm thử tự động trên DB in-memory độc lập (9/9 bộ kiểm thử PASS 100%, 0 bỏ qua):**
+  - `scripts/verify_e2e.mjs`: **186/186 PASS** (bao gồm xác minh đủ 64/64 SKU active có ảnh đại diện duy nhất và truy cập được, Auth, Storefront, RFQ, Checkout, PDF/RSA, Multi-seller, Chat, Payouts, BI, SEO).
+  - `scripts/test_checkout_recovery.mjs`: **35/35 PASS** (tiêm lỗi trước lưu đơn, ngay sau lưu đơn, ký/liên kết chứng từ, lập lịch email, gửi trùng đồng thời, hủy đồng thời Buyer + Ops).
+  - `scripts/test_settlement_payouts.mjs`: **30/30 PASS** (toán học chính xác đến cent trên ví dụ 2 xưởng `$60/$40`, hoàn 25%, hoàn toàn bộ, tiền lẻ + affiliate, cạnh tranh rút tiền/duyệt payout, hoàn tiền giữa lúc duyệt và chi).
+  - `scripts/test_analytics_kpis.mjs`: **26/26 PASS** (cửa sổ bỏ giỏ 30 phút, loại phiên đang hoạt động, đổi thị trường giữa phiên, không gộp session khuyết, đo mốc timeline thực tế, phân biệt không có mẫu `null` với `0%`).
+  - `scripts/test_order_queue_pagination.mjs`: **PASS** (phân trang & lọc 450 đơn hàng cho cả `operator` và `admin`).
+  - `scripts/test_order_lifecycle.mjs`: **29/29 PASS** (hủy đơn, thu hồi nhiều xưởng, hoàn tiền, phục hồi, tồn kho, xác minh đánh giá sau giao hàng và RFQ).
+  - `scripts/test_seller_disputes_and_hardening.mjs`: **21/21 PASS** (khiếu nại đa xưởng, phản biện xưởng, phong tỏa rút tiền, RFQ TOCTOU, chat >120 tin, kiểm tra magic-byte ảnh).
+  - `scripts/test_business_logic_hardening.mjs`: **23/23 PASS** (đối soát, voucher, phân quyền, kiểm duyệt sản phẩm/đánh giá, batch `by-ids` và BI drill-down).
+  - `scripts/test_user_features_and_logic.mjs`: **39/39 PASS** (biến thể sản phẩm, voucher xưởng, tối ưu cân nặng, Q&A sản phẩm, đăng ký/duyệt Seller & Operator, kiểm soát RFQ và hoàn trả đổi hàng).
+- **Tối ưu bundle frontend (`npm.cmd run build`):**
+  - Chunk khởi tạo `index`: `281,84 kB` minify (`89,68 kB` gzip).
+  - Chunk ECharts core (`echarts/core`, lazy-load): `424,23 kB` minify (`143,78 kB` gzip); `worldMap` (lazy-load): `159,53 kB` minify (`56,39 kB` gzip).
 - **Kiểm thử trình duyệt xuyên suốt trên bản build Express (`http://localhost:5080`):**
   - Dùng cùng một mã đơn **`VB-2026-8147`** (chứng từ **`INV-2026-8147`**, 2 bộ ấm trà gốm Bát Tràng đi Nhật Bản bằng JPY, áp mã `JPTEA10`, nguồn UTM `pinterest`): Buyer đặt đơn (mở `RouteMap` trước khi vào Admin, xác minh QR `HỢP LỆ`) → Seller Bát Tràng xác nhận `Sẵn sàng giao` & tạo yêu cầu rút `$25` → Operator đi đủ 4 mốc `customs_clearance → cleared → in_transit → delivered` → Admin BI hiển thị đủ **8/8** biểu đồ ECharts (**0** lỗi console), lọc chéo `JP + pinterest` tìm đúng `VB-2026-8147` trong Drill-Down, duyệt và chuyển khoản `$25` tại tab **Đối soát & Rút tiền** (bền vững sau reload, responsive mobile `390×844` sạch).
 - **Giới hạn chưa đo được trong phiên này:** Chưa đo điểm Lighthouse Mobile do máy cục bộ chưa cài sẵn CLI `lighthouse`; cần bổ sung ảnh chụp Lighthouse và video demo HD khi đóng gói hồ sơ nộp cuối cùng.
@@ -115,4 +120,4 @@ npm.cmd run dev
 1. **Buyer:** Mở `/en/campaigns/jp-artisan-ceramics?utm_source=pinterest&utm_medium=social&utm_campaign=apac_specialty` → đổi VI/EN & JPY/USD → chọn sản phẩm gốm Bát Tràng (SL 2) → đăng nhập Buyer → vào `/vi/checkout` mở `RouteMap`, so sánh DHL/EMS và DDP/DAP, áp `JPTEA10`, thanh toán sandbox → ghi mã đơn & mở trang xác minh QR RSA `HỢP LỆ`.
 2. **Seller:** Đăng nhập xưởng Bát Tràng tại `/seller/login` → vào `/seller/orders` bấm **Sẵn sàng giao** → mở `/seller/finance` xem sổ khấu trừ hoàn tiền và tạo yêu cầu rút `$25`.
 3. **Operator:** Đăng nhập `/operator/login` → tìm mã đơn → cập nhật lần lượt `customs_clearance → cleared → in_transit → delivered` → mở `/operator/returns` minh họa nhập số tiền thực hoàn.
-4. **Admin:** Đăng nhập `/admin/login` → trình bày 8 biểu đồ BI, lọc chéo `JP` + `pinterest` và mở Drill-Down chỉ đúng mã đơn vừa đặt → sang `/admin/operations` mở tab **Đối soát & Rút tiền** để duyệt chi và đánh dấu đã chuyển khoản `$25` → mở `/admin/settings` trình bày SEO Inspector (`hreflang` + JSON-LD).
+4. **Admin:** Đăng nhập `/admin/login` → trình bày 8 biểu đồ BI, lọc chéo `JP` + `pinterest` và mở Drill-Down chỉ đúng mã đơn vừa đặt → sang `/admin/operations` mở tab **Đối soát & Rút tiền** để duyệt chi và đánh dấu đã chuyển khoản `$25` → mở `/admin/settings` trình bày cấu hình tỷ giá, thuế/De Minimis và phân quyền tài khoản.

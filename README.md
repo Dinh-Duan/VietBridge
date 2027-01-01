@@ -50,7 +50,7 @@ Các nguyên tắc kỹ thuật được giữ xuyên suốt trong mã nguồn:
 - **Checkout bền vững & phục hồi sau lỗi:** Kiểm soát `idempotencyKey`, hoàn kho và lượt voucher nếu lỗi trước khi lưu đơn; nếu lỗi ký chứng từ hoặc lên lịch email xảy ra sau khi lưu đơn, `checkoutRecoveryService` tự phục hồi khi replay, khi gọi retry thủ công, khi khởi động server và định kỳ mỗi 60 giây.
 - **Đối soát chính xác đến cent:** Tính toán bằng số nguyên cent kết hợp phân bổ phần dư lớn nhất; chống hoàn kho, hoàn tiền hoặc duyệt chi trùng lặp bằng cập nhật có điều kiện theo trạng thái.
 - **Bảo mật & Phân quyền:** JWT lưu trong cookie `HttpOnly` kèm xoay vòng Refresh Token (hash SHA-256), mật khẩu băm `bcryptjs`, RBAC 4 vai trò kiểm soát ở server, `helmet`, `express-rate-limit`, kiểm tra CSRF origin và lọc NoSQL/XSS; không ghi secret hoặc số tài khoản ngân hàng đầy đủ vào audit log.
-- **Cơ sở dữ liệu:** 20 Mongoose models (Người dùng & Xác thực 2, Danh mục & Tương tác 4, Chat realtime 2, Đơn hàng/Chứng từ/Hậu mãi 4, Giá & Tiếp thị 6, Phân tích & An toàn 2) phục vụ qua 16 nhóm REST API routes.
+- **Cơ sở dữ liệu:** 22 Mongoose models (Người dùng & Xác thực 3, Danh mục & Tương tác 5, Chat realtime 2, Đơn hàng/Chứng từ/Hậu mãi 4, Giá & Tiếp thị 6, Phân tích & An toàn 2) phục vụ qua 16 nhóm REST API/SEO routes.
 
 ## Công nghệ
 
@@ -115,10 +115,10 @@ npm run build           # Build production cho frontend
 npm run seed            # Nạp lại dữ liệu seed vào MongoDB
 ```
 
-Dự án có 7 bộ kiểm thử tự động trong `scripts/`. Chạy từng bộ với dữ liệu mẫu trên máy chủ tạm vì kiểm thử có tạo và cập nhật đơn hàng.
+Dự án có 9 bộ kiểm thử tự động trong `scripts/`. Chạy từng bộ với dữ liệu mẫu trên máy chủ tạm vì kiểm thử có tạo và cập nhật đơn hàng.
 
 ```bash
-# 1. Toàn luồng E2E (110 assertions: Auth, Storefront, RFQ, Checkout, PDF/QR, Ops, Returns, BI, SEO)
+# 1. Toàn luồng E2E (Auth, Storefront, 64 SKU & ảnh duy nhất, RFQ, Checkout, PDF/QR, Ops, Returns, BI, SEO)
 node scripts/verify_e2e.mjs
 
 # 2. Tiêm lỗi & phục hồi Checkout (cần backend chạy với USE_MEMORY_DB=true ENABLE_CHECKOUT_TEST_HOOKS=true PORT=5098)
@@ -139,6 +139,12 @@ node scripts/test_order_lifecycle.mjs
 
 # 7. Khiếu nại đa xưởng, phản hồi người bán, phong tỏa rút tiền, RFQ TOCTOU, chat >120 tin & kiểm tra magic-byte ảnh
 node scripts/test_seller_disputes_and_hardening.mjs
+
+# 8. Quy tắc đối soát, voucher, phân quyền, kiểm duyệt và BI
+node scripts/test_business_logic_hardening.mjs
+
+# 9. Biến thể sản phẩm, voucher xưởng và đăng ký Seller/Operator
+node scripts/test_user_features_and_logic.mjs
 ```
 
 ### Quy tắc xử lý đơn hàng
@@ -162,7 +168,7 @@ vietbridge-export/
 │   └── src/
 │       ├── config/           # Kết nối MongoDB/in-memory, khóa RSA-2048, đường dẫn
 │       ├── middleware/       # JWT/RBAC, Helmet, rate-limit, CSRF, sanitize
-│       ├── models/           # 20 Mongoose models
+│       ├── models/           # 22 Mongoose models
 │       ├── routes/           # 16 nhóm REST API + SSR SEO routes
 │       ├── services/         # Landed Cost, PDF/RSA, Recovery, Settlement, BI, Email, FX, Payment
 │       └── seed/             # Sinh dữ liệu minh họa xác định (seedData.js)
@@ -170,10 +176,10 @@ vietbridge-export/
 │   └── src/
 │       ├── features/         # storefront, auth, documents, seller, ops, admin
 │       ├── components/       # EChartBox, BrandLogo, SessionLoading, ...
-│       ├── context/          # NoticeContext, PortalLangContext
+│       ├── context/          # DialogContext, NoticeContext, PortalLangContext
 │       ├── i18n/             # Từ điển song ngữ VI/EN
 │       └── layouts/          # Khung giao diện và cấu hình cổng nội bộ
-├── scripts/                  # 7 bộ kiểm thử tự động (E2E, recovery, settlement, KPI, pagination, lifecycle, disputes)
+├── scripts/                  # 9 bộ kiểm thử tự động + công cụ đồng bộ ảnh Cloudinary
 ├── docs/                     # Tài liệu đồ án và kịch bản demo bảo vệ
 └── package.json              # Scripts điều phối monorepo (dev, build, start, seed, install:all)
 ```
