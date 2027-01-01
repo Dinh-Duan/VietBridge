@@ -54,6 +54,10 @@ router.post('/', requireAuth, requireRoles('customer'), async (req, res) => {
     }
     const product = await Product.findOne({ _id: productId, isActive: true }).lean();
     if (!product) return res.status(404).json({ message: 'Product not found.' });
+    const sellerActive = await User.exists({ _id: product.sellerId, role: 'seller', isActive: true });
+    if (!sellerActive) {
+      return res.status(409).json({ message: 'Xưởng của sản phẩm này hiện không hoạt động.' });
+    }
 
     if (!['DDP', 'DAP'].includes(incoterms)) {
       return res.status(400).json({ message: 'FOB needs a separate agreement with the workshop.' });
@@ -137,12 +141,23 @@ router.patch('/:id/quote', requireAuth, requireRoles('seller'), async (req, res)
     if (!product) {
       return res.status(409).json({ message: 'Sản phẩm đã ngừng bán, không thể gửi báo giá.' });
     }
+    if (Number(product.stock || 0) < inquiry.requestedQty) {
+      return res.status(409).json({
+        error: 'INSUFFICIENT_STOCK',
+        message: `Tồn kho hiện tại (${product.stock}) không đủ cho số lượng yêu cầu RFQ (${inquiry.requestedQty}).`
+      });
+    }
 
     const rawPrice = req.body.quotedUnitPriceUSD;
     if (!isValidTwoDecimalPositive(rawPrice)) {
       return res.status(400).json({ message: 'Đơn giá báo sỉ phải là số dương hợp lệ (tối đa 2 chữ số thập phân).' });
     }
     const quotedUnitPriceUSD = Number(Number(rawPrice).toFixed(2));
+    if (quotedUnitPriceUSD > Number(product.priceUSD)) {
+      return res.status(400).json({
+        message: `Đơn giá báo sỉ ($${quotedUnitPriceUSD.toFixed(2)}) không được cao hơn giá bán lẻ niêm yết ($${Number(product.priceUSD).toFixed(2)}).`
+      });
+    }
     const leadRaw = req.body.leadTimeDays === undefined || req.body.leadTimeDays === '' ? 10 : Number(req.body.leadTimeDays);
     if (!Number.isInteger(leadRaw) || leadRaw < 1 || leadRaw > 180) {
       return res.status(400).json({ message: 'Thời gian sản xuất phải từ 1 đến 180 ngày.' });

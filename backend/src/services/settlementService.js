@@ -15,6 +15,21 @@ export function fromCents(cents) {
   return Number((Math.round(cents) / 100).toFixed(2));
 }
 
+export function resolveDeliveredAtMs(order) {
+  if (order?.deliveredAt) {
+    const ms = new Date(order.deliveredAt).getTime();
+    if (Number.isFinite(ms)) return ms;
+  }
+  const tl = Array.isArray(order?.timeline) ? order.timeline : [];
+  for (let i = tl.length - 1; i >= 0; i -= 1) {
+    if (tl[i]?.status === 'delivered' && tl[i]?.timestamp) {
+      const ms = new Date(tl[i].timestamp).getTime();
+      if (Number.isFinite(ms)) return ms;
+    }
+  }
+  return null;
+}
+
 export function isValidTwoDecimalPositive(val) {
   const num = Number(val);
   if (!Number.isFinite(num) || num <= 0) return false;
@@ -134,12 +149,25 @@ export function computeOrderWorkshopSettlement(order, cumulativeRefundedCents = 
   let totalNetDeductionCents = 0;
 
   if (attribution && (attribution.hasCustomAttribution)) {
+    const orderGrossCents = sellerIds.reduce((sum, sid) => sum + bySellerGrossCents.get(sid), 0);
+    const discountCents = toCents(order.discountUSD || 0);
+    const shipCents = toCents(order.shippingFeeUSD || 0);
+    const merchDiscountCents = (discountCents > 0 && (shipCents === 0 || discountCents !== shipCents))
+      ? Math.min(orderGrossCents, discountCents)
+      : 0;
+    const merchPaidRatio = orderGrossCents > 0 && merchDiscountCents > 0
+      ? Math.max(0.01, (orderGrossCents - merchDiscountCents) / orderGrossCents)
+      : 1;
+
     const sellerMap = attribution.sellerAttributedCents || new Map();
     for (const sid of sellerIds) {
       const s = preRefundBySeller.get(sid);
       const rawGrossClaim = Math.max(0, Math.round(sellerMap.get(sid) || 0));
       if (rawGrossClaim <= 0) continue;
-      const sellerRatio = s.grossCents > 0 ? Math.min(1, rawGrossClaim / s.grossCents) : 0;
+      const effectiveGrossCents = Math.max(1, Math.round(s.grossCents * merchPaidRatio));
+      const sellerRatio = safeRefundedCents >= orderTotalCents
+        ? 1
+        : Math.min(1, rawGrossClaim / effectiveGrossCents);
       const directDeduction = Math.min(s.netBeforeRefundCents, Math.round(s.netBeforeRefundCents * sellerRatio));
       deductionBySeller.set(sid, directDeduction);
     }
@@ -274,7 +302,8 @@ function addClaimAttribution(target, claim, amountCents) {
       }
       const leftover = amountCents - assigned;
       if (leftover > 0) {
-        target.unattributedRefundCents += leftover;
+        // Excess shipping/duty refund on an item-scoped claim must never spill onto innocent workshops.
+        target.platformAbsorbedCents += leftover;
       }
       return;
     }
@@ -397,7 +426,7 @@ export async function computeSellerFinance(sellerId, { excludePayoutId = null, l
     ledgerTotal += 1;
 
     const isDelivered = o.status === 'delivered';
-    const deliveredRef = o.deliveredAt ? new Date(o.deliveredAt).getTime() : null;
+    const deliveredRef = resolveDeliveredAtMs(o);
     const holdMatured = !holdMs || !deliveredRef || (nowMs - deliveredRef >= holdMs);
     const isSettled = isDelivered && holdMatured;
     const fullyRefunded = orderRefundedCents >= toCents(o.totalUSD);
@@ -420,7 +449,8 @@ export async function computeSellerFinance(sellerId, { excludePayoutId = null, l
       if (w.refundedDeductionCents > 0) refundedOrdersCount += 1;
 
       if (sellerImpactedByDispute && w.netAfterRefundCents > 0) {
-        const directOpen = openInfo.sellerRequestedCents.get(sid) || 0;
+        const rawDirectOpen = openInfo.sellerRequestedCents.get(sid) || 0;
+        const directOpen = rawDirectOpen > 0 ? Math.min(rawDirectOpen, openInfo.requestedCents) : 0;
         const estimatedHold = directOpen > 0 && w.grossCents > 0
           ? Math.min(w.netAfterRefundCents, Math.round(w.netBeforeRefundCents * Math.min(1, directOpen / w.grossCents)))
           : Math.min(

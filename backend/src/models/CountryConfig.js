@@ -27,15 +27,15 @@ const countryConfigSchema = new mongoose.Schema(
     currency: { type: String, required: true, uppercase: true },
     currencySymbol: { type: String, required: true },
     timezone: { type: String, required: true },
-    deMinimisUSD: { type: Number, required: true },
-    vatRate: { type: Number, required: true }, // e.g., 0.19 = 19%
+    deMinimisUSD: { type: Number, required: true, min: 0, max: 100000 },
+    vatRate: { type: Number, required: true, min: 0, max: 1 }, // e.g., 0.19 = 19%
     dutyRatesByHs: {
       type: Map,
       of: Number,
       default: {}
     },
     shippingZone: { type: String, required: true },
-    freeShippingThresholdUSD: { type: Number, required: true },
+    freeShippingThresholdUSD: { type: Number, required: true, min: 0, max: 100000 },
     avgCustomsHours: { type: Number, required: true },
     carriers: { type: [carrierRateSchema], default: [] }
   },

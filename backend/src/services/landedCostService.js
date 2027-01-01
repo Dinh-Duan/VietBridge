@@ -1,6 +1,7 @@
 import CountryConfig from '../models/CountryConfig.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import User from '../models/User.js';
 import Voucher from '../models/Voucher.js';
 import WholesaleInquiry, {quoteExpiresAt} from '../models/WholesaleInquiry.js';
 import { getExchangeRates, convertFromUSD } from './exchangeRateService.js';
@@ -77,6 +78,12 @@ export async function calculateLandedCost({
   const products = await Product.find({ _id: { $in: productIds }, isActive: true });
   const productMap = new Map(products.map((p) => [String(p._id), p]));
 
+  const sellerIds = [...new Set(products.map((p) => String(p.sellerId)).filter(Boolean))];
+  const activeSellers = sellerIds.length
+    ? await User.find({ _id: { $in: sellerIds }, role: 'seller', isActive: true }).select('_id').lean()
+    : [];
+  const activeSellerSet = new Set(activeSellers.map((s) => String(s._id)));
+
   if (items.length === 0) {
     throw new Error('Cart is empty');
   }
@@ -91,8 +98,24 @@ export async function calculateLandedCost({
     if (!product) {
       throw new Error(`Product not found or inactive: ${reqItem.productId}`);
     }
+    if (!activeSellerSet.has(String(product.sellerId))) {
+      const err = new Error(`Workshop for ${product.name.en} is currently unavailable.`);
+      err.code = 'WORKSHOP_INACTIVE';
+      throw err;
+    }
     const qty = reqItem.qty;
-    if (qty > product.stock) throw new Error('Insufficient stock for ' + product.name.en + ' (' + product.stock + ')');
+    if (qty > product.stock) {
+      const err = new Error('Insufficient stock for ' + product.name.en + ' (' + product.stock + ')');
+      err.code = 'INSUFFICIENT_STOCK';
+      err.stockIssue = {
+        productId: String(product._id),
+        nameEn: product.name.en,
+        nameVi: product.name.vi,
+        requestedQty: qty,
+        availableStock: product.stock
+      };
+      throw err;
+    }
     const isInquiryProduct =
       acceptedInquiry && String(acceptedInquiry.productId) === String(product._id);
     const unitPriceUSD = isInquiryProduct
@@ -187,42 +210,68 @@ export async function calculateLandedCost({
   const vatTaxableBase = subtotalUSD + shippingFeeUSD + importDutyUSD;
   const vatUSD = Number((vatTaxableBase * country.vatRate).toFixed(2));
 
-  // Voucher check
+  // Voucher check (negotiated wholesale RFQ orders cannot stack promotional vouchers)
   let discountUSD = 0;
   let appliedVoucher = null;
+  let voucherRejectedReason = null;
   if (voucherCode && voucherCode.trim()) {
-    const v = await Voucher.findOne({
-      code: voucherCode.trim().toUpperCase(),
-      isActive: true,
-      expiresAt: { $gt: new Date() }
-    });
-    if (v && v.usedCount < v.maxUses) {
-      const countryOk =
-        !v.applicableCountries?.length || v.applicableCountries.includes(country.code);
-      const minOrderOk = subtotalUSD >= v.minOrderUSD;
-      if (countryOk && minOrderOk) {
-        if (v.discountType === 'percent') {
-          discountUSD = Number(((subtotalUSD * v.discountValue) / 100).toFixed(2));
-        } else if (v.discountType === 'fixed_usd') {
-          discountUSD = Math.min(subtotalUSD, Number(v.discountValue));
-        } else if (v.discountType === 'free_shipping') {
-          discountUSD = shippingFeeUSD;
+    if (acceptedInquiry) {
+      voucherRejectedReason = 'RFQ_NO_STACK';
+    } else {
+      const v = await Voucher.findOne({
+        code: voucherCode.trim().toUpperCase(),
+        isActive: true,
+        expiresAt: { $gt: new Date() }
+      });
+      if (!v) {
+        voucherRejectedReason = 'INVALID_OR_EXPIRED';
+      } else if (v.usedCount >= v.maxUses) {
+        voucherRejectedReason = 'EXHAUSTED';
+      } else {
+        let perUserLimitHit = false;
+        if (v.maxUsesPerUser > 0 && buyerId) {
+          const usedByBuyer = await Order.countDocuments({
+            userId: buyerId,
+            voucherCode: v.code,
+            status: { $ne: 'cancelled' }
+          });
+          if (usedByBuyer >= v.maxUsesPerUser) perUserLimitHit = true;
         }
-        appliedVoucher = {
-          code: v.code,
-          discountType: v.discountType,
-          discountValue: v.discountValue,
-          description: v.description
-        };
+        const countryOk =
+          !v.applicableCountries?.length || v.applicableCountries.includes(country.code);
+        const minOrderOk = subtotalUSD >= v.minOrderUSD;
+        if (perUserLimitHit) {
+          voucherRejectedReason = 'PER_USER_LIMIT';
+        } else if (!countryOk) {
+          voucherRejectedReason = 'COUNTRY_NOT_ELIGIBLE';
+        } else if (!minOrderOk) {
+          voucherRejectedReason = 'MIN_ORDER_NOT_MET';
+        } else {
+          if (v.discountType === 'percent') {
+            discountUSD = Math.min(subtotalUSD, Number(((subtotalUSD * v.discountValue) / 100).toFixed(2)));
+          } else if (v.discountType === 'fixed_usd') {
+            discountUSD = Math.min(subtotalUSD, Number(v.discountValue));
+          } else if (v.discountType === 'free_shipping') {
+            discountUSD = shippingFeeUSD;
+          }
+          appliedVoucher = {
+            code: v.code,
+            discountType: v.discountType,
+            discountValue: v.discountValue,
+            description: v.description
+          };
+        }
       }
     }
   }
 
   // If DAP, buyer pays duties/VAT to carrier at customs rather than upfront at checkout
   const dutiesCollectedNow = incoterms === 'DDP' ? importDutyUSD + vatUSD : 0;
-  const totalUSD = Number(
-    Math.max(1, subtotalUSD + shippingFeeUSD + dutiesCollectedNow - discountUSD).toFixed(2)
-  );
+  // Cap discount so subtotal + shipping + duties - discount === totalUSD cleanly (minimum $1.00 charge)
+  const preDiscountTotal = Number((subtotalUSD + shippingFeeUSD + dutiesCollectedNow).toFixed(2));
+  const maxDiscount = Math.max(0, Number((preDiscountTotal - 1).toFixed(2)));
+  discountUSD = Number(Math.min(discountUSD, maxDiscount).toFixed(2));
+  const totalUSD = Number(Math.max(1, preDiscountTotal - discountUSD).toFixed(2));
   const shippingToOrderRatio = Number((shippingFeeUSD / Math.max(1, subtotalUSD)).toFixed(4));
 
   // Multi-currency conversion
@@ -314,6 +363,7 @@ export async function calculateLandedCost({
       fxFetchedAt: fx.fetchedAt
     },
     appliedVoucher,
+    voucherRejectedReason,
     weightOptimizerSuggestions
   };
 }

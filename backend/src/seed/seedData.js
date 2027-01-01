@@ -546,7 +546,7 @@ export async function runSeed({ force = false } = {}) {
       originProvince: s.originProvince,
       preferredLang: 'vi',
       preferredCurrency: 'USD',
-      country: 'US',
+      country: 'VN',
       timezone: 'Asia/Ho_Chi_Minh'
     }))
   );
@@ -969,6 +969,7 @@ export async function runSeed({ force = false } = {}) {
       totalLocal,
       shippingToOrderRatio,
       status,
+      ...(status === 'delivered' && { deliveredAt }),
       ...(isCancelled && {
         cancelledAt: timeline.at(-1).timestamp,
         cancellation: {state:'completed', refundUSD: totalUSD, refundedAt: timeline.at(-1).timestamp}

@@ -208,6 +208,9 @@ export async function cancellationTransition(current, actor, body) {
     if (unrecalled.length > 0 && body.overrideUnrecalled === true) {
       skipRestockSellerIds = unrecalled;
     }
+  } else if (!buyer && !decline && mode === 'request' && Array.isArray(body.skipRestockSellerIds) && body.skipRestockSellerIds.length > 0) {
+    const readySet = new Set((current.readySellerIds || []).map(String));
+    skipRestockSellerIds = [...new Set(body.skipRestockSellerIds.map(String).filter((id) => readySet.has(id)))];
   }
 
   if (await ReturnRequest.exists({ orderId: current._id, status: { $in: ['pending', 'approved', 'refunded'] } })) {

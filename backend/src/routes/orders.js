@@ -160,6 +160,9 @@ router.post('/prepare-payment', requireAuth, requireRoles('customer'), async (re
       vietQr
     });
   } catch (err) {
+    if (err.code === 'INSUFFICIENT_STOCK') {
+      return res.status(400).json({ error: 'INSUFFICIENT_STOCK', message: err.message, stockIssue: err.stockIssue });
+    }
     res.status(400).json({ message: err.message });
   }
 });
@@ -248,6 +251,13 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       acceptedInquiryId,
       buyerId: req.user._id
     });
+
+    if (voucherCode && voucherCode.trim() && ['EXHAUSTED', 'PER_USER_LIMIT'].includes(quote.voucherRejectedReason)) {
+      return res.status(400).json({
+        error: 'VOUCHER_EXHAUSTED',
+        message: 'Mã ưu đãi đã hết lượt sử dụng. Vui lòng cập nhật lại đơn hàng.'
+      });
+    }
 
     const authoritativeTotal = quote.pricing.totalUSD;
 
@@ -363,7 +373,9 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       const affiliatePartner = await AffiliatePartner.findOne({ code: normalizedRef, isActive: true }).lean();
       if (affiliatePartner) {
         resolvedAffiliateCode = affiliatePartner.code;
-        affiliateCommissionUSD = Number((quote.pricing.subtotalUSD * affiliatePartner.commissionRate).toFixed(2));
+        const merchDiscountUSD = quote.appliedVoucher?.discountType === 'free_shipping' ? 0 : quote.pricing.discountUSD;
+        const commissionBaseUSD = Math.max(0, Number((quote.pricing.subtotalUSD - merchDiscountUSD).toFixed(2)));
+        affiliateCommissionUSD = Number((commissionBaseUSD * affiliatePartner.commissionRate).toFixed(2));
       }
     }
 
@@ -820,6 +832,8 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
           }
         });
 
+        const buyerUser = await User.findById(updated.userId).select('preferredLang').lean();
+        const buyerLang = buyerUser?.preferredLang === 'en' ? 'en' : 'vi';
         await createNotification({
           userId: updated.userId,
           type: 'order',
@@ -829,7 +843,7 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
           message: allReady
             ? `${workshopName} đã hoàn tất đóng gói và sẵn sàng bàn giao hãng vận chuyển.`
             : `${workshopName} đã bàn giao phần hàng của xưởng (${finalProgress.readyCount}/${finalProgress.totalWorkshops} xưởng hoàn tất).`,
-          link: `/vi/orders?order=${updated.orderNumber}`
+          link: `/${buyerLang}/orders?order=${updated.orderNumber}`
         });
 
         return res.json({

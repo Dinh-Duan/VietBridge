@@ -11,6 +11,7 @@ import {
   toCents,
   fromCents,
   isValidTwoDecimalPositive,
+  resolveDeliveredAtMs,
   withKeyLock
 } from '../services/settlementService.js';
 import { withOrderLifecycleLock } from '../services/orderLifecycle.js';
@@ -124,8 +125,9 @@ router.post('/', requireAuth, requireRoles('customer'), async (req, res) => {
         };
       }
 
-      if (order.status === 'delivered' && order.deliveredAt) {
-        const ageMs = Date.now() - new Date(order.deliveredAt).getTime();
+      const deliveredMs = resolveDeliveredAtMs(order);
+      if (order.status === 'delivered' && deliveredMs) {
+        const ageMs = Date.now() - deliveredMs;
         if (ageMs > RETURN_WINDOW_DAYS * 24 * 60 * 60 * 1000) {
           return {
             status: 400,
