@@ -282,6 +282,16 @@ export default function OrdersPage() {
 
   const handleConfirmDelivery = async () => {
     if (!selectedOrder) return;
+    const ok = await confirm({
+      tone: 'primary',
+      title: vi ? `Xác nhận đã nhận đơn ${selectedOrder.orderNumber}?` : `Confirm delivery for ${selectedOrder.orderNumber}?`,
+      message: vi
+        ? 'Xác nhận bạn đã nhận đủ kiện hàng. Đơn hàng sẽ hoàn tất để quyết toán cho xưởng và mở phần đánh giá sản phẩm (vẫn giữ quyền đổi trả trong 14 ngày nếu có lỗi).'
+        : 'Confirm that you have received your parcel. The order will be marked delivered, workshop settlement will proceed, and product reviews will open (14-day return protection still applies).',
+      confirmLabel: vi ? 'Đã nhận được hàng' : 'Confirm delivery',
+      cancelLabel: vi ? 'Để sau' : 'Not yet'
+    });
+    if (!ok) return;
     setConfirmingDelivery(true);
     try {
       await apiRequest(`/api/orders/${selectedOrder._id}/confirm-delivery`, { method: 'POST' });

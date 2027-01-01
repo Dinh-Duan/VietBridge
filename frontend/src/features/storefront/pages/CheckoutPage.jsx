@@ -1,12 +1,72 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, ChevronLeft, CreditCard, FileDown, Gift, Plus, QrCode, Truck, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronLeft, Copy, CreditCard, FileDown, Gift, Lock, Plus, QrCode, Truck, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
+import { useAuth } from '../../auth/AuthContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 import { cartItemKey, formatLocalAmount, quantityLimit } from '../cartPricing.js';
 import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
+
+function formatCardNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 19);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
+function detectCardBrand(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('4')) return 'Visa';
+  if (/^(5[1-5]|222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)/.test(digits)) return 'Mastercard';
+  if (/^3[47]/.test(digits)) return 'Amex';
+  if (/^35/.test(digits)) return 'JCB';
+  return '';
+}
+
+function formatCardExpiry(raw) {
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
+function validateCardInput(card, vi) {
+  const digits = String(card.number || '').replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19) {
+    return vi ? 'Vui lòng nhập số thẻ hợp lệ (13–19 chữ số).' : 'Please enter a valid card number (13–19 digits).';
+  }
+  const expMatch = /^(\d{2})\/(\d{2})$/.exec(String(card.expiry || '').trim());
+  if (!expMatch) {
+    return vi ? 'Vui lòng nhập ngày hết hạn theo định dạng MM/YY.' : 'Please enter expiration date in MM/YY format.';
+  }
+  const month = Number(expMatch[1]);
+  const year = 2000 + Number(expMatch[2]);
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+  if (month < 1 || month > 12 || year < currentYear || (year === currentYear && month < currentMonth)) {
+    return vi ? 'Thẻ đã hết hạn hoặc tháng/năm không hợp lệ.' : 'Card expiration date is invalid or expired.';
+  }
+  const cvc = String(card.cvc || '').replace(/\D/g, '');
+  if (cvc.length < 3 || cvc.length > 4) {
+    return vi ? 'Vui lòng nhập mã bảo mật CVC/CVV (3–4 chữ số).' : 'Please enter a valid 3–4 digit CVC/CVV.';
+  }
+  if (!String(card.holder || '').trim()) {
+    return vi ? 'Vui lòng nhập tên chủ thẻ.' : 'Please enter the cardholder name.';
+  }
+  return '';
+}
+
+function isSameAddress(a, b) {
+  if (!a || !b) return false;
+  return (
+    String(a.country || '') === String(b.country || '') &&
+    String(a.street || '').trim() === String(b.street || '').trim() &&
+    String(a.city || '').trim() === String(b.city || '').trim() &&
+    String(a.postalCode || '').trim() === String(b.postalCode || '').trim() &&
+    String(a.phone || '').trim() === String(b.phone || '').trim()
+  );
+}
 
 const addressFields = [
   ['fullName', 'Họ và tên', 'Full name', 'name', 'text'],
@@ -48,7 +108,8 @@ function voucherReasonMessage(reason, vi) {
 export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
   if (searchParams.has('completed')) {
-    return <CompletedReceipt orderNumber={searchParams.get('completed')} />;
+    const orderNumber = searchParams.get('completed');
+    return <CompletedReceipt key={orderNumber} orderNumber={orderNumber} />;
   }
   if (searchParams.has('buyNow')) {
     const slug = searchParams.get('buyNow');
@@ -64,36 +125,94 @@ export default function CheckoutPage() {
 }
 
 function CompletedReceipt({ orderNumber }) {
-  const { lang } = useStorefront();
+  const { lang, t } = useStorefront();
   const vi = lang === 'vi';
-  let cached = null;
-  try {
-    cached = JSON.parse(sessionStorage.getItem(`vb_last_order:${orderNumber}`) || 'null');
-  } catch {
-    cached = null;
-  }
+  const [cached, setCached] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(`vb_last_order:${orderNumber}`) || 'null');
+    } catch {
+      return null;
+    }
+  });
+  const [retryingDoc, setRetryingDoc] = useState(false);
+
   const order = cached?.order;
-  const docNumber = cached?.customsDocument?.docNumber || order?.documentNumber || '';
+  const docNumber =
+    cached?.customsDocument?.docNumber ||
+    (cached?.postCheckoutStatus?.documentStatus === 'ready' ? order?.documentNumber : '') ||
+    (!cached?.postCheckoutStatus && order?.documentNumber ? order.documentNumber : '');
+  const docPending = Boolean(order && !docNumber);
+
+  const retryCompletedDocuments = async () => {
+    if (!order?._id || retryingDoc) return;
+    setRetryingDoc(true);
+    try {
+      const refreshed = await apiRequest(`/api/orders/${order._id}/retry-post-actions`, { method: 'POST' });
+      const merged = { ...(cached || {}), ...refreshed };
+      setCached(merged);
+      try {
+        sessionStorage.setItem(`vb_last_order:${orderNumber}`, JSON.stringify(merged));
+      } catch {
+        // ignore storage quota errors
+      }
+    } catch {
+      // Keep pending state visible so buyer can retry again
+    } finally {
+      setRetryingDoc(false);
+    }
+  };
+
   return (
     <div className="shop-container max-w-2xl py-12 text-center space-y-5">
       <div className="shop-panel p-8 space-y-4">
-        <CheckCircle2 className="mx-auto text-emerald-600" size={44} />
+        <CheckCircle2 className="mx-auto text-emerald-600" size={44} aria-hidden="true" />
         <h1 className="shop-title text-3xl">{vi ? 'Đã đặt hàng thành công!' : 'Order confirmed!'}</h1>
-        <p className="font-mono text-sm font-bold text-[#1d3026]">{orderNumber}</p>
+        <p className="font-mono text-sm font-bold text-[#1d3026]">
+          {orderNumber}
+          {order?.destinationCountry ? ` · ${order.destinationCountry}` : ''}
+          {order?.carrierName ? ` · ${order.carrierName}` : ''}
+        </p>
         {order && (
           <p className="text-sm text-slate-600">
             {vi ? 'Tổng thanh toán:' : 'Total paid:'}{' '}
             <strong>{formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang)}</strong>
           </p>
         )}
+        {docPending && (
+          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-left text-sm text-amber-950 space-y-2">
+            <div className="font-bold">
+              {vi ? 'Đơn hàng đã được ghi nhận — Đang tạo chứng từ hải quan' : 'Order received — Generating customs documents'}
+            </div>
+            <p className="text-xs text-amber-900">
+              {vi
+                ? 'Bạn có thể theo dõi tình trạng chứng từ trong mục Đơn hàng hoặc tải lại trạng thái ngay bên dưới.'
+                : 'You can check document status in My Orders or refresh below.'}
+            </p>
+            <button
+              type="button"
+              disabled={retryingDoc}
+              onClick={retryCompletedDocuments}
+              className="shop-button-outline !py-1.5 text-xs"
+            >
+              {retryingDoc
+                ? (vi ? 'Đang kiểm tra lại…' : 'Checking status…')
+                : (vi ? 'Tải lại trạng thái chứng từ' : 'Refresh document status')}
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Link to={`/${lang}/orders?order=${encodeURIComponent(orderNumber)}`} className="shop-button">
             {vi ? 'Xem đơn hàng' : 'View order'}
           </Link>
           {docNumber && (
-            <a href={`/api/documents/${encodeURIComponent(docNumber)}/pdf`} className="shop-button-outline">
-              <FileDown size={16} /> {vi ? 'Tải chứng từ PDF' : 'Download PDF'}
-            </a>
+            <>
+              <a href={`/api/documents/${encodeURIComponent(docNumber)}/pdf`} className="shop-button-outline">
+                <FileDown size={16} /> {vi ? 'Tải chứng từ PDF' : 'Download PDF'}
+              </a>
+              <Link to={`/${lang}/verify/${encodeURIComponent(docNumber)}`} className="shop-button-outline">
+                {t.nav.verify}
+              </Link>
+            </>
           )}
           <Link to={`/${lang}/catalog`} className="shop-button-outline">
             {vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}
@@ -105,25 +224,34 @@ function CompletedReceipt({ orderNumber }) {
 }
 
 function InquiryCheckout({id}) {
-  const {user,lang,t} = useStorefront();
-  const [inquiry,setInquiry] = useState(null);
-  const [failed,setFailed] = useState(false);
+  const { user, lang, t } = useStorefront();
+  const { loading: authLoading } = useAuth();
+  const { search } = useLocation();
+  const [inquiry, setInquiry] = useState(null);
+  const [failed, setFailed] = useState(false);
   const vi = lang === 'vi';
   useEffect(() => {
-    if (!user) return;
+    if (authLoading || !user || user.role !== 'customer') return;
     const controller = new AbortController();
-    apiRequest('/api/inquiries/mine', {signal:controller.signal}).then(({inquiries}) => {
+    apiRequest('/api/inquiries/mine', { signal: controller.signal }).then(({ inquiries }) => {
       if (controller.signal.aborted) return;
-      const match = inquiries.find(i => i._id === id && i.status === 'accepted' && ['DDP','DAP'].includes(i.incoterms));
+      const match = inquiries.find(i => i._id === id && i.status === 'accepted' && ['DDP', 'DAP'].includes(i.incoterms));
       if (match) setInquiry(match);
       else setFailed(true);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [id,user?.id]);
-  if (!user || failed) return (
+  }, [id, user?.id, user?.role, authLoading]);
+  if (authLoading) return <p role="status" className="shop-container py-12">{t.common.loading}</p>;
+  if (!user) return (
+    <div className="shop-container py-12 text-center space-y-4">
+      <p className="text-sm text-slate-600">{vi ? 'Vui lòng đăng nhập tài khoản người mua để thanh toán báo giá sỉ.' : 'Please sign in to your buyer account to complete wholesale quote checkout.'}</p>
+      <Link className="shop-button" to={`/${lang}/auth`} state={{ from: `/${lang}/checkout${search}` }}>{vi ? 'Đăng nhập' : 'Sign in'}</Link>
+    </div>
+  );
+  if (user.role !== 'customer' || failed) return (
     <div className="shop-container py-12">
       <p role="alert">{vi ? 'Báo giá đã hết hạn, đã sử dụng hoặc không hợp lệ. Vui lòng kiểm tra mục Báo giá sỉ.' : 'This quote has expired, been redeemed, or is unavailable. Please check your Wholesale RFQs.'}</p>
-      <Link className="shop-button mt-4" to={'/'+lang+'/orders?tab=rfq'}>{vi ? 'Xem báo giá sỉ' : 'View wholesale quotes'}</Link>
+      <Link className="shop-button mt-4" to={'/' + lang + '/orders?tab=rfq'}>{vi ? 'Xem báo giá sỉ' : 'View wholesale quotes'}</Link>
     </div>
   );
   return inquiry ? <CheckoutForm inquiry={inquiry} /> : <p role="status" className="shop-container py-12">{t.common.loading}</p>;
@@ -191,16 +319,17 @@ function BuyNowCheckout({ slug, quantity, variantSku = '' }) {
 }
 
 function CheckoutForm({ buyNowItem, inquiry }) {
-  const { user, lang, t, country:market, setCountry, countries, currency, selectedCartItems, removeCartItems, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
+  const { user, lang, t, country: market, setCountry, countries, currency, cart, selectedCartItems, removeCartItems, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
   const navigate = useNavigate();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
   const { search } = useLocation();
+  const isBuyer = user?.role === 'customer';
   const isBuyNow = Boolean(buyNowItem);
   const acceptedInquiryId = inquiry?._id;
   const country = inquiry?.destinationCountry || market;
   const checkoutItems = inquiry ? [{
-    productId:inquiry.productId, qty:inquiry.requestedQty, name:{vi:inquiry.productName,en:inquiry.productName}
+    productId: inquiry.productId, qty: inquiry.requestedQty, name: { vi: inquiry.productName, en: inquiry.productName }
   }] : isBuyNow ? [buyNowItem] : selectedCartItems;
   const backPath = inquiry ? prefix + '/orders?tab=rfq' : isBuyNow ? `${prefix}/products/${encodeURIComponent(buyNowItem.slug)}` : `${prefix}/cart`;
   const backState = isBuyNow ? { quantity: buyNowItem.qty } : undefined;
@@ -215,6 +344,9 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   const [voucherCode, setVoucherCode] = useState(voucherInput);
   const [availableVouchers, setAvailableVouchers] = useState([]);
   const [provider, setProvider] = useState(preferences.provider === 'vietqr_dynamic' ? 'vietqr_dynamic' : 'stripe_sandbox');
+  const [cardForm, setCardForm] = useState({ number: '', expiry: '', cvc: '', holder: '' });
+  const [copiedField, setCopiedField] = useState('');
+  const [agreedTerms, setAgreedTerms] = useState(false);
   const [orderNote, setOrderNote] = useState('');
   const [giftWrap, setGiftWrap] = useState(false);
   const [giftMessage, setGiftMessage] = useState('');
@@ -222,31 +354,65 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   const [pricing, setPricing] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState('');
-  const [completed, setCompleted] = useState(null);
-  const [retryingDoc, setRetryingDoc] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const submitLock = useRef(false);
   const checkoutTracked = useRef(false);
   const completedRef = useRef(false);
+  const addressTouchedRef = useRef(false);
   const latestQuoteRef = useRef(null);
   const abandonMetaRef = useRef({ inquiry: Boolean(inquiry), isBuyNow, country, currency, sessionId, utm });
   abandonMetaRef.current = { inquiry: Boolean(inquiry), isBuyNow, country, currency, sessionId, utm };
   const idempotencyKeyRef = useRef(`idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-  const [address, setAddress] = useState(() => addressFor(country));
+
   function addressFor(code, source = defaultDeliveryAddress(user, code)) {
     return {
-      country:code, fullName:source?.fullName || user?.name || '', street:source?.street || '',
-      city:source?.city || '', postalCode:source?.postalCode || '', phone:source?.phone || ''
+      country: code,
+      fullName: source?.fullName || user?.name || '',
+      street: source?.street || '',
+      city: source?.city || '',
+      postalCode: source?.postalCode || '',
+      phone: source?.phone || ''
     };
   }
+  const [address, setAddress] = useState(() => addressFor(country));
+
   function selectAddress(src) {
     const code = src.country || user.country;
     if (!code || (inquiry && code !== country)) return;
+    addressTouchedRef.current = true;
+    setOrderError('');
     setAddress(addressFor(code, src));
     if (!inquiry && code !== country) setCountry(code);
   }
-  // Changing market from either header or checkout must discard incompatible fields.
-  if (address.country !== country) setAddress(addressFor(country));
+
+  useEffect(() => {
+    if (user?.name) {
+      setCardForm((prev) => (prev.holder ? prev : { ...prev, holder: user.name }));
+    }
+  }, [user?.name]);
+
+  const copyText = (field, value) => {
+    if (!value) return;
+    navigator.clipboard?.writeText(String(value)).catch(() => {});
+    setCopiedField(field);
+    window.setTimeout(() => setCopiedField((cur) => (cur === field ? '' : cur)), 1800);
+  };
+
+  // Sync address cleanly when destination market changes or when user profile hydrates on page load
+  useEffect(() => {
+    setAddress((prev) => {
+      if (prev.country !== country) {
+        addressTouchedRef.current = false;
+        return addressFor(country);
+      }
+      const isBlank = !prev.street && !prev.city && !prev.postalCode && !prev.phone;
+      if (!addressTouchedRef.current && isBlank && user) {
+        return addressFor(country);
+      }
+      return prev;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [country, user]);
 
   const request = JSON.stringify({
     items: checkoutItems.map(({ productId, variantSku, qty }) => ({ productId, ...(variantSku ? { variantSku } : {}), qty })),
@@ -258,41 +424,37 @@ function CheckoutForm({ buyNowItem, inquiry }) {
     provider,
     ...(acceptedInquiryId ? { acceptedInquiryId } : {})
   });
-  const userId = user?.id;
-  const requestKey = JSON.stringify([userId || null, request, attempt]);
+  const buyerId = isBuyer ? user.id : null;
+  const requestKey = JSON.stringify([buyerId, request, attempt]);
   const currentPricing = pricing?.key === requestKey ? pricing : null;
   const quote = currentPricing?.quote;
   const stockIssue = currentPricing?.stockIssue || quote?.items.find((item) => item.qty > item.stock);
 
   useEffect(() => {
     if (inquiry) return;
-    if (completed) {
-      sessionStorage.removeItem('vb_checkout_preferences');
-      return;
-    }
     sessionStorage.setItem('vb_checkout_preferences', JSON.stringify({ carrierCode, incoterms, voucherCode, provider }));
-  }, [inquiry, carrierCode, incoterms, voucherCode, provider, completed]);
+  }, [inquiry, carrierCode, incoterms, voucherCode, provider]);
 
   useEffect(() => {
-    if (completed || checkoutItems.length === 0) return;
+    if (checkoutItems.length === 0) return;
     const controller = new AbortController();
-    const path = userId ? '/api/orders/prepare-payment' : '/api/pricing/estimate';
+    const path = buyerId ? '/api/orders/prepare-payment' : '/api/pricing/estimate';
     apiRequest(path, { method: 'POST', body: request, signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setPricing({ key: requestKey, quote: userId ? data.quote : data, payment: userId ? data : null });
+        if (!controller.signal.aborted) setPricing({ key: requestKey, quote: buyerId ? data.quote : data, payment: buyerId ? data : null });
       })
       .catch((err) => {
         if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message, stockIssue: err.data?.stockIssue || null });
       });
     return () => controller.abort();
-  }, [completed, checkoutItems.length, request, requestKey, userId]);
+  }, [checkoutItems.length, request, requestKey, buyerId]);
 
   useEffect(() => {
-    completedRef.current = Boolean(completed);
     latestQuoteRef.current = quote || null;
-  }, [completed, quote]);
+  }, [quote]);
 
   useEffect(() => {
+    setOrderError('');
     idempotencyKeyRef.current = `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }, [request]);
 
@@ -300,7 +462,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
     apiRequest('/api/pricing/vouchers')
       .then((d) => setAvailableVouchers(d.vouchers || []))
       .catch(() => {});
-  }, []);
+  }, [buyerId]);
 
   useEffect(() => {
     if (!quote || checkoutTracked.current) return;
@@ -357,6 +519,21 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       setOrderError(vi ? 'Vui lòng điền đầy đủ thông tin nhận hàng.' : 'Please fill in all delivery details.');
       return;
     }
+    if (provider === 'stripe_sandbox') {
+      const cardErr = validateCardInput(cardForm, vi);
+      if (cardErr) {
+        setOrderError(cardErr);
+        return;
+      }
+    }
+    if (!agreedTerms) {
+      setOrderError(
+        vi
+          ? 'Vui lòng xác nhận thông tin đơn hàng và đồng ý điều kiện giao dịch trước khi đặt hàng.'
+          : 'Please review the order details and accept the purchase terms before placing your order.'
+      );
+      return;
+    }
     submitLock.current = true;
     setSubmitting(true);
     setOrderError('');
@@ -392,8 +569,11 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       } catch {
         // ignore storage quota errors
       }
-      setCompleted(response);
-      if (!isBuyNow && !inquiry) removeCartItems(checkoutItems.map((i) => i.productId));
+      // Mark completed synchronously BEFORE unmount so cleanup never emits a false cart_abandoned event
+      completedRef.current = true;
+      if (!isBuyNow && !inquiry) {
+        removeCartItems(checkoutItems.map((i) => ({ productId: i.productId, variantSku: i.variantSku || '' })));
+      }
       // Replace URL with ?completed=... so F5 / Back never risks duplicate Buy Now orders
       navigate(`${prefix}/checkout?completed=${encodeURIComponent(response.order.orderNumber)}`, { replace: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -402,6 +582,9 @@ function CheckoutForm({ buyNowItem, inquiry }) {
         setAttempt((value) => value + 1);
         setOrderError(vi ? 'Hãy kiểm tra tổng tiền đã cập nhật rồi đặt hàng lại.' : 'Review the refreshed total, then try placing your order again.');
       } else {
+        if (err.code === 'INSUFFICIENT_STOCK' || err.code === 'VOUCHER_EXHAUSTED') {
+          setAttempt((value) => value + 1);
+        }
         setOrderError(err.message);
       }
     } finally {
@@ -409,69 +592,6 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       submitLock.current = false;
     }
   };
-
-  const retryCompletedDocuments = async () => {
-    if (!completed?.order?._id || retryingDoc) return;
-    setRetryingDoc(true);
-    try {
-      const refreshed = await apiRequest(`/api/orders/${completed.order._id}/retry-post-actions`, { method: 'POST' });
-      setCompleted((prev) => ({
-        ...(prev || {}),
-        ...refreshed
-      }));
-    } catch {
-      // Keep pending state visible so buyer can retry again
-    } finally {
-      setRetryingDoc(false);
-    }
-  };
-
-  if (completed) {
-    const { order, customsDocument, postCheckoutStatus } = completed;
-    const docNumber = customsDocument?.docNumber || (postCheckoutStatus?.documentStatus === 'ready' ? order.documentNumber : '');
-    const docPending = !docNumber;
-    return (
-      <div className="shop-container py-10">
-        <section className="shop-panel mx-auto max-w-2xl p-6 sm:p-10">
-          <CheckCircle2 size={36} className="mb-4 text-brand-700" aria-hidden="true" />
-          <h1 className="shop-title text-4xl">{vi ? 'Đặt hàng thành công' : 'Order placed'}</h1>
-          <p className="mt-3 text-sm text-slate-600">{order.orderNumber} · {order.destinationCountry} · {order.carrierName}</p>
-          <p className="mt-4 text-lg font-bold">{formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang)}</p>
-          {docPending && (
-            <div role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950 space-y-2">
-              <div className="font-bold">
-                {vi ? 'Đơn hàng đã được ghi nhận — Đang tạo chứng từ hải quan' : 'Order received — Generating customs documents'}
-              </div>
-              <p className="text-xs text-amber-900">
-                {vi
-                  ? 'Bạn có thể theo dõi tình trạng chứng từ trong mục Đơn hàng.'
-                  : 'You can check the status of your documents in My Orders.'}
-              </p>
-              <button
-                type="button"
-                disabled={retryingDoc}
-                onClick={retryCompletedDocuments}
-                className="shop-button-outline !py-1.5 text-xs"
-              >
-                {retryingDoc
-                  ? (vi ? 'Đang kiểm tra lại…' : 'Checking status…')
-                  : (vi ? 'Tải lại trạng thái chứng từ' : 'Refresh document status')}
-              </button>
-            </div>
-          )}
-          <div className="mt-6 flex flex-wrap gap-2">
-            <Link to={`${prefix}/orders?order=${encodeURIComponent(order.orderNumber)}`} className="shop-button">{vi ? 'Theo dõi đơn' : 'Track order'}</Link>
-            {docNumber && (
-              <>
-                <a href={`/api/documents/${docNumber}/pdf`} className="shop-button-outline"><FileDown size={16} /> {vi ? 'Tải chứng từ' : 'Download documents'}</a>
-                <Link to={`${prefix}/verify/${docNumber}`} className="shop-button-outline">{t.nav.verify}</Link>
-              </>
-            )}
-          </div>
-        </section>
-      </div>
-    );
-  }
 
   if (!checkoutItems.length) {
     return (
@@ -488,7 +608,6 @@ function CheckoutForm({ buyNowItem, inquiry }) {
     );
   }
 
-  const voucherRejected = voucherCode && quote && !quote.appliedVoucher;
   const qr = currentPricing?.payment?.vietQr;
   const quotePrice = (amountUSD) => formatLocalAmount(amountUSD * quote.pricing.exchangeRate, quote.pricing.currency, lang);
   const summary = quote && [
@@ -515,29 +634,55 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="space-y-5">
           <form id="delivery-form" onSubmit={placeOrder} className="shop-panel space-y-4 p-5 sm:p-6">
-            <h2 className="text-lg font-bold">{vi ? 'Địa chỉ giao hàng' : 'Delivery address'}</h2>
-            {user && (user.savedAddresses?.length > 0 || user.shippingAddress?.street) && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">{vi ? 'Địa chỉ giao hàng' : 'Delivery address'}</h2>
+              {isBuyer && (
+                <Link to={`${prefix}/profile`} className="text-xs font-semibold text-brand-800 hover:underline">
+                  {vi ? 'Quản lý sổ địa chỉ' : 'Manage address book'}
+                </Link>
+              )}
+            </div>
+            {isBuyer && (user.savedAddresses?.length > 0 || user.shippingAddress?.street) && (
               <div className="flex flex-wrap gap-2 text-xs">
-                {user.savedAddresses?.length > 0 ? user.savedAddresses.map((addr, idx) => (
-                  <button
-                    key={addr._id || idx}
-                    type="button"
-                    disabled={submitting || Boolean(inquiry && addr.country !== country)}
-                    onClick={() => selectAddress(addr)}
-                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {addr.label || (vi ? 'Địa chỉ' : 'Address')} · {addr.city} ({addr.country})
-                  </button>
-                )) : (
-                  <button
-                    type="button"
-                    disabled={submitting || Boolean(inquiry && (user.shippingAddress.country || user.country) !== country)}
-                    onClick={() => selectAddress(user.shippingAddress)}
-                    className="rounded-full border border-[#cbd2c8] bg-[#f4f7f1] px-3 py-1 font-semibold text-[#1d3026] hover:border-brand-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {vi ? 'Địa chỉ hồ sơ' : 'Profile address'} · {user.shippingAddress.city} ({user.shippingAddress.country || user.country})
-                  </button>
-                )}
+                {user.savedAddresses?.length > 0 ? user.savedAddresses.map((addr, idx) => {
+                  const selected = isSameAddress(addr, address);
+                  return (
+                    <button
+                      key={addr._id || idx}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={submitting || Boolean(inquiry && addr.country !== country)}
+                      onClick={() => selectAddress(addr)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                        selected
+                          ? 'border-[#234332] bg-[#234332] text-white'
+                          : 'border-[#cbd2c8] bg-[#f4f7f1] text-[#1d3026] hover:border-brand-700'
+                      }`}
+                    >
+                      {selected && <Check size={12} aria-hidden="true" />}
+                      {addr.label || (vi ? 'Địa chỉ' : 'Address')} · {addr.city} ({addr.country})
+                    </button>
+                  );
+                }) : (() => {
+                  const profileAddr = { ...user.shippingAddress, country: user.shippingAddress.country || user.country };
+                  const selected = isSameAddress(profileAddr, address);
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={submitting || Boolean(inquiry && profileAddr.country !== country)}
+                      onClick={() => selectAddress(profileAddr)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                        selected
+                          ? 'border-[#234332] bg-[#234332] text-white'
+                          : 'border-[#cbd2c8] bg-[#f4f7f1] text-[#1d3026] hover:border-brand-700'
+                      }`}
+                    >
+                      {selected && <Check size={12} aria-hidden="true" />}
+                      {vi ? 'Địa chỉ hồ sơ' : 'Profile address'} · {profileAddr.city} ({profileAddr.country})
+                    </button>
+                  );
+                })()}
               </div>
             )}
             {!user && <p className="text-sm text-slate-600">{vi ? 'Đăng nhập để nhập địa chỉ. Bạn vẫn có thể xem trước phí giao hàng.' : 'Sign in to enter your address. You can still preview delivery costs.'}</p>}
@@ -559,8 +704,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
               {addressFields.map(([key, labelVi, labelEn, autocomplete, type]) => (
                 <label key={key} className={`space-y-1 text-sm font-semibold ${key === 'street' ? 'sm:col-span-2' : ''}`}>
                   <span>{vi ? labelVi : labelEn}</span>
-                  <input required disabled={!user} type={type} name={key} value={address[key]} autoComplete={autocomplete}
-                    onChange={(e) => setAddress((value) => ({ ...value, [key]: e.target.value }))} className="shop-field" />
+                  <input required disabled={!isBuyer} type={type} name={key} value={address[key]} autoComplete={autocomplete}
+                    onChange={(e) => { addressTouchedRef.current = true; setOrderError(''); setAddress((value) => ({ ...value, [key]: e.target.value })); }} className="shop-field" />
                 </label>
               ))}
             </fieldset>
@@ -692,11 +837,23 @@ function CheckoutForm({ buyNowItem, inquiry }) {
             </div>
             {(() => {
               const subtotal = Number(quote?.pricing?.subtotalUSD || 0);
-              const eligible = availableVouchers.filter(
-                (v) =>
-                  (!v.applicableCountries?.length || v.applicableCountries.includes(country)) &&
-                  (!v.minOrderUSD || subtotal >= v.minOrderUSD)
-              );
+              const shippingFee = Number(quote?.pricing?.shippingFeeUSD ?? 1);
+              const sellerSubtotals = new Map();
+              for (const it of quote?.items || []) {
+                const sid = String(it.sellerId || '');
+                if (sid) sellerSubtotals.set(sid, (sellerSubtotals.get(sid) || 0) + Number(it.lineTotalUSD || 0));
+              }
+              const eligible = availableVouchers.filter((v) => {
+                if (v.applicableCountries?.length && !v.applicableCountries.includes(country)) return false;
+                if (v.discountType === 'free_shipping' && quote && shippingFee <= 0) return false;
+                if (v.sellerId) {
+                  const shopSub = sellerSubtotals.get(String(v.sellerId)) || 0;
+                  if (shopSub <= 0 || (v.minOrderUSD && shopSub < v.minOrderUSD)) return false;
+                } else if (v.minOrderUSD && subtotal < v.minOrderUSD) {
+                  return false;
+                }
+                return true;
+              });
               if (eligible.length === 0) return null;
               return (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -789,15 +946,101 @@ function CheckoutForm({ buyNowItem, inquiry }) {
             <Link to={`${prefix}/auth`} state={{ from: `${prefix}/checkout${search}` }} className="shop-button w-full">
               {vi ? 'Đăng nhập để đặt hàng' : 'Sign in to order'}
             </Link>
+          ) : !isBuyer ? (
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              {vi
+                ? 'Bạn đang đăng nhập bằng tài khoản quản trị/đối tác. Vui lòng dùng tài khoản người mua để đặt hàng.'
+                : 'You are signed in with a portal account. Please switch to a buyer account to place an order.'}
+            </p>
           ) : (
             <div className="space-y-3 border-t border-[#e3e4d9] pt-3">
               <h3 className="text-sm font-bold">{vi ? 'Phương thức thanh toán' : 'Payment method'}</h3>
               <div className="grid grid-cols-2 gap-2">
-                {[['stripe_sandbox', CreditCard, vi ? 'Thẻ' : 'Card'], ['vietqr_dynamic', QrCode, 'VietQR']].map(([value, Icon, label]) => (
-                  <button key={value} type="button" disabled={submitting} aria-pressed={provider === value} onClick={() => setProvider(value)}
+                {[['stripe_sandbox', CreditCard, vi ? 'Thẻ quốc tế' : 'Card'], ['vietqr_dynamic', QrCode, 'VietQR']].map(([value, Icon, label]) => (
+                  <button key={value} type="button" disabled={submitting} aria-pressed={provider === value} onClick={() => { setOrderError(''); setProvider(value); }}
                     className={`flex items-center justify-center gap-2 rounded-lg border p-2 text-xs font-bold ${provider === value ? 'border-brand-700 bg-[#edf2ea]' : 'border-[#e3e4d9]'}`}><Icon size={16} />{label}</button>
                 ))}
               </div>
+              {provider === 'stripe_sandbox' && (
+                <div className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1d3026]">{vi ? 'Thông tin thẻ thanh toán' : 'Card details'}</span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {detectCardBrand(cardForm.number) || 'Visa · Mastercard · JCB'}
+                    </span>
+                  </div>
+                  <div>
+                    <label htmlFor="card-number" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      {vi ? 'Số thẻ' : 'Card number'}
+                    </label>
+                    <input
+                      id="card-number"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="cc-number"
+                      disabled={submitting}
+                      value={cardForm.number}
+                      onChange={(e) => { setOrderError(''); setCardForm((f) => ({ ...f, number: formatCardNumber(e.target.value) })); }}
+                      placeholder="4242 4242 4242 4242"
+                      className="shop-field !min-h-9 !bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="card-expiry" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        {vi ? 'Ngày hết hạn' : 'Expiry'}
+                      </label>
+                      <input
+                        id="card-expiry"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="cc-exp"
+                        disabled={submitting}
+                        value={cardForm.expiry}
+                        onChange={(e) => { setOrderError(''); setCardForm((f) => ({ ...f, expiry: formatCardExpiry(e.target.value) })); }}
+                        placeholder="MM/YY"
+                        className="shop-field !min-h-9 !bg-white font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="card-cvc" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        CVC / CVV
+                      </label>
+                      <input
+                        id="card-cvc"
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="cc-csc"
+                        maxLength={4}
+                        disabled={submitting}
+                        value={cardForm.cvc}
+                        onChange={(e) => { setOrderError(''); setCardForm((f) => ({ ...f, cvc: e.target.value.replace(/\D/g, '').slice(0, 4) })); }}
+                        placeholder="123"
+                        className="shop-field !min-h-9 !bg-white font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="card-holder" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      {vi ? 'Tên in trên thẻ' : 'Cardholder name'}
+                    </label>
+                    <input
+                      id="card-holder"
+                      type="text"
+                      autoComplete="cc-name"
+                      disabled={submitting}
+                      value={cardForm.holder}
+                      onChange={(e) => { setOrderError(''); setCardForm((f) => ({ ...f, holder: e.target.value })); }}
+                      placeholder={vi ? 'VD: NGUYEN VAN A' : 'e.g. EMILY CARTER'}
+                      className="shop-field !min-h-9 !bg-white text-xs"
+                    />
+                  </div>
+                  <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <Lock size={12} className="shrink-0 text-brand-700" aria-hidden="true" />
+                    {vi ? 'Giao dịch được bảo vệ mã hóa và không lưu số thẻ của bạn.' : 'Encrypted checkout — card numbers are never stored.'}
+                  </p>
+                </div>
+              )}
               {provider === 'vietqr_dynamic' && qr && (
                 <div className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs space-y-1.5">
                   <div className="font-semibold text-[#1d3026]">
@@ -807,21 +1050,67 @@ function CheckoutForm({ buyNowItem, inquiry }) {
                     <span className="text-slate-500">{vi ? 'Số tiền VND:' : 'Amount (VND):'}</span>
                     <strong className="font-mono text-emerald-800">{Number(qr.amountVND || 0).toLocaleString('vi-VN')}₫</strong>
                   </div>
-                  <div className="flex justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500">{vi ? 'Ngân hàng / STK:' : 'Bank / Acc:'}</span>
-                    <span className="font-mono">{qr.bankId} · {qr.accountNo}</span>
+                    <span className="inline-flex items-center gap-1.5 font-mono">
+                      {qr.bankId} · {qr.accountNo}
+                      <button
+                        type="button"
+                        onClick={() => copyText('acc', qr.accountNo)}
+                        aria-label={vi ? 'Sao chép số tài khoản' : 'Copy account number'}
+                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-sans font-semibold text-brand-800 hover:bg-[#e7ecdf]"
+                      >
+                        {copiedField === 'acc' ? <Check size={12} /> : <Copy size={12} />}
+                      </button>
+                    </span>
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-500">{vi ? 'Chủ TK:' : 'Account:'}</span>
                     <span>{qr.accountName}</span>
                   </div>
-                  <div className="flex justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500">{vi ? 'Nội dung CK:' : 'Transfer memo:'}</span>
-                    <strong className="font-mono">{qr.transferContent || qr.orderRef}</strong>
+                    <span className="inline-flex items-center gap-1.5">
+                      <strong className="font-mono">{qr.transferContent || qr.orderRef}</strong>
+                      <button
+                        type="button"
+                        onClick={() => copyText('memo', qr.transferContent || qr.orderRef)}
+                        aria-label={vi ? 'Sao chép nội dung chuyển khoản' : 'Copy transfer memo'}
+                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-sans font-semibold text-brand-800 hover:bg-[#e7ecdf]"
+                      >
+                        {copiedField === 'memo' ? <Check size={12} /> : <Copy size={12} />}
+                      </button>
+                    </span>
                   </div>
                   <img src={qr.qrImageUrl} alt={vi ? 'Mã thanh toán VietQR' : 'VietQR payment code'} className="mx-auto mt-2 h-36 w-36 rounded bg-white p-1 object-contain" />
                 </div>
               )}
+              <label className="flex items-start gap-2 text-xs text-slate-700 leading-relaxed cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={agreedTerms}
+                  disabled={submitting}
+                  onChange={(e) => { setOrderError(''); setAgreedTerms(e.target.checked); }}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#234c38]"
+                />
+                <span>
+                  {vi ? (
+                    <>
+                      Tôi đã kiểm tra thông tin đơn hàng, điều kiện thuế ({incoterms}) và đồng ý{' '}
+                      <Link to={`${prefix}/protection`} target="_blank" rel="noreferrer" className="font-semibold text-brand-800 underline">
+                        Chính sách bảo vệ người mua
+                      </Link>.
+                    </>
+                  ) : (
+                    <>
+                      I have reviewed the order details, duty terms ({incoterms}), and agree to the{' '}
+                      <Link to={`${prefix}/protection`} target="_blank" rel="noreferrer" className="font-semibold text-brand-800 underline">
+                        Buyer Protection Policy
+                      </Link>.
+                    </>
+                  )}
+                </span>
+              </label>
               {orderError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{orderError}</p>}
               <button type="submit" form="delivery-form" disabled={submitting || !currentPricing?.payment || Boolean(stockIssue)} className="shop-button w-full">
                 {submitting ? (vi ? 'Đang đặt hàng…' : 'Placing order…') : !currentPricing ? (vi ? 'Đang tính phí…' : 'Calculating…') : (vi ? 'Đặt hàng' : 'Place order')}
