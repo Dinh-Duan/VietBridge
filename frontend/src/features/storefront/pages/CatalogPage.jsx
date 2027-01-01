@@ -8,7 +8,7 @@ import ProductCard from '../components/ProductCard.jsx';
 const categories = ['handicrafts', 'ceramics', 'coffee_tea', 'silk_textiles'];
 
 export default function CatalogPage() {
-  const { lang, t, currency, trackEvent, syncSeoHead } = useStorefront();
+  const { lang, t, currency, fx, trackEvent, syncSeoHead } = useStorefront();
   const [params, setParams] = useSearchParams();
   const query = params.toString();
   const category = categories.includes(params.get('category')) ? params.get('category') : '';
@@ -20,12 +20,41 @@ export default function CatalogPage() {
   const maxPrice = params.get('maxPrice') || '';
   const inStock = params.get('inStock') === 'true';
   const [term, setTerm] = useState(search);
+  const [minPriceDraft, setMinPriceDraft] = useState(minPrice);
+  const [maxPriceDraft, setMaxPriceDraft] = useState(maxPrice);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const vi = lang === 'vi';
+  const rate = Number(fx?.rates?.[currency] || 1);
 
   useEffect(() => setTerm(search), [search]);
+  useEffect(() => {
+    setMinPriceDraft(minPrice ? String(Math.round(Number(minPrice) * rate * 100) / 100) : '');
+    setMaxPriceDraft(maxPrice ? String(Math.round(Number(maxPrice) * rate * 100) / 100) : '');
+  }, [minPrice, maxPrice, rate]);
+
+  // Debounce price range inputs & convert from display currency to base USD for API filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const toUsd = (raw) => {
+        if (raw === '' || raw === null || raw === undefined) return '';
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < 0) return '';
+        return String(Number((n / (rate || 1)).toFixed(2)));
+      };
+      const nextMin = toUsd(minPriceDraft);
+      const nextMax = toUsd(maxPriceDraft);
+      if (nextMin !== minPrice || nextMax !== maxPrice) {
+        const next = new URLSearchParams(query);
+        next.delete('page');
+        if (nextMin) next.set('minPrice', nextMin); else next.delete('minPrice');
+        if (nextMax) next.set('maxPrice', nextMax); else next.delete('maxPrice');
+        setParams(next, { replace: true });
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [minPriceDraft, maxPriceDraft, rate, minPrice, maxPrice, query, setParams]);
 
   useEffect(() => {
     syncSeoHead({ title: `${vi ? 'Sản phẩm Việt' : 'Shop Vietnamese products'} | VietBridge Export` });
@@ -98,18 +127,16 @@ export default function CatalogPage() {
             <option value="4.5">★ 4.5+</option>
             <option value="4">★ 4.0+</option>
           </select>
-          <input type="number" min="0" aria-label={vi ? 'Giá tối thiểu (USD)' : 'Minimum price in USD'} placeholder={vi ? 'Giá từ (USD)' : 'Min USD'} value={minPrice} onChange={(e) => update({ minPrice: e.target.value })} className="shop-field !min-h-9" />
-          <input type="number" min="0" aria-label={vi ? 'Giá tối đa (USD)' : 'Maximum price in USD'} placeholder={vi ? 'Giá đến (USD)' : 'Max USD'} value={maxPrice} onChange={(e) => update({ maxPrice: e.target.value })} className="shop-field !min-h-9" />
+          <input type="number" min="0" aria-label={vi ? `Giá tối thiểu (${currency})` : `Minimum price (${currency})`} placeholder={vi ? `Giá từ (${currency})` : `Min (${currency})`} value={minPriceDraft} onChange={(e) => setMinPriceDraft(e.target.value)} className="shop-field !min-h-9" />
+          <input type="number" min="0" aria-label={vi ? `Giá tối đa (${currency})` : `Maximum price (${currency})`} placeholder={vi ? `Giá đến (${currency})` : `Max (${currency})`} value={maxPriceDraft} onChange={(e) => setMaxPriceDraft(e.target.value)} className="shop-field !min-h-9" />
           <label className="col-span-2 sm:col-span-1 inline-flex items-center gap-2 font-semibold text-slate-700 px-1">
             <input type="checkbox" checked={inStock} onChange={(e) => update({ inStock: e.target.checked ? 'true' : '' })} className="h-4 w-4 accent-[#234c38]" />
             {vi ? 'Chỉ còn hàng' : 'In stock only'}
           </label>
         </div>
-        {currency !== 'USD' && (
-          <p className="text-[11px] text-slate-500">
-            {vi
-              ? `Lưu ý: Bộ lọc khoảng giá tính theo USD gốc (đang hiển thị giá theo ${currency}).`
-              : `Note: Price range filter uses base USD pricing (displaying prices in ${currency}).`}
+        {minPriceDraft !== '' && maxPriceDraft !== '' && Number(minPriceDraft) > Number(maxPriceDraft) && (
+          <p role="alert" className="text-xs font-medium text-amber-800">
+            {vi ? 'Giá tối thiểu đang lớn hơn giá tối đa.' : 'Minimum price is greater than maximum price.'}
           </p>
         )}
       </div>

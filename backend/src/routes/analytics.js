@@ -79,12 +79,55 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
     if (categoryFilter) orderMatchAll['items.category'] = categoryFilter;
     if (utmFilter) orderMatchAll['utm.source'] = utmFilter;
 
-    const orderMatchValid = { ...orderMatchAll, status: { $nin: ['cancelled', 'lost'] } };
+    const orderMatchValid = { ...orderMatchAll, status: { $nin: ['pending_payment', 'cancelled', 'lost'] } };
 
     // World map always keeps all countries (respecting days/category/utm) so clicking any country cross-filters cleanly
-    const worldMapMatch = { createdAt: { $gte: since }, status: { $nin: ['cancelled', 'lost'] } };
+    const worldMapMatch = { createdAt: { $gte: since }, status: { $nin: ['pending_payment', 'cancelled', 'lost'] } };
     if (categoryFilter) worldMapMatch['items.category'] = categoryFilter;
     if (utmFilter) worldMapMatch['utm.source'] = utmFilter;
+
+    // When filtering by category, attribute only the matching category's share of order net revenue.
+    const effectiveNetRevenue = categoryFilter
+      ? [
+          ...netRevenue,
+          {
+            $set: {
+              _catMatchSubtotal: {
+                $sum: {
+                  $map: {
+                    input: {
+                      $filter: {
+                        input: '$items',
+                        as: 'it',
+                        cond: { $eq: ['$$it.category', categoryFilter] }
+                      }
+                    },
+                    as: 'm',
+                    in: { $ifNull: ['$$m.lineTotalUSD', 0] }
+                  }
+                }
+              }
+            }
+          },
+          {
+            $set: {
+              _catShare: {
+                $cond: [
+                  { $gt: ['$subtotalUSD', 0] },
+                  { $min: [1, { $divide: ['$_catMatchSubtotal', '$subtotalUSD'] }] },
+                  1
+                ]
+              }
+            }
+          },
+          {
+            $set: {
+              netUSD: { $multiply: ['$netUSD', '$_catShare'] },
+              netLocal: { $multiply: ['$netLocal', '$_catShare'] }
+            }
+          }
+        ]
+      : netRevenue;
 
     // Event log match for funnel & UTM counts
     const eventMatch = { createdAt: { $gte: since }, isSuspiciousBot: { $ne: true } };
@@ -120,7 +163,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       getExchangeRates(),
       Order.aggregate([
         { $match: orderMatchValid },
-        ...netRevenue,
+        ...effectiveNetRevenue,
         {
           $group: {
             _id: null,
@@ -135,7 +178,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       ]),
       Order.aggregate([
         { $match: worldMapMatch },
-        ...netRevenue,
+        ...effectiveNetRevenue,
         {
           $group: {
             _id: '$destinationCountry',
@@ -148,7 +191,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
       ]),
       Order.aggregate([
         { $match: orderMatchValid },
-        ...netRevenue,
+        ...effectiveNetRevenue,
         {
           $group: {
             _id: {
@@ -335,7 +378,7 @@ router.get('/dashboard', requireAuth, requireRoles('admin'), async (req, res) =>
         currency: c.currency,
         currencySymbol: c.currencySymbol,
         revenueUSD: revUSD,
-        revenueLocal: Number((row?.revenueLocal || revUSD * rate).toFixed(c.currency === 'JPY' || c.currency === 'KRW' ? 0 : 2)),
+        revenueLocal: Number((revUSD * rate).toFixed(['JPY', 'KRW', 'VND'].includes(c.currency) ? 0 : 2)),
         orders: row?.orders || 0,
         avgCustomsHours: actualCustoms ?? estCustoms,
         actualCustomsHours: actualCustoms,
@@ -525,7 +568,7 @@ router.get('/drilldown', requireAuth, requireRoles('admin'), async (req, res) =>
   try {
     const days = Math.min(365, Math.max(7, Number(req.query.days) || 180));
     const since = new Date(Date.now() - days * 24 * 3600 * 1000);
-    const filter = { createdAt: { $gte: since }, status: { $nin: ['cancelled', 'lost'] } };
+    const filter = { createdAt: { $gte: since }, status: { $nin: ['pending_payment', 'cancelled', 'lost'] } };
 
     if (req.query.country && req.query.country !== 'all') {
       filter.destinationCountry = String(req.query.country).toUpperCase();
@@ -537,7 +580,10 @@ router.get('/drilldown', requireAuth, requireRoles('admin'), async (req, res) =>
       filter['utm.source'] = String(req.query.utmSource);
     }
 
-    const rawOrders = await Order.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    const [rawOrders, totalCount] = await Promise.all([
+      Order.find(filter).sort({ createdAt: -1 }).limit(30).lean(),
+      Order.countDocuments(filter)
+    ]);
     const refunds = await getRefundedCentsByOrderIds(rawOrders.map((o) => o._id));
     const orders = rawOrders.map((o) => {
       const refundedCents = refunds.get(String(o._id)) || 0;
@@ -549,7 +595,7 @@ router.get('/drilldown', requireAuth, requireRoles('admin'), async (req, res) =>
         netUSD: fromCents(netCents)
       };
     });
-    res.json({ count: orders.length, orders });
+    res.json({ count: orders.length, totalCount, truncated: totalCount > orders.length, orders });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

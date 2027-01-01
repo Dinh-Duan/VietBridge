@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowRight, Bookmark, ChevronLeft, Minus, Plus, ShoppingBag, ShoppingCart, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStorefront } from '../StorefrontContext.jsx';
-import { quantityLimit, unitPrice } from '../cartPricing.js';
+import { cartItemKey, quantityLimit, unitPrice } from '../cartPricing.js';
 import { getFallbackProductImage } from '../../../utils/api.js';
 import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
@@ -27,33 +27,6 @@ export default function CartPage() {
   const prefix = `/${lang}`;
   const allSelected = cart.length > 0 && selectedCartItems.length === cart.length;
   const subtotal = selectedCartItems.reduce((sum, item) => sum + unitPrice(item, item.qty) * item.qty, 0);
-
-  if (!user) {
-    return (
-      <div className="shop-container space-y-8 py-8 sm:py-12">
-        <div>
-          <Link to={`${prefix}/catalog`} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
-            <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}
-          </Link>
-          <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Giỏ hàng' : 'Shopping cart'}</h1>
-        </div>
-        <div className="shop-panel grid justify-items-center gap-3 px-4 py-14 text-center">
-          <ShoppingBag size={34} className="text-brand-700" aria-hidden="true" />
-          <p className="font-bold text-slate-900">
-            {vi ? 'Vui lòng đăng nhập để sử dụng giỏ hàng.' : 'Please sign in to use your shopping cart.'}
-          </p>
-          <p className="max-w-md text-sm text-slate-600">
-            {vi
-              ? 'Đăng nhập tài khoản khách hàng để thêm sản phẩm, lưu mua sau, áp mã ưu đãi và thanh toán xuất khẩu.'
-              : 'Sign in with a buyer account to add items, save for later, apply vouchers, and place export orders.'}
-          </p>
-          <Link to={`${prefix}/auth`} state={{ from: `${prefix}/cart` }} className="shop-button mt-1">
-            {vi ? 'Đăng nhập / Tạo tài khoản' : 'Sign in / Register'}
-          </Link>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="shop-container space-y-8 py-8 sm:py-12">
@@ -102,7 +75,7 @@ export default function CartPage() {
                 const isSelected = item.selected !== false;
                 return (
                   <li
-                    key={item.productId}
+                    key={cartItemKey(item)}
                     className={`grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 p-3 transition sm:p-5 md:grid-cols-[auto_auto_minmax(0,1fr)_auto] ${
                       isSelected ? '' : 'bg-slate-50/70 opacity-75'
                     }`}
@@ -110,7 +83,7 @@ export default function CartPage() {
                     <input
                       type="checkbox"
                       checked={isSelected}
-                      onChange={() => toggleCartItemSelected(item.productId)}
+                      onChange={() => toggleCartItemSelected(item.productId, item.variantSku)}
                       aria-label={`${vi ? 'Chọn thanh toán' : 'Select for checkout'}: ${name}`}
                       className="h-4 w-4 cursor-pointer accent-[#234c38]"
                     />
@@ -123,7 +96,12 @@ export default function CartPage() {
                       />
                     </Link>
                     <div className="min-w-0">
-                      <Link to={`${prefix}/products/${item.slug}`} className="text-sm font-bold hover:underline sm:text-base">{name}</Link>
+                      <Link to={`${prefix}/products/${item.slug}`} className="block text-sm font-bold hover:underline sm:text-base">{name}</Link>
+                      {item.variantLabel && (
+                        <span className="mt-1 inline-block rounded bg-[#e7ecdf] px-1.5 py-0.5 text-[11px] font-semibold text-[#1d3026]">
+                          {item.variantLabel}
+                        </span>
+                      )}
                       <p className="mt-1 text-xs text-slate-600">{item.sellerName} · {formatPrice(price)} {vi ? '/ món' : '/ item'}</p>
                       <button
                         type="button"
@@ -136,12 +114,12 @@ export default function CartPage() {
                     </div>
                     <div className="col-span-3 flex items-center justify-between gap-3 pl-7 md:col-span-1 md:pl-0">
                       <div className="inline-flex items-center rounded-lg border border-[#d9e0d5] bg-white">
-                        <button type="button" disabled={item.qty <= 1} onClick={() => updateCartQty(item.productId, item.qty - 1)} className="p-2.5 disabled:opacity-35" aria-label={`${vi ? 'Giảm số lượng' : 'Decrease quantity'}: ${name}`}><Minus size={15} /></button>
+                        <button type="button" disabled={item.qty <= 1} onClick={() => updateCartQty(item.productId, item.qty - 1, item.variantSku)} className="p-2.5 disabled:opacity-35" aria-label={`${vi ? 'Giảm số lượng' : 'Decrease quantity'}: ${name}`}><Minus size={15} /></button>
                         <span className="min-w-7 text-center text-sm tabular-nums">{item.qty}</span>
-                        <button type="button" disabled={item.qty >= quantityLimit(item.stock)} onClick={() => updateCartQty(item.productId, item.qty + 1)} className="p-2.5 disabled:opacity-35" aria-label={`${vi ? 'Tăng số lượng' : 'Increase quantity'}: ${name}`}><Plus size={15} /></button>
+                        <button type="button" disabled={item.qty >= quantityLimit(item.stock)} onClick={() => updateCartQty(item.productId, item.qty + 1, item.variantSku)} className="p-2.5 disabled:opacity-35" aria-label={`${vi ? 'Tăng số lượng' : 'Increase quantity'}: ${name}`}><Plus size={15} /></button>
                       </div>
                       <strong className="text-sm tabular-nums">{formatPrice(price * item.qty)}</strong>
-                      <button type="button" onClick={() => removeFromCart(item.productId)} className="p-2 text-slate-500 hover:text-rose-700" aria-label={`${vi ? 'Xóa khỏi giỏ' : 'Remove from cart'}: ${name}`}><Trash2 size={17} /></button>
+                      <button type="button" onClick={() => removeFromCart(item.productId, item.variantSku)} className="p-2 text-slate-500 hover:text-rose-700" aria-label={`${vi ? 'Xóa khỏi giỏ' : 'Remove from cart'}: ${name}`}><Trash2 size={17} /></button>
                     </div>
                   </li>
                 );
@@ -162,9 +140,15 @@ export default function CartPage() {
                 : (vi ? 'Phí giao hàng, thuế và ưu đãi sẽ được tính ở bước thanh toán.' : 'Shipping, taxes and discounts are calculated at checkout.')}
             </p>
             {selectedCartItems.length > 0 ? (
-              <Link to={`${prefix}/checkout`} className="shop-button w-full">
-                {vi ? `Thanh toán (${selectedCartCount})` : `Checkout (${selectedCartCount})`} <ArrowRight size={17} aria-hidden="true" />
-              </Link>
+              user ? (
+                <Link to={`${prefix}/checkout`} className="shop-button w-full">
+                  {vi ? `Thanh toán (${selectedCartCount})` : `Checkout (${selectedCartCount})`} <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              ) : (
+                <Link to={`${prefix}/auth`} state={{ from: `${prefix}/checkout` }} className="shop-button w-full">
+                  {vi ? `Đăng nhập để thanh toán (${selectedCartCount})` : `Sign in to checkout (${selectedCartCount})`} <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              )
             ) : (
               <button type="button" disabled className="shop-button w-full opacity-50 cursor-not-allowed">
                 {vi ? 'Chọn sản phẩm để thanh toán' : 'Select items to checkout'}
@@ -201,10 +185,11 @@ export default function CartPage() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
+                        disabled={quantityLimit(item.stock) <= 0}
                         onClick={() => moveSavedToCart(item.productId)}
-                        className="shop-button-outline !min-h-8 !px-2.5 !py-1 text-xs"
+                        className="shop-button-outline !min-h-8 !px-2.5 !py-1 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
                       >
-                        <ShoppingCart size={13} aria-hidden="true" /> {vi ? 'Chuyển vào giỏ' : 'Move to cart'}
+                        <ShoppingCart size={13} aria-hidden="true" /> {quantityLimit(item.stock) <= 0 ? (vi ? 'Hết hàng' : 'Sold out') : (vi ? 'Chuyển vào giỏ' : 'Move to cart')}
                       </button>
                       <button
                         type="button"

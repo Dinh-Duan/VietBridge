@@ -44,10 +44,10 @@ async function fetchLiveRatesFromAPI() {
     for (const c of SUPPORTED_CURRENCIES) {
       filtered[c.code] = Number(data.rates[c.code] || FALLBACK_RATES[c.code]);
     }
-    return { rates: filtered, source: 'open.er-api.com (Live API)' };
+    return { rates: filtered, source: 'open.er-api.com (Live API)', liveFetchFailed: false };
   } catch (err) {
     console.warn(`[FX] Live API fetch failed (${err.message}); using reliable fallback rates.`);
-    return { rates: { ...FALLBACK_RATES }, source: 'Cached Fallback Rates (Offline Safe)' };
+    return { rates: { ...FALLBACK_RATES }, source: 'Cached Fallback Rates (Offline Safe)', liveFetchFailed: true };
   } finally {
     clearTimeout(timer);
   }
@@ -56,17 +56,29 @@ async function fetchLiveRatesFromAPI() {
 export async function getExchangeRates(forceRefresh = false) {
   let doc = await ExchangeRate.findOne({ base: 'USD' });
   const isExpired = !doc || !doc.nextUpdateAt || new Date(doc.nextUpdateAt) < new Date();
+  let liveFetchFailed = false;
 
   if (forceRefresh || isExpired) {
-    const { rates, source } = await fetchLiveRatesFromAPI();
+    const fetched = await fetchLiveRatesFromAPI();
+    liveFetchFailed = fetched.liveFetchFailed;
     const now = new Date();
-    const nextUpdateAt = new Date(now.getTime() + 6 * 3600 * 1000);
 
-    doc = await ExchangeRate.findOneAndUpdate(
-      { base: 'USD' },
-      { base: 'USD', rates, source, fetchedAt: now, nextUpdateAt },
-      { upsert: true, new: true }
-    );
+    if (fetched.liveFetchFailed && doc) {
+      // Preserve good cached DB rates and retry again in 10 minutes instead of overwriting with fallback.
+      const retryAt = new Date(now.getTime() + 10 * 60 * 1000);
+      doc = await ExchangeRate.findOneAndUpdate(
+        { base: 'USD' },
+        { nextUpdateAt: retryAt },
+        { new: true }
+      );
+    } else {
+      const nextUpdateAt = new Date(now.getTime() + (fetched.liveFetchFailed ? 10 * 60 * 1000 : 6 * 3600 * 1000));
+      doc = await ExchangeRate.findOneAndUpdate(
+        { base: 'USD' },
+        { base: 'USD', rates: fetched.rates, source: fetched.source, fetchedAt: now, nextUpdateAt },
+        { upsert: true, new: true }
+      );
+    }
   }
 
   const ratesObj = {};
@@ -80,6 +92,7 @@ export async function getExchangeRates(forceRefresh = false) {
     base: 'USD',
     rates: ratesObj,
     source: doc.source,
+    liveFetchFailed,
     fetchedAt: doc.fetchedAt,
     nextUpdateAt: doc.nextUpdateAt,
     currencies: SUPPORTED_CURRENCIES

@@ -4,6 +4,8 @@ const orderItemSchema = new mongoose.Schema(
   {
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     sku: { type: String, required: true },
+    variantSku: { type: String, default: '' },
+    variantLabel: { type: String, default: '' },
     slug: { type: String, default: '' },
     nameEn: { type: String, required: true },
     nameVi: { type: String, required: true },
@@ -57,6 +59,10 @@ const orderSchema = new mongoose.Schema(
     incoterms: { type: String, enum: ['DDP', 'DAP'], default: 'DDP' },
     carrier: { type: String, required: true },
     carrierName: { type: String, required: true },
+    trackingNumber: { type: String, default: '', trim: true, maxlength: 80 },
+    orderNote: { type: String, default: '', maxlength: 500 },
+    giftWrap: { type: Boolean, default: false },
+    giftMessage: { type: String, default: '', maxlength: 300 },
     actualWeightKg: { type: Number, required: true },
     volumetricWeightKg: { type: Number, required: true },
     chargeableWeightKg: { type: Number, required: true },
@@ -115,6 +121,11 @@ const orderSchema = new mongoose.Schema(
       notificationPending: { type: Boolean, default: false },
       reason: String,
       requestedAt: Date,
+      requestCount: { type: Number, default: 0 },
+      skipRestockSellerIds: {
+        type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+        default: []
+      },
       recallResponses: [{
         _id: false,
         sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -126,6 +137,7 @@ const orderSchema = new mongoose.Schema(
       refundUSD: Number,
       refundedAt: Date
     },
+    deliveredAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     documentId: { type: mongoose.Schema.Types.ObjectId, ref: 'CustomsDocument', default: null },
     documentNumber: { type: String, default: '' },
@@ -145,7 +157,19 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-orderSchema.index({ inquiryId: 1 }, { unique: true, sparse: true });
+orderSchema.index(
+  { inquiryId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      inquiryId: { $type: 'objectId' },
+      status: {
+        $in: ['pending_payment', 'paid', 'processing', 'packed', 'customs_clearance', 'cleared', 'in_transit', 'delivered', 'lost']
+      }
+    },
+    name: 'uniq_active_order_per_inquiry'
+  }
+);
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'items.sellerId': 1 });
 orderSchema.index(

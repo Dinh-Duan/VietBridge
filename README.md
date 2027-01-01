@@ -115,7 +115,7 @@ npm run build           # Build production cho frontend
 npm run seed            # Nạp lại dữ liệu seed vào MongoDB
 ```
 
-Dự án có 6 bộ kiểm thử tự động trong `scripts/`. Chạy từng bộ với dữ liệu mẫu trên máy chủ tạm vì kiểm thử có tạo và cập nhật đơn hàng.
+Dự án có 7 bộ kiểm thử tự động trong `scripts/`. Chạy từng bộ với dữ liệu mẫu trên máy chủ tạm vì kiểm thử có tạo và cập nhật đơn hàng.
 
 ```bash
 # 1. Toàn luồng E2E (110 assertions: Auth, Storefront, RFQ, Checkout, PDF/QR, Ops, Returns, BI, SEO)
@@ -136,13 +136,18 @@ node scripts/test_order_queue_pagination.mjs
 # 6. Hủy, thu hồi nhiều xưởng, hoàn, phục hồi, tồn kho và RFQ
 # Backend tạm với USE_MEMORY_DB=true ENABLE_CHECKOUT_TEST_HOOKS=true PORT=5095
 node scripts/test_order_lifecycle.mjs
+
+# 7. Khiếu nại đa xưởng, phản hồi người bán, phong tỏa rút tiền, RFQ TOCTOU, chat >120 tin & kiểm tra magic-byte ảnh
+node scripts/test_seller_disputes_and_hardening.mjs
 ```
 
 ### Quy tắc xử lý đơn hàng
 
-- Giỏ hàng, Mua ngay và báo giá dùng ba nguồn sản phẩm riêng. Mỗi báo giá DDP hoặc DAP dùng một lần trong 30 ngày kể từ khi xưởng báo giá. FOB cần thỏa thuận riêng.
-- Buyer có thể hủy trực tiếp trước khi xưởng đầu tiên bàn giao. Sau bàn giao, yêu cầu hủy tạm dừng xử lý. Xưởng có thể báo khả năng thu hồi. Ops phải xác nhận đã nhận lại và kiểm tra hàng trước khi duyệt hủy. Khi đã vào thông quan, Buyer chuyển sang kênh khiếu nại.
+- Giỏ hàng, Mua ngay và báo giá dùng ba nguồn sản phẩm riêng. Mỗi báo giá DDP hoặc DAP dùng một lần trong 30 ngày kể từ khi xưởng báo giá; hủy đơn RFQ sẽ trả lại báo giá để đặt lại. FOB cần thỏa thuận riêng.
+- Buyer có thể hủy trực tiếp trước khi xưởng đầu tiên bàn giao. Sau bàn giao, yêu cầu hủy tạm dừng xử lý. Xưởng có thể báo khả năng thu hồi; nếu có xưởng báo không thể thu hồi, Ops chỉ được ghi đè hủy sau khi xác nhận rõ ràng và hệ thống sẽ không tự cộng lại tồn kho của xưởng đó. Khi đã vào thông quan, Buyer chuyển sang kênh khiếu nại.
 - Hủy đơn đã thu tiền giữ nguyên giao dịch gốc và ghi riêng khoản hoàn mô phỏng. Tác vụ phục hồi tiếp tục hoàn tồn, trả lượt voucher và gửi thông báo nếu bị gián đoạn.
+- Khiếu nại đổi trả hỗ trợ chọn từng sản phẩm/xưởng lỗi (`claimedItems`), giới hạn hạn khiếu nại sau giao (`RETURN_WINDOW_DAYS`, mặc định 14 ngày) và gửi thông báo hai chiều. Xưởng xem được khiếu nại liên quan tại `/seller/returns` và gửi phản biện/bằng chứng trước khi Ops chốt lỗi (`faultParty`), hướng xử lý tồn kho (`inventoryDisposition`) và số tiền thực hoàn.
+- Khi còn khiếu nại `pending`/`approved`, hệ thống tạm phong tỏa khoản ước tính (`disputeHoldUSD`) khỏi số dư rút an toàn (`safeWithdrawableUSD`), đồng thời chặn xác nhận giao hàng cho đến khi khiếu nại được xử lý.
 - Hoàn đủ tiền khi hàng đang đi sẽ kết thúc tạm giữ tài chính. Ops vẫn ghi nhận hành trình thực tế, bao gồm thất lạc có lý do. Không tự cộng tồn nếu chưa thu hồi hàng.
 - Khóa theo đơn hoạt động trong một tiến trình backend. Khi triển khai nhiều tiến trình, cần cơ chế phối hợp liên tiến trình cho các thao tác trên nhiều collection.
 
@@ -168,7 +173,7 @@ vietbridge-export/
 │       ├── context/          # NoticeContext, PortalLangContext
 │       ├── i18n/             # Từ điển song ngữ VI/EN
 │       └── layouts/          # Khung giao diện và cấu hình cổng nội bộ
-├── scripts/                  # 5 bộ kiểm thử tự động (E2E, recovery, settlement, KPI, pagination)
+├── scripts/                  # 7 bộ kiểm thử tự động (E2E, recovery, settlement, KPI, pagination, lifecycle, disputes)
 ├── docs/                     # Tài liệu đồ án và kịch bản demo bảo vệ
 └── package.json              # Scripts điều phối monorepo (dev, build, start, seed, install:all)
 ```

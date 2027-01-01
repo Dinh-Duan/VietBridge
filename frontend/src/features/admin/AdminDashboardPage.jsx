@@ -69,6 +69,8 @@ export default function AdminDashboardPage({ activeTab }) {
   const [seoInspect, setSeoInspect] = useState(null);
   const [usersList, setUsersList] = useState([]);
   const [countriesConfig, setCountriesConfig] = useState([]);
+  const [promoteSellerTarget, setPromoteSellerTarget] = useState(null);
+  const [promoteForm, setPromoteForm] = useState({ shopName: '', originProvince: 'Ha Noi' });
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -556,6 +558,14 @@ export default function AdminDashboardPage({ activeTab }) {
 
   const handleScheduleEmails = async (e) => {
     e.preventDefault();
+    if (String(emailForm.campaignName || '').trim().length < 2) {
+      showToast(t('Vui lòng nhập tên chiến dịch (tối thiểu 2 ký tự).', 'Please enter a campaign name (at least 2 characters).'), 'error');
+      return;
+    }
+    if (!emailForm.countries.length) {
+      showToast(t('Vui lòng chọn ít nhất 1 thị trường mục tiêu.', 'Please select at least 1 target market.'), 'error');
+      return;
+    }
     try {
       const res = await apiRequest('/api/marketing/emails/schedule', {
         method: 'POST',
@@ -574,32 +584,73 @@ export default function AdminDashboardPage({ activeTab }) {
   };
 
   const handleSimulateEmailStep = async (id) => {
-    await apiRequest(`/api/marketing/emails/${id}/simulate-send`, { method: 'POST' });
-    loadEmails();
+    try {
+      await apiRequest(`/api/marketing/emails/${id}/simulate-send`, { method: 'POST' });
+      loadEmails();
+    } catch (err) {
+      showToast(err.message, 'error');
+      loadEmails();
+    }
   };
 
-  const handleUpdateCountryTax = async (c, field, val) => {
-    const { country } = await apiRequest(`/api/pricing/countries/${c.code}`, {
-      method: 'PUT',
-      body: { [field]: Number(val) }
-    });
-    showToast(t(`Đã cập nhật cấu hình ${c.code} (${field})`, `Updated ${c.code} configuration (${field})`));
-    setCountriesConfig((rows) => rows.map((row) => row.code === country.code ? country : row));
+  const handleUpdateCountryTax = async (c, field, rawValue, inputEl) => {
+    const isVat = field === 'vatRate';
+    const currentDisplay = isVat ? Number(((c.vatRate || 0) * 100).toFixed(1)) : Number(c[field] || 0);
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') {
+      if (inputEl) inputEl.value = String(currentDisplay);
+      showToast(t('Giá trị không được để trống.', 'Value cannot be empty.'), 'error');
+      return;
+    }
+    const parsedDisplay = Number(trimmed);
+    if (!Number.isFinite(parsedDisplay)) {
+      if (inputEl) inputEl.value = String(currentDisplay);
+      showToast(t('Vui lòng nhập số hợp lệ.', 'Please enter a valid number.'), 'error');
+      return;
+    }
+    if (Math.abs(parsedDisplay - currentDisplay) < 1e-6) return;
+
+    const payloadVal = isVat ? parsedDisplay / 100 : parsedDisplay;
+    try {
+      const { country } = await apiRequest(`/api/pricing/countries/${c.code}`, {
+        method: 'PUT',
+        body: { [field]: payloadVal }
+      });
+      showToast(t(`Đã cập nhật cấu hình ${c.code} (${field})`, `Updated ${c.code} configuration (${field})`));
+      setCountriesConfig((rows) => rows.map((row) => row.code === country.code ? country : row));
+    } catch (err) {
+      if (inputEl) inputEl.value = String(currentDisplay);
+      showToast(err.message, 'error');
+    }
   };
 
   const refreshFx = async () => {
     try {
-      setFx(await apiRequest('/api/pricing/exchange-rates?force=true'));
-      showToast(t('Đã cập nhật tỷ giá.', 'Exchange rates refreshed.'));
+      const data = await apiRequest('/api/pricing/exchange-rates?force=true');
+      setFx(data);
+      if (data.liveFetchFailed) {
+        showToast(
+          t('Không kết nối được nguồn tỷ giá trực tiếp; đang giữ tỷ giá dự phòng/cũ.', 'Live FX source unreachable; keeping cached rates.'),
+          'info'
+        );
+      } else {
+        showToast(t('Đã cập nhật tỷ giá.', 'Exchange rates refreshed.'));
+      }
     } catch (err) {
       showToast(err.message, 'error');
     }
   };
 
   const handleUnlockOrRole = async (u, payload) => {
+    if (payload.role === 'seller' && u.role !== 'seller' && !payload.shopName && !String(u.shopName || '').trim()) {
+      setPromoteSellerTarget(u);
+      setPromoteForm({ shopName: '', originProvince: u.originProvince || 'Ha Noi' });
+      return;
+    }
     try {
       await apiRequest(`/api/auth/users/${u._id}`, { method: 'PATCH', body: payload });
       showToast(t(`Đã cập nhật ${u.email}`, `Updated ${u.email}`));
+      setPromoteSellerTarget(null);
       if (u._id === user._id && (payload.role || payload.isActive !== undefined)) {
         await refreshSession();
       } else {
@@ -1055,6 +1106,8 @@ export default function AdminDashboardPage({ activeTab }) {
             <div className="grid sm:grid-cols-4 gap-3 text-xs">
               <input
                 aria-label={t('Tên chiến dịch', 'Campaign name')}
+                required
+                minLength={2}
                 value={emailForm.campaignName}
                 onChange={(e) => setEmailForm({ ...emailForm, campaignName: e.target.value })}
                 placeholder={t('Tên chiến dịch', 'Campaign name')}
@@ -1275,8 +1328,10 @@ export default function AdminDashboardPage({ activeTab }) {
                         <input
                           aria-label={`${c.code} De Minimis ($)`}
                           type="number"
+                          min="0"
+                          max="100000"
                           defaultValue={c.deMinimisUSD}
-                          onBlur={(e) => handleUpdateCountryTax(c, 'deMinimisUSD', e.target.value)}
+                          onBlur={(e) => handleUpdateCountryTax(c, 'deMinimisUSD', e.target.value, e.target)}
                           className="w-20 border rounded px-1.5 py-0.5 font-mono"
                         />
                       </td>
@@ -1286,9 +1341,9 @@ export default function AdminDashboardPage({ activeTab }) {
                           type="number"
                           step="0.5"
                           min="0"
-                          max="50"
+                          max="100"
                           defaultValue={Number(((c.vatRate || 0) * 100).toFixed(1))}
-                          onBlur={(e) => handleUpdateCountryTax(c, 'vatRate', Number(e.target.value) / 100)}
+                          onBlur={(e) => handleUpdateCountryTax(c, 'vatRate', e.target.value, e.target)}
                           className="w-16 border rounded px-1.5 py-0.5 font-mono"
                         />
                       </td>
@@ -1296,8 +1351,10 @@ export default function AdminDashboardPage({ activeTab }) {
                         <input
                           aria-label={`${c.code} ${t('Miễn phí ship ($)', 'Free shipping ($)')}`}
                           type="number"
+                          min="0"
+                          max="100000"
                           defaultValue={c.freeShippingThresholdUSD}
-                          onBlur={(e) => handleUpdateCountryTax(c, 'freeShippingThresholdUSD', e.target.value)}
+                          onBlur={(e) => handleUpdateCountryTax(c, 'freeShippingThresholdUSD', e.target.value, e.target)}
                           className="w-20 border rounded px-1.5 py-0.5 font-mono"
                         />
                       </td>
@@ -1364,7 +1421,8 @@ export default function AdminDashboardPage({ activeTab }) {
                         <td className="p-2.5">
                           <select
                             aria-label={`${t('Vai trò của', 'Role for')} ${u.email}`}
-                            disabled={isSelf}
+                            disabled={isSelf || u.approvalStatus === 'pending'}
+                            title={u.approvalStatus === 'pending' ? t('Hãy duyệt hồ sơ tại Kiểm duyệt', 'Review application in Moderation') : undefined}
                             value={u.role}
                             onChange={(e) => handleUnlockOrRole(u, { role: e.target.value })}
                             className="border rounded-lg px-2 py-1 font-bold disabled:opacity-60"
@@ -1379,6 +1437,10 @@ export default function AdminDashboardPage({ activeTab }) {
                         <td className="p-2.5">
                           {u.isActive === false ? (
                             <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">{t('Đã khóa', 'Suspended')}</span>
+                          ) : u.approvalStatus === 'pending' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">{t('Chờ duyệt', 'Pending approval')}</span>
+                          ) : u.approvalStatus === 'rejected' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">{t('Từ chối', 'Rejected')}</span>
                           ) : u.failedLoginAttempts > 0 ? (
                             <button
                               type="button"
@@ -1490,6 +1552,58 @@ export default function AdminDashboardPage({ activeTab }) {
             </div>
             <div dangerouslySetInnerHTML={{ __html: previewEmail.htmlBody }} />
           </div>
+        </ModalDialog>
+      )}
+
+      {/* PROMOTE TO SELLER MODAL */}
+      {promoteSellerTarget && (
+        <ModalDialog onClose={() => setPromoteSellerTarget(null)} aria-labelledby="promote-seller-title" className="portal-modal max-w-md">
+          <form
+            className="space-y-4 p-4 text-xs sm:p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleUnlockOrRole(promoteSellerTarget, {
+                role: 'seller',
+                shopName: promoteForm.shopName.trim(),
+                originProvince: promoteForm.originProvince.trim() || 'Vietnam'
+              });
+            }}
+          >
+            <div className="space-y-1">
+              <h2 id="promote-seller-title" className="text-base font-semibold text-slate-900">
+                {t('Nâng cấp tài khoản lên Seller', 'Promote account to Seller')}
+              </h2>
+              <p className="text-slate-500">{promoteSellerTarget.email}</p>
+            </div>
+            <label className="block space-y-1 font-semibold">
+              <span>{t('Tên xưởng / Hợp tác xã (bắt buộc)', 'Workshop / Co-op name (required)')}</span>
+              <input
+                required
+                minLength={2}
+                value={promoteForm.shopName}
+                onChange={(e) => setPromoteForm((p) => ({ ...p, shopName: e.target.value }))}
+                placeholder={t('VD: Gốm Bát Tràng An Khang', 'e.g. Bat Trang Heritage Kiln')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"
+              />
+            </label>
+            <label className="block space-y-1 font-semibold">
+              <span>{t('Tỉnh / Thành xuất xứ', 'Origin province')}</span>
+              <input
+                value={promoteForm.originProvince}
+                onChange={(e) => setPromoteForm((p) => ({ ...p, originProvince: e.target.value }))}
+                placeholder="Ha Noi"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPromoteSellerTarget(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
+                {t('Hủy', 'Cancel')}
+              </button>
+              <button type="submit" className="portal-primary !min-h-8 !py-1.5 !px-4 !text-xs">
+                {t('Xác nhận nâng cấp', 'Confirm promotion')}
+              </button>
+            </div>
+          </form>
         </ModalDialog>
       )}
     </div>

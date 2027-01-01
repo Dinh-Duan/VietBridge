@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { KeyRound, Plus, Save, Store, Trash2, UserRound } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 
 export default function ProfilePage() {
-  const { user, lang, countries, fx, showToast } = useStorefront();
+  const { user, lang, countries, fx, setCountry, setCurrency, showToast } = useStorefront();
+  const navigate = useNavigate();
   const { refreshSession } = useAuth();
   const vi = lang === 'vi';
   const currencies = fx?.currencies || [{ code: 'USD' }, { code: 'EUR' }, { code: 'JPY' }, { code: 'VND' }];
@@ -83,7 +84,6 @@ export default function ProfilePage() {
     setForm((prev) => ({
       ...prev,
       country: nextCode,
-      shippingAddress: {...prev.shippingAddress, street:'', city:'', postalCode:''},
       timezone: matched?.timezone || prev.timezone,
       preferredCurrency: matched?.currency || prev.preferredCurrency
     }));
@@ -101,7 +101,12 @@ export default function ProfilePage() {
         }
       });
       await refreshSession();
+      setCountry(form.country, false);
+      setCurrency(form.preferredCurrency);
       showToast(vi ? 'Đã cập nhật hồ sơ thành công.' : 'Profile updated successfully.');
+      if (form.preferredLang && form.preferredLang !== lang) {
+        navigate(`/${form.preferredLang}/profile`, { replace: true });
+      }
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -125,15 +130,30 @@ export default function ProfilePage() {
 
   const addAddress = async (e) => {
     e.preventDefault();
-    if (!newAddr.street.trim() || !newAddr.city.trim()) return;
-    const next = [...savedAddresses, { ...newAddr, isDefault: savedAddresses.length === 0 }];
+    const cleaned = {
+      label: String(newAddr.label || 'Home').trim() || 'Home',
+      fullName: String(newAddr.fullName || '').trim(),
+      phone: String(newAddr.phone || '').trim(),
+      street: String(newAddr.street || '').trim(),
+      city: String(newAddr.city || '').trim(),
+      postalCode: String(newAddr.postalCode || '').trim(),
+      country: newAddr.country || form.country
+    };
+    if (!cleaned.fullName || !cleaned.phone || !cleaned.street || !cleaned.city || !cleaned.postalCode) {
+      showToast(vi ? 'Vui lòng điền đầy đủ thông tin địa chỉ nhận hàng.' : 'Please complete all required address fields.', 'error');
+      return;
+    }
+    const next = [...savedAddresses, { ...cleaned, isDefault: savedAddresses.length === 0 }];
     await persistAddresses(next);
     setNewAddr({ label: 'Office', fullName: user.name || '', street: '', city: '', postalCode: '', country: form.country, phone: '' });
   };
 
   const removeAddress = async (idx) => {
-    const next = savedAddresses.filter((_, i) => i !== idx);
-    await persistAddresses(next);
+    const filtered = savedAddresses.filter((_, i) => i !== idx);
+    if (filtered.length > 0 && !filtered.some((a) => a.isDefault)) {
+      filtered[0] = { ...filtered[0], isDefault: true };
+    }
+    await persistAddresses(filtered);
   };
 
   const setDefaultAddress = async (idx) => {
@@ -301,8 +321,8 @@ export default function ProfilePage() {
         )}
         <form onSubmit={addAddress} className="grid gap-2 sm:grid-cols-3 pt-3 border-t border-[#e3e4d9] text-xs">
           <input value={newAddr.label} onChange={(e) => setNewAddr({ ...newAddr, label: e.target.value })} placeholder={vi ? 'Nhãn (Nhà / Kho)' : 'Label (Home / Store)'} className="shop-field !min-h-9" />
-          <input value={newAddr.fullName} onChange={(e) => setNewAddr({ ...newAddr, fullName: e.target.value })} placeholder={vi ? 'Người nhận' : 'Full name'} className="shop-field !min-h-9" />
-          <input value={newAddr.phone} onChange={(e) => setNewAddr({ ...newAddr, phone: e.target.value })} placeholder={vi ? 'Điện thoại' : 'Phone'} className="shop-field !min-h-9" />
+          <input required value={newAddr.fullName} onChange={(e) => setNewAddr({ ...newAddr, fullName: e.target.value })} placeholder={vi ? 'Người nhận' : 'Full name'} className="shop-field !min-h-9" />
+          <input required value={newAddr.phone} onChange={(e) => setNewAddr({ ...newAddr, phone: e.target.value })} placeholder={vi ? 'Điện thoại' : 'Phone'} className="shop-field !min-h-9" />
           <input required value={newAddr.street} onChange={(e) => setNewAddr({ ...newAddr, street: e.target.value })} placeholder={vi ? 'Địa chỉ đường phố' : 'Street address'} className="sm:col-span-2 shop-field !min-h-9" />
           <input required value={newAddr.city} onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })} placeholder={vi ? 'Thành phố' : 'City'} className="shop-field !min-h-9" />
           <input required value={newAddr.postalCode} onChange={(e) => setNewAddr({ ...newAddr, postalCode: e.target.value })} placeholder={vi ? 'Mã bưu chính' : 'Postal code'} className="shop-field !min-h-9" />

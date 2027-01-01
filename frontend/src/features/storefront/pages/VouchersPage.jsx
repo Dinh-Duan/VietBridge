@@ -5,7 +5,7 @@ import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 
 export default function VouchersPage() {
-  const { user, requireBuyerAuth, lang, country, showToast } = useStorefront();
+  const { user, requireBuyerAuth, lang, country, formatPrice, selectedCartCount, showToast } = useStorefront();
   const navigate = useNavigate();
   const vi = lang === 'vi';
   const [vouchers, setVouchers] = useState([]);
@@ -53,7 +53,7 @@ export default function VouchersPage() {
             const label = v.discountType === 'percent'
               ? `-${v.discountValue}%`
               : v.discountType === 'fixed_usd'
-                ? `-$${v.discountValue}`
+                ? `-${formatPrice(v.discountValue)}`
                 : 'FREESHIP';
             const marketMatch = !v.applicableCountries?.length || v.applicableCountries.includes(country);
             return (
@@ -62,6 +62,11 @@ export default function VouchersPage() {
                   <div>
                     <div className="text-2xl font-semibold text-[#1d3026] tabular-nums">{label}</div>
                     <div className="font-mono text-xs font-semibold text-slate-700 mt-0.5">{v.code}</div>
+                    {v.sellerName && (
+                      <div className="mt-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                        {vi ? `Mã xưởng: ${v.sellerName}` : `Shop: ${v.sellerName}`}
+                      </div>
+                    )}
                   </div>
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${marketMatch ? 'bg-[#edf2ea] text-[#1d3026]' : 'bg-slate-100 text-slate-500'}`}>
                     {v.applicableCountries?.length ? v.applicableCountries.join(', ') : (vi ? 'Toàn cầu' : 'Global')}
@@ -69,14 +74,23 @@ export default function VouchersPage() {
                 </div>
                 <p className="text-xs text-slate-600">{v.description?.[lang] || v.description?.en || v.code}</p>
                 <div className="text-xs text-slate-500 tabular-nums">
-                  {vi ? 'Đơn tối thiểu' : 'Min order'}: <strong>${v.minOrderUSD}</strong> · {vi ? 'HSD' : 'Expires'}: {new Date(v.expiresAt).toLocaleDateString(vi ? 'vi-VN' : 'en-US')}
+                  {vi ? 'Đơn tối thiểu' : 'Min order'}: <strong>{formatPrice(v.minOrderUSD)}</strong> · {vi ? 'HSD' : 'Expires'}: {new Date(v.expiresAt).toLocaleDateString(vi ? 'vi-VN' : 'en-US')}
                 </div>
                 <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
                   <button type="button" onClick={() => saveAndApply(v.code)} className={isSaved ? 'shop-button text-xs' : 'shop-button-outline text-xs'}>
                     {isSaved ? <><Check size={14} /> {vi ? 'Đã lưu mã' : 'Saved'}</> : <><Copy size={14} /> {vi ? 'Lưu mã' : 'Save code'}</>}
                   </button>
-                  <button type="button" onClick={() => { if (saveAndApply(v.code)) navigate(`/${lang}/checkout`); }} className="shop-button text-xs">
-                    {vi ? 'Dùng ngay' : 'Use'}
+                  <button
+                    type="button"
+                    disabled={!marketMatch}
+                    onClick={() => {
+                      if (saveAndApply(v.code)) {
+                        navigate(selectedCartCount > 0 ? `/${lang}/checkout` : `/${lang}/catalog`);
+                      }
+                    }}
+                    className="shop-button text-xs disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {!marketMatch ? (vi ? 'Khác thị trường' : 'Other market') : selectedCartCount > 0 ? (vi ? 'Dùng ngay' : 'Use') : (vi ? 'Mua sắm' : 'Shop now')}
                   </button>
                 </div>
               </article>

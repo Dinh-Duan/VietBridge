@@ -54,6 +54,7 @@ export default function MessagesPage() {
       setConversations((prev) =>
         prev.map((c) => (String(c._id) === String(convId) ? { ...c, unreadCount: 0 } : c))
       );
+      window.dispatchEvent(new Event('vb:messages-read'));
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -105,6 +106,9 @@ export default function MessagesPage() {
       if (!message?._id) return;
       if (String(conversationId) === String(activeConvRef.current)) {
         setMessages((prev) => (prev.some((m) => String(m._id) === String(message._id)) ? prev : [...prev, message]));
+        if (message.senderRole !== 'customer') {
+          apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'PATCH' }).catch(() => {});
+        }
       }
       loadConversations();
     });
@@ -319,18 +323,24 @@ export default function MessagesPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-[#e3e4d9] bg-white p-3">
-                <input
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder={vi ? 'Nhập tin nhắn cho xưởng…' : 'Write a message to the workshop…'}
-                  className="shop-field flex-1"
-                  maxLength={2000}
-                />
-                <button type="submit" disabled={sending || !draft.trim()} className="shop-button shrink-0">
-                  <Send size={15} /> {vi ? 'Gửi' : 'Send'}
-                </button>
-              </form>
+              {activeConv?.partnerActive === false ? (
+                <div className="border-t border-amber-200 bg-amber-50 px-4 py-3 text-center text-xs font-medium text-amber-900">
+                  {vi ? 'Tài khoản xưởng hiện tạm ngừng hoạt động. Không thể gửi thêm tin nhắn.' : 'This workshop account is currently inactive. New messages are disabled.'}
+                </div>
+              ) : (
+                <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-[#e3e4d9] bg-white p-3">
+                  <input
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={vi ? 'Nhập tin nhắn cho xưởng…' : 'Write a message to the workshop…'}
+                    className="shop-field flex-1"
+                    maxLength={2000}
+                  />
+                  <button type="submit" disabled={sending || !draft.trim()} className="shop-button shrink-0">
+                    <Send size={15} /> {vi ? 'Gửi' : 'Send'}
+                  </button>
+                </form>
+              )}
             </>
           )}
         </section>

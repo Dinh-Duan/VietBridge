@@ -40,17 +40,29 @@ export default function SellerInquiriesPanel() {
 
   const sendQuote = async (inq) => {
     const d = drafts[inq._id] || {};
-    const quotedUnitPriceUSD = Number(d.quotedUnitPriceUSD || inq.quotedUnitPriceUSD || inq.targetUnitPriceUSD || 25);
-    const leadTimeDays = Number(d.leadTimeDays || inq.leadTimeDays || 10);
+    const rawPrice = d.quotedUnitPriceUSD !== undefined
+      ? d.quotedUnitPriceUSD
+      : (inq.quotedUnitPriceUSD ?? inq.targetUnitPriceUSD ?? '');
+    const quotedUnitPriceUSD = Number(rawPrice);
+    if (rawPrice === '' || !Number.isFinite(quotedUnitPriceUSD) || quotedUnitPriceUSD < 0.01) {
+      showToast(t('Vui lòng nhập đơn giá báo sỉ hợp lệ (> $0).', 'Please enter a valid positive unit price (> $0).'), 'error');
+      return;
+    }
+    const rawDays = d.leadTimeDays !== undefined ? d.leadTimeDays : (inq.leadTimeDays ?? 10);
+    const leadTimeDays = Number(rawDays);
+    if (!Number.isInteger(leadTimeDays) || leadTimeDays < 1 || leadTimeDays > 180) {
+      showToast(t('Thời gian sản xuất phải từ 1 đến 180 ngày.', 'Lead time must be between 1 and 180 days.'), 'error');
+      return;
+    }
     try {
       await apiRequest(`/api/inquiries/${inq._id}/quote`, {
         method: 'PATCH',
-        body: { quotedUnitPriceUSD, leadTimeDays, sellerNote: d.sellerNote ?? inq.sellerNote ?? '' }
+        body: { quotedUnitPriceUSD: Number(quotedUnitPriceUSD.toFixed(2)), leadTimeDays, sellerNote: d.sellerNote ?? inq.sellerNote ?? '' }
       });
       showToast(
         t(
-          `Đã gửi báo giá $${quotedUnitPriceUSD}/sp cho ${inq.buyerName}.`,
-          `Sent quote of $${quotedUnitPriceUSD}/unit to ${inq.buyerName}.`
+          `Đã gửi báo giá $${quotedUnitPriceUSD.toFixed(2)}/sp cho ${inq.buyerName}.`,
+          `Sent quote of $${quotedUnitPriceUSD.toFixed(2)}/unit to ${inq.buyerName}.`
         )
       );
       load();
@@ -199,7 +211,7 @@ export default function SellerInquiriesPanel() {
                         className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
                       />
                     </div>
-                    <div className="sm:col-span-3 flex gap-1.5">
+                    <div className="sm:col-span-3 flex flex-wrap gap-1.5">
                       <button type="button" onClick={() => sendQuote(inq)} className="portal-primary flex-1 !py-1.5 justify-center whitespace-nowrap">
                         {inq.status === 'quoted' ? t('Cập nhật giá', 'Update Quote') : t('Gửi báo giá', 'Send Quote')}
                       </button>

@@ -24,9 +24,19 @@ function formatConversation(conv, viewerRole) {
     originProvince: seller?.originProvince || 'Vietnam',
     partnerName: isBuyer ? (seller?.shopName || seller?.name || 'Workshop') : (buyer?.name || 'Buyer'),
     partnerSubtitle: isBuyer ? (seller?.originProvince || 'Vietnam') : (buyer?.country || 'Global buyer'),
+    partnerActive: isBuyer ? Boolean(seller?.isActive !== false) : Boolean(buyer?.isActive !== false),
     lastMessageText: conv.lastMessageText || '',
     lastMessageAt: conv.lastMessageAt,
     unreadCount: isBuyer ? (conv.unreadByBuyer || 0) : (conv.unreadBySeller || 0)
+  };
+}
+
+function getParticipantIds(conv) {
+  const buyerId = conv?.buyerId?._id || conv?.buyerId;
+  const sellerId = conv?.sellerId?._id || conv?.sellerId;
+  return {
+    buyerId: buyerId ? String(buyerId) : '',
+    sellerId: sellerId ? String(sellerId) : ''
   };
 }
 
@@ -58,8 +68,8 @@ router.get('/conversations', requireAuth, requireRoles('customer', 'seller'), as
   try {
     const query = req.user.role === 'customer' ? { buyerId: req.user._id } : { sellerId: req.user._id };
     const convs = await Conversation.find(query)
-      .populate('buyerId', 'name email country')
-      .populate('sellerId', 'name shopName originProvince')
+      .populate('buyerId', 'name email country isActive preferredLang')
+      .populate('sellerId', 'name shopName originProvince isActive')
       .sort({ lastMessageAt: -1 })
       .limit(50)
       .lean();
@@ -84,7 +94,7 @@ router.post('/conversations', requireAuth, requireRoles('customer'), async (req,
       .lean();
     if (!seller) return res.status(404).json({ message: 'Workshop not found.' });
 
-    let conv = await Conversation.findOneAndUpdate(
+    const conv = await Conversation.findOneAndUpdate(
       { buyerId: req.user._id, sellerId: seller._id },
       { $setOnInsert: { buyerId: req.user._id, sellerId: seller._id, lastMessageAt: new Date() } },
       { new: true, upsert: true }
@@ -95,7 +105,7 @@ router.post('/conversations', requireAuth, requireRoles('customer'), async (req,
 
     let productContext = null;
     if (productId && mongoose.isValidObjectId(productId)) {
-      const prod = await Product.findOne({ _id: productId, isActive: true })
+      const prod = await Product.findOne({ _id: productId, sellerId: seller._id, isActive: true })
         .select('_id slug name priceUSD images')
         .lean();
       if (prod) {
@@ -119,52 +129,88 @@ router.post('/conversations', requireAuth, requireRoles('customer'), async (req,
   }
 });
 
-// Fetch messages for a conversation & mark viewer's unread counter as 0
+// Fetch latest 120 messages (newest-selected then reversed to chronological order) & mark read
 router.get('/conversations/:id', requireAuth, requireRoles('customer', 'seller'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ message: 'Conversation not found.' });
     }
     const conv = await Conversation.findById(req.params.id)
-      .populate('buyerId', 'name email country')
-      .populate('sellerId', 'name shopName originProvince');
+      .populate('buyerId', 'name email country isActive preferredLang')
+      .populate('sellerId', 'name shopName originProvince isActive')
+      .lean();
     if (!conv) return res.status(404).json({ message: 'Conversation not found.' });
 
     const uid = String(req.user._id);
-    const isBuyer = String(conv.buyerId._id) === uid;
-    const isSeller = String(conv.sellerId._id) === uid;
+    const { buyerId, sellerId } = getParticipantIds(conv);
+    const isBuyer = buyerId === uid;
+    const isSeller = sellerId === uid;
     if (!isBuyer && !isSeller) {
       return res.status(403).json({ message: 'Access denied to this conversation.' });
     }
 
-    if (isBuyer && conv.unreadByBuyer > 0) {
-      conv.unreadByBuyer = 0;
-      await conv.save();
-    } else if (isSeller && conv.unreadBySeller > 0) {
-      conv.unreadBySeller = 0;
-      await conv.save();
-    }
+    await Promise.all([
+      Conversation.updateOne(
+        { _id: conv._id },
+        { $set: isBuyer ? { unreadByBuyer: 0 } : { unreadBySeller: 0 } }
+      ),
+      DirectMessage.updateMany(
+        { conversationId: conv._id, senderId: { $ne: req.user._id }, readAt: null },
+        { $set: { readAt: new Date() } }
+      )
+    ]);
 
-    await DirectMessage.updateMany(
-      { conversationId: conv._id, senderId: { $ne: req.user._id }, readAt: null },
-      { $set: { readAt: new Date() } }
-    );
-
-    const messages = await DirectMessage.find({ conversationId: conv._id })
-      .sort({ createdAt: 1 })
+    const recentMessages = await DirectMessage.find({ conversationId: conv._id })
+      .sort({ createdAt: -1 })
       .limit(120)
       .lean();
+    recentMessages.reverse();
 
     res.json({
-      conversation: formatConversation(conv.toObject(), req.user.role),
-      messages
+      conversation: {
+        ...formatConversation(conv, req.user.role),
+        unreadCount: 0
+      },
+      messages: recentMessages
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 });
 
-// Send a message inside a conversation (persists + pushes Socket.IO realtime + notifies recipient)
+// Mark an active conversation read without refetching full history
+router.patch('/conversations/:id/read', requireAuth, requireRoles('customer', 'seller'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Conversation not found.' });
+    }
+    const conv = await Conversation.findById(req.params.id).select('buyerId sellerId').lean();
+    if (!conv) return res.status(404).json({ message: 'Conversation not found.' });
+
+    const uid = String(req.user._id);
+    const isBuyer = String(conv.buyerId) === uid;
+    const isSeller = String(conv.sellerId) === uid;
+    if (!isBuyer && !isSeller) {
+      return res.status(403).json({ message: 'Access denied to this conversation.' });
+    }
+
+    await Promise.all([
+      Conversation.updateOne(
+        { _id: conv._id },
+        { $set: isBuyer ? { unreadByBuyer: 0 } : { unreadBySeller: 0 } }
+      ),
+      DirectMessage.updateMany(
+        { conversationId: conv._id, senderId: { $ne: req.user._id }, readAt: null },
+        { $set: { readAt: new Date() } }
+      )
+    ]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Send a message inside a conversation (atomic unread $inc + Socket.IO push + typed notification)
 router.post('/conversations/:id/messages', requireAuth, requireRoles('customer', 'seller'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -176,20 +222,27 @@ router.post('/conversations/:id/messages', requireAuth, requireRoles('customer',
     }
 
     const conv = await Conversation.findById(req.params.id)
-      .populate('buyerId', 'name email country')
-      .populate('sellerId', 'name shopName originProvince');
+      .populate('buyerId', 'name email country isActive preferredLang')
+      .populate('sellerId', 'name shopName originProvince isActive')
+      .lean();
     if (!conv) return res.status(404).json({ message: 'Conversation not found.' });
 
     const uid = String(req.user._id);
-    const isBuyer = String(conv.buyerId._id) === uid;
-    const isSeller = String(conv.sellerId._id) === uid;
+    const { buyerId, sellerId } = getParticipantIds(conv);
+    const isBuyer = buyerId === uid;
+    const isSeller = sellerId === uid;
     if (!isBuyer && !isSeller) {
       return res.status(403).json({ message: 'Access denied to this conversation.' });
     }
 
+    const recipientObj = isBuyer ? conv.sellerId : conv.buyerId;
+    if (!recipientObj || recipientObj.isActive === false) {
+      return res.status(403).json({ message: 'Recipient account is no longer active.' });
+    }
+
     let productRef = undefined;
     if (req.body.productId && mongoose.isValidObjectId(req.body.productId)) {
-      const prod = await Product.findOne({ _id: req.body.productId, isActive: true })
+      const prod = await Product.findOne({ _id: req.body.productId, sellerId, isActive: true })
         .select('_id slug name priceUSD images')
         .lean();
       if (prod) {
@@ -214,35 +267,44 @@ router.post('/conversations/:id/messages', requireAuth, requireRoles('customer',
       ...(productRef ? { productRef } : {})
     });
 
-    conv.lastMessageText = cleanBody.slice(0, 200);
-    conv.lastMessageAt = msg.createdAt;
-    conv.lastSenderId = req.user._id;
-    if (isBuyer) {
-      conv.unreadBySeller = (conv.unreadBySeller || 0) + 1;
-    } else {
-      conv.unreadByBuyer = (conv.unreadByBuyer || 0) + 1;
-    }
-    await conv.save();
+    const updatedConv = await Conversation.findOneAndUpdate(
+      { _id: conv._id },
+      {
+        $set: {
+          lastMessageText: cleanBody.slice(0, 200),
+          lastMessageAt: msg.createdAt,
+          lastSenderId: req.user._id
+        },
+        $inc: isBuyer ? { unreadBySeller: 1 } : { unreadByBuyer: 1 }
+      },
+      { new: true }
+    )
+      .populate('buyerId', 'name email country')
+      .populate('sellerId', 'name shopName originProvince')
+      .lean();
 
     const payload = {
       conversationId: String(conv._id),
       message: msg.toObject()
     };
-    emitToUser(String(conv.buyerId._id), 'chat:message', payload);
-    emitToUser(String(conv.sellerId._id), 'chat:message', payload);
+    if (buyerId) emitToUser(buyerId, 'chat:message', payload);
+    if (sellerId) emitToUser(sellerId, 'chat:message', payload);
 
-    const recipientId = isBuyer ? conv.sellerId._id : conv.buyerId._id;
-    await createNotification({
-      userId: recipientId,
-      type: 'qa',
-      title: `Tin nhắn mới từ ${senderDisplayName}`,
-      message: cleanBody.slice(0, 120),
-      link: isBuyer ? `/seller/messages?conversationId=${conv._id}` : `/vi/messages?conversationId=${conv._id}`
-    });
+    const recipientId = isBuyer ? sellerId : buyerId;
+    const buyerLang = conv.buyerId?.preferredLang === 'en' ? 'en' : 'vi';
+    if (recipientId) {
+      await createNotification({
+        userId: recipientId,
+        type: 'message',
+        title: `Tin nhắn mới từ ${senderDisplayName}`,
+        message: cleanBody.slice(0, 120),
+        link: isBuyer ? `/seller/messages?conversationId=${conv._id}` : `/${buyerLang}/messages?conversationId=${conv._id}`
+      });
+    }
 
     res.status(201).json({
       message: msg,
-      conversation: formatConversation(conv.toObject(), req.user.role)
+      conversation: formatConversation(updatedConv || conv, req.user.role)
     });
   } catch (err) {
     res.status(400).json({ message: err.message });

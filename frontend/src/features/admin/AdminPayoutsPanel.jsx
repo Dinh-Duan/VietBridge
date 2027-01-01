@@ -9,7 +9,8 @@ const PAYOUT_STATUS_META = {
   pending: { labelVi: 'Chờ duyệt', labelEn: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
   approved: { labelVi: 'Đã duyệt chi', labelEn: 'Approved', cls: 'bg-sky-100 text-sky-800' },
   paid: { labelVi: 'Đã chuyển khoản', labelEn: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
-  rejected: { labelVi: 'Từ chối', labelEn: 'Rejected', cls: 'bg-rose-100 text-rose-800' }
+  rejected: { labelVi: 'Từ chối', labelEn: 'Rejected', cls: 'bg-rose-100 text-rose-800' },
+  cancelled: { labelVi: 'Xưởng đã hủy', labelEn: 'Cancelled', cls: 'bg-slate-100 text-slate-600' }
 };
 
 const fmtUSD = (val) =>
@@ -24,6 +25,7 @@ export default function AdminPayoutsPanel() {
     approvedCount: 0,
     paidCount: 0,
     rejectedCount: 0,
+    cancelledCount: 0,
     pendingHoldAmountUSD: 0,
     paidTotalUSD: 0
   });
@@ -37,6 +39,8 @@ export default function AdminPayoutsPanel() {
   const [notes, setNotes] = useState({});
   const [busyId, setBusyId] = useState('');
   const [detailPayout, setDetailPayout] = useState(null);
+  const [overrideTarget, setOverrideTarget] = useState(null);
+  const [overrideNote, setOverrideNote] = useState('');
 
   const statusLabel = (status) => {
     const meta = PAYOUT_STATUS_META[status];
@@ -66,14 +70,28 @@ export default function AdminPayoutsPanel() {
     load();
   }, [load]);
 
-  const handleResolve = async (payout, nextStatus) => {
+  const handleResolve = async (payout, nextStatus, opts = {}) => {
     if (busyId) return;
+    const noteText = String(opts.note ?? notes[payout._id] ?? '').trim();
+    if (nextStatus === 'rejected' && noteText.length < 3) {
+      showToast(
+        t(
+          'Vui lòng nhập lý do từ chối yêu cầu rút tiền (tối thiểu 3 ký tự).',
+          'Please enter a rejection reason (at least 3 characters).'
+        ),
+        'error'
+      );
+      return;
+    }
     setBusyId(payout._id);
     try {
-      const noteText = (notes[payout._id] || '').trim();
       const res = await apiRequest(`/api/payouts/${payout._id}`, {
         method: 'PATCH',
-        body: { status: nextStatus, resolutionNote: noteText }
+        body: {
+          status: nextStatus,
+          resolutionNote: noteText,
+          ...(opts.overrideDisputeHold ? { overrideDisputeHold: true } : {})
+        }
       });
       const label = statusLabel(nextStatus);
       showToast(
@@ -83,12 +101,22 @@ export default function AdminPayoutsPanel() {
         )
       );
       setNotes((prev) => ({ ...prev, [payout._id]: '' }));
+      setOverrideTarget(null);
+      setOverrideNote('');
       if (detailPayout?._id === payout._id && res?.payout) {
         setDetailPayout({ ...detailPayout, ...res.payout });
       }
       await load();
     } catch (err) {
-      showToast(err.message, 'error');
+      if (err.code === 'DISPUTE_HOLD_EXCEEDED') {
+        setOverrideTarget({ payout, nextStatus, message: err.message });
+        setOverrideNote(noteText);
+      } else {
+        showToast(err.message, 'error');
+        if (err.status === 400 || err.status === 409) {
+          await load();
+        }
+      }
     } finally {
       setBusyId('');
     }
@@ -159,6 +187,7 @@ export default function AdminPayoutsPanel() {
           <option value="approved">{t('Đã duyệt chi', 'Approved')}</option>
           <option value="paid">{t('Đã chuyển khoản', 'Paid')}</option>
           <option value="rejected">{t('Từ chối', 'Rejected')}</option>
+          <option value="cancelled">{t('Xưởng đã hủy', 'Cancelled by workshop')}</option>
         </select>
         <button
           type="button"
@@ -204,6 +233,21 @@ export default function AdminPayoutsPanel() {
                     <td className="p-3 whitespace-nowrap">
                       <div className="font-bold text-slate-900">{p.sellerName}</div>
                       <div className="text-[11px] text-slate-500">{new Date(p.createdAt).toLocaleString(locale)}</div>
+                      {p.sellerFinance && (
+                        <div className="mt-1 space-y-0.5 text-[10px] tabular-nums">
+                          <div className="text-slate-600">{t('Khả dụng:', 'Avail:')} <strong>{fmtUSD(p.sellerFinance.availableBalanceUSD)}</strong></div>
+                          {(p.sellerFinance.disputeHoldUSD || 0) > 0 && (
+                            <div className="font-semibold text-amber-800">
+                              {t('Phong tỏa:', 'Dispute hold:')} {fmtUSD(p.sellerFinance.disputeHoldUSD)} ({p.sellerFinance.openDisputesCount})
+                            </div>
+                          )}
+                          {(p.sellerFinance.deficitUSD || 0) > 0 && (
+                            <div className="font-semibold text-rose-700">
+                              {t('Âm quỹ:', 'Deficit:')} {fmtUSD(p.sellerFinance.deficitUSD)}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="p-3">
                       <div className="font-semibold text-slate-900">
@@ -360,6 +404,14 @@ export default function AdminPayoutsPanel() {
                 <dt className="text-slate-500">{t('Ngày tạo', 'Created at')}</dt>
                 <dd>{new Date(detailPayout.createdAt).toLocaleString(locale)}</dd>
               </div>
+              {detailPayout.sellerFinance && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1 tabular-nums">
+                  <div className="font-bold text-slate-700">{t('Kiểm tra rủi ro xưởng', 'Workshop risk snapshot')}</div>
+                  <div className="flex justify-between"><span>{t('Số dư khả dụng', 'Available balance')}</span><strong>{fmtUSD(detailPayout.sellerFinance.availableBalanceUSD)}</strong></div>
+                  <div className="flex justify-between"><span>{t('Phong tỏa khiếu nại', 'Open dispute hold')}</span><strong className={detailPayout.sellerFinance.disputeHoldUSD > 0 ? 'text-amber-800' : ''}>{fmtUSD(detailPayout.sellerFinance.disputeHoldUSD)} ({detailPayout.sellerFinance.openDisputesCount})</strong></div>
+                  <div className="flex justify-between"><span>{t('Khoản âm cần bù trừ', 'Deficit balance')}</span><strong className={detailPayout.sellerFinance.deficitUSD > 0 ? 'text-rose-700' : ''}>{fmtUSD(detailPayout.sellerFinance.deficitUSD)}</strong></div>
+                </div>
+              )}
               {detailPayout.note && (
                 <div>
                   <dt className="text-slate-500 mb-0.5">{t('Ghi chú của xưởng', 'Workshop note')}</dt>
@@ -385,6 +437,51 @@ export default function AdminPayoutsPanel() {
               </button>
             </div>
           </div>
+        </ModalDialog>
+      )}
+      {overrideTarget && (
+        <ModalDialog onClose={() => setOverrideTarget(null)} aria-labelledby="payout-override-title" className="portal-modal max-w-md">
+          <form
+            className="space-y-4 p-4 text-xs sm:p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (overrideNote.trim().length < 3) {
+                showToast(t('Cần nhập lý do ghi đè (tối thiểu 3 ký tự).', 'Override justification is required (min 3 characters).'), 'error');
+                return;
+              }
+              handleResolve(overrideTarget.payout, overrideTarget.nextStatus, {
+                overrideDisputeHold: true,
+                note: overrideNote
+              });
+            }}
+          >
+            <div className="space-y-1">
+              <h2 id="payout-override-title" className="text-base font-semibold text-amber-900">
+                {t('Xác nhận ghi đè phong tỏa tranh chấp', 'Confirm Dispute-Hold Override')}
+              </h2>
+              <p className="text-slate-600">{overrideTarget.message}</p>
+            </div>
+            <label className="block space-y-1 font-semibold">
+              <span>{t('Lý do ghi đè (bắt buộc ghi AuditLog)', 'Override justification (audited)')}</span>
+              <textarea
+                required
+                minLength={3}
+                rows={3}
+                value={overrideNote}
+                onChange={(e) => setOverrideNote(e.target.value)}
+                placeholder={t('VD: Đã xác minh lỗi thuộc hãng vận chuyển, cho phép chi trả.', 'e.g. Verified carrier fault; approved release.')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOverrideTarget(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
+                {t('Hủy', 'Cancel')}
+              </button>
+              <button type="submit" disabled={Boolean(busyId)} className="rounded-lg bg-amber-700 px-3 py-1.5 font-bold text-white hover:bg-amber-800">
+                {t('Ghi đè & Tiếp tục', 'Override & Continue')}
+              </button>
+            </div>
+          </form>
         </ModalDialog>
       )}
     </div>

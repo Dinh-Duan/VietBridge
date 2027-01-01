@@ -44,7 +44,12 @@ export default function DocumentVerification({ lang, t, basePath }) {
       setResult(data);
     } catch (err) {
       setResult(null);
-      setError(err.message);
+      const raw = err.message || '';
+      if (vi && err.code === 'DOCUMENT_NOT_FOUND') {
+        setError(`Không tìm thấy chứng từ hải quan cho mã ${docNum.trim().toUpperCase()}.`);
+      } else {
+        setError(raw);
+      }
     } finally {
       setLoading(false);
     }
@@ -123,28 +128,45 @@ export default function DocumentVerification({ lang, t, basePath }) {
         </div>
       )}
 
-      {result && (
+      {result && (() => {
+        const isInvalid = Boolean(result.cancelled || result.lost || result.fullyRefunded || !result.verification.valid);
+        const hasPartialRefund = !result.cancelled && !result.lost && !result.fullyRefunded && Number(result.refundedUSD || 0) > 0;
+        const verdictText = result.cancelled
+          ? (vi ? 'Đơn đã hủy · Chứng từ không còn hiệu lực' : 'Order cancelled · Document void')
+          : result.lost
+            ? (vi ? 'Kiện hàng thất lạc · Chứng từ không còn hiệu lực vận chuyển' : 'Shipment lost · Certificate superseded')
+            : result.fullyRefunded
+              ? (vi ? 'Đơn đã hoàn tiền 100% · Đã điều chỉnh giảm hóa đơn' : 'Order fully refunded · Invoice adjusted')
+              : result.verification.valid ? t.verify.valid : t.verify.invalid;
+        return (
         <div
           className={`card-glass p-6 space-y-5 border-2 ${
-            !result.cancelled && result.verification.valid ? 'border-emerald-500' : 'border-rose-500'
+            !isInvalid ? 'border-emerald-500' : 'border-rose-500'
           }`}
         >
           {/* Verification Verdict Banner */}
           <div
             className={`p-4 rounded-xl flex flex-wrap items-center justify-between gap-4 ${
-              !result.cancelled && result.verification.valid ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'
+              !isInvalid ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'
             }`}
           >
             <div className="flex items-center gap-3">
-              {!result.cancelled && result.verification.valid ? (
+              {!isInvalid ? (
                 <ShieldCheck className="w-10 h-10 text-emerald-600 shrink-0" />
               ) : (
                 <ShieldAlert className="w-10 h-10 text-rose-600 shrink-0" />
               )}
               <div>
                 <div className="font-extrabold text-lg">
-                  {result.cancelled ? (vi ? 'Đơn đã hủy · Chứng từ không còn hiệu lực' : 'Order cancelled · Document void') : result.verification.valid ? t.verify.valid : t.verify.invalid}
+                  {verdictText}
                 </div>
+                {hasPartialRefund && (
+                  <div className="text-xs font-semibold text-amber-800 mt-0.5">
+                    {vi
+                      ? `Lưu ý: Đơn hàng đã hoàn tiền một phần ($${Number(result.refundedUSD).toFixed(2)} USD).`
+                      : `Note: This order has a partial refund ($${Number(result.refundedUSD).toFixed(2)} USD).`}
+                  </div>
+                )}
                 <div className="text-xs opacity-80">
                   {vi ? 'Thuật toán:' : 'Algorithm:'} {result.verification.algorithm} • {vi ? `Đã xác minh ${result.document.verifiedCount} lần` : `Verified ${result.document.verifiedCount} times`}
                 </div>
@@ -198,7 +220,8 @@ export default function DocumentVerification({ lang, t, basePath }) {
           </div>
 
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
