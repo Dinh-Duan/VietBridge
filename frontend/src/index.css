@@ -12,6 +12,109 @@
   @apply bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(0,0,0,0.04)];
 }
 
+select {
+  cursor: pointer;
+}
+
+select:disabled {
+  cursor: not-allowed;
+}
+
+/* Keep the native menu in browsers that cannot style the picker. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select:where(:not([multiple], [size])),
+  select:where(:not([multiple], [size]))::picker(select) {
+    appearance: base-select;
+  }
+
+  select:where(:not([multiple], [size])) {
+    align-items: center;
+    gap: 0.5rem;
+    border-color: #cbd2c8;
+    background-color: #fff;
+  }
+
+  select::picker-icon {
+    content: "";
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    margin-inline-start: auto;
+    margin-inline-end: 0.125rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    flex-shrink: 0;
+    opacity: 0.7;
+    translate: 0 -0.125rem;
+    rotate: 45deg;
+  }
+
+  select:open::picker-icon {
+    translate: 0 0.0625rem;
+    rotate: 225deg;
+  }
+
+  select::picker(select) {
+    margin-block: 0.25rem;
+    max-block-size: min(22rem, 46dvh);
+    max-inline-size: calc(100vw - 1rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 0.25rem;
+    border: 1px solid #d7ddd5;
+    border-radius: 0.75rem;
+    background: #fff;
+    color: #1d3026;
+    box-shadow: 0 10px 24px rgb(15 23 42 / 13%);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  select:where(:not([multiple], [size])) option:not([hidden]) {
+    min-block-size: 2.25rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: inherit;
+    white-space: normal;
+  }
+
+  select:where(:not([multiple], [size])) option:checked {
+    background: var(--portal-tint, #e4efe9);
+    color: var(--portal-accent, #234c38);
+    font-weight: 600;
+  }
+
+  select:where(:not([multiple], [size])) option:not(:checked, :disabled):is(:hover, :focus) {
+    background: #f1f4f0;
+  }
+
+  select:where(:not([multiple], [size])) option:not([hidden]):focus-visible {
+    outline: 2px solid var(--portal-accent, #234c38);
+    outline-offset: -2px;
+  }
+
+  select option:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    flex-shrink: 0;
+  }
+
+  @media (pointer: coarse) {
+    select:where(:not([multiple], [size])) option:not([hidden]) {
+      min-block-size: 2.75rem;
+    }
+  }
+}
+
 .portal-admin {
   --portal-bg: #f6f6f3;
   --portal-accent: #1d4d3a;
@@ -108,34 +211,21 @@
   display: none;
 }
 
-.portal-nav-mobile {
-  position: relative;
-}
-
 .portal-nav-mobile select {
-  appearance: none;
   width: 100%;
   min-height: 2.5rem;
   border: 1px solid var(--chrome-border);
   border-radius: 0.5rem;
-  padding: 0.5rem 2.5rem 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem;
   background: var(--chrome-hover);
   color: var(--chrome-text);
   font-size: 0.875rem;
   font-weight: 600;
 }
 
-.portal-nav-mobile option {
+:where(.portal-nav-mobile) option {
   background: var(--chrome-bg);
   color: var(--chrome-text);
-}
-
-.portal-nav-mobile svg {
-  pointer-events: none;
-  position: absolute;
-  right: 0.75rem;
-  top: 50%;
-  transform: translateY(-50%);
 }
 
 .portal-nav-link {

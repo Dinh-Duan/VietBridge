@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { MessageSquareQuote, RefreshCw, XCircle } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useDialog } from '../../context/DialogContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 
 const statusMeta = {
   open: { vi: 'Chờ báo giá', en: 'Pending quote', cls: 'bg-amber-100 text-amber-800' },
@@ -15,10 +17,12 @@ const statusMeta = {
 
 export default function SellerInquiriesPanel() {
   const showToast = useNotice();
+  const { confirm } = useDialog();
   const { lang, t } = usePortalLang();
   const [inquiries, setInquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState({});
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,16 +76,18 @@ export default function SellerInquiriesPanel() {
   };
 
   const declineInquiry = async (inq) => {
-    if (
-      !window.confirm(
-        t(
-          `Từ chối yêu cầu báo giá sỉ của ${inq.buyerName} (${inq.requestedQty} sp)?`,
-          `Decline wholesale RFQ from ${inq.buyerName} (${inq.requestedQty} units)?`
-        )
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      tone: 'danger',
+      badge: `${inq.requestedQty} ${t('sp', 'units')}`,
+      title: t('Từ chối yêu cầu báo giá sỉ?', 'Decline wholesale RFQ?'),
+      message: t(
+        `Bạn có chắc muốn từ chối yêu cầu báo giá sỉ của ${inq.buyerName} (${inq.requestedQty} sản phẩm)?`,
+        `Are you sure you want to decline the wholesale RFQ from ${inq.buyerName} (${inq.requestedQty} units)?`
+      ),
+      confirmLabel: t('Từ chối yêu cầu', 'Decline RFQ'),
+      cancelLabel: t('Hủy', 'Cancel')
+    });
+    if (!ok) return;
     const d = drafts[inq._id] || {};
     try {
       await apiRequest(`/api/inquiries/${inq._id}/decline`, {
@@ -121,7 +127,7 @@ export default function SellerInquiriesPanel() {
         ) : inquiries.length === 0 ? (
           <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Chưa có yêu cầu báo giá sỉ nào.', 'No wholesale quote requests yet.')}</div>
         ) : (
-          inquiries.map((inq) => {
+          paginateList(inquiries, page, 10).items.map((inq) => {
             const d = drafts[inq._id] || {};
             const meta = statusMeta[inq.status];
             const statusLabel = meta ? meta[lang] : inq.status;
@@ -231,6 +237,7 @@ export default function SellerInquiriesPanel() {
           })
         )}
       </div>
+      <TablePagination page={page} pageSize={10} total={inquiries.length} setPage={setPage} loading={loading} unitVi="báo giá" unitEn="quotes" />
     </div>
   );
 }

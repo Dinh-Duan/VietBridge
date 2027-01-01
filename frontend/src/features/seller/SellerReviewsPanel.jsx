@@ -3,17 +3,21 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, HelpCircle, MessageSquareReply, RefreshCw, Star } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useDialog } from '../../context/DialogContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import ImageLightbox from '../storefront/components/ImageLightbox.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 
 export default function SellerReviewsPanel() {
   const showToast = useNotice();
+  const { confirm } = useDialog();
   const { lang, locale, t } = usePortalLang();
   const [view, setView] = useState('reviews');
   const [reviews, setReviews] = useState([]);
   const [summary, setSummary] = useState({ total: 0, avg: 0, unrepliedCount: 0, repliedCount: 0 });
   const [statusFilter, setStatusFilter] = useState('all');
   const [starFilter, setStarFilter] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [drafts, setDrafts] = useState({});
@@ -64,7 +68,17 @@ export default function SellerReviewsPanel() {
   };
 
   const deleteReply = async (rev) => {
-    if (!window.confirm(t('Xóa phản hồi của xưởng cho đánh giá này?', 'Delete your workshop reply to this review?'))) return;
+    const ok = await confirm({
+      tone: 'danger',
+      title: t('Xóa phản hồi đánh giá?', 'Delete workshop reply?'),
+      message: t(
+        'Phản hồi của xưởng cho đánh giá này sẽ bị gỡ khỏi trang sản phẩm.',
+        'Your workshop reply to this review will be removed from the product page.'
+      ),
+      confirmLabel: t('Xóa phản hồi', 'Delete reply'),
+      cancelLabel: t('Hủy', 'Cancel')
+    });
+    if (!ok) return;
     setSavingId(rev._id);
     try {
       await apiRequest(`/api/products/reviews/${rev._id}/reply`, { method: 'DELETE' });
@@ -101,7 +115,7 @@ export default function SellerReviewsPanel() {
           <select
             aria-label={t('Lọc trạng thái phản hồi', 'Filter reply status')}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
             className="border rounded-xl px-3 py-2 text-xs font-bold bg-white"
           >
             <option value="all">{t(`Tất cả (${summary.total})`, `All (${summary.total})`)}</option>
@@ -111,7 +125,7 @@ export default function SellerReviewsPanel() {
           <select
             aria-label={t('Lọc số sao', 'Filter by rating')}
             value={starFilter}
-            onChange={(e) => setStarFilter(Number(e.target.value))}
+            onChange={(e) => { setStarFilter(Number(e.target.value)); setPage(1); }}
             className="border rounded-xl px-3 py-2 text-xs font-bold bg-white"
           >
             <option value={0}>{t('Mọi số sao', 'All ratings')}</option>
@@ -146,7 +160,7 @@ export default function SellerReviewsPanel() {
         ) : filtered.length === 0 ? (
           <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Không có đánh giá nào khớp bộ lọc.', 'No reviews match the current filter.')}</div>
         ) : (
-          filtered.map((r) => {
+          paginateList(filtered, page, 10).items.map((r) => {
             const hasReply = Boolean(r.sellerReply?.text);
             const editing = drafts[r._id] !== undefined;
             return (
@@ -256,6 +270,7 @@ export default function SellerReviewsPanel() {
             );
           })
         )}
+        <TablePagination page={page} pageSize={10} total={filtered.length} setPage={setPage} loading={loading} unitVi="đánh giá" unitEn="reviews" />
       </div>
       )}
 
@@ -279,6 +294,7 @@ function SellerQuestionsSection() {
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('unanswered');
+  const [page, setPage] = useState(1);
   const [drafts, setDrafts] = useState({});
   const [savingId, setSavingId] = useState('');
 
@@ -325,7 +341,7 @@ function SellerQuestionsSection() {
           {t(`${unansweredCount} câu hỏi chưa trả lời · ${questions.length} tổng`, `${unansweredCount} unanswered · ${questions.length} total`)}
         </p>
         <div className="flex items-center gap-2">
-          <select aria-label={t('Lọc câu hỏi', 'Filter questions')} value={filter} onChange={(e) => setFilter(e.target.value)} className="border rounded-xl px-3 py-2 text-xs font-bold bg-white">
+          <select aria-label={t('Lọc câu hỏi', 'Filter questions')} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }} className="border rounded-xl px-3 py-2 text-xs font-bold bg-white">
             <option value="unanswered">{t('Chưa trả lời', 'Unanswered')}</option>
             <option value="answered">{t('Đã trả lời', 'Answered')}</option>
             <option value="all">{t('Tất cả', 'All')}</option>
@@ -339,7 +355,7 @@ function SellerQuestionsSection() {
         <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải câu hỏi…', 'Loading questions…')}</div>
       ) : visible.length === 0 ? (
         <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Không có câu hỏi nào khớp bộ lọc.', 'No questions match the current filter.')}</div>
-      ) : visible.map((q) => {
+      ) : paginateList(visible, page, 10).items.map((q) => {
         const product = q.productId || {};
         const productName = product.name?.[lang] || product.name?.vi || product.name?.en || '—';
         const editing = drafts[q._id] !== undefined;
@@ -392,6 +408,7 @@ function SellerQuestionsSection() {
           </article>
         );
       })}
+      <TablePagination page={page} pageSize={10} total={visible.length} setPage={setPage} loading={loading} unitVi="câu hỏi" unitEn="questions" />
     </div>
   );
 }

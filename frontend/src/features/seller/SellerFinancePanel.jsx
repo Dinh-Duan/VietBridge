@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Banknote, Clock, Landmark, Percent, RefreshCw, Wallet } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
+import { useDialog } from '../../context/DialogContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 
 const payoutStatusMeta = {
   pending: { vi: 'Chờ duyệt', en: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
@@ -17,11 +19,14 @@ const fmtUSD = (val) => `$${Number(val || 0).toLocaleString('en-US', { minimumFr
 
 export default function SellerFinancePanel() {
   const showToast = useNotice();
+  const { confirm } = useDialog();
   const { lang, locale, t } = usePortalLang();
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [payoutsPage, setPayoutsPage] = useState(1);
+  const [ledgerPage, setLedgerPage] = useState(1);
   const [form, setForm] = useState({
     amountUSD: '',
     bankName: '',
@@ -66,7 +71,19 @@ export default function SellerFinancePanel() {
   };
 
   const handleCancelPayout = async (payout) => {
-    if (!window.confirm(t(`Hủy yêu cầu rút tiền $${Number(payout.amountUSD).toFixed(2)} đang chờ duyệt?`, `Cancel pending payout request of $${Number(payout.amountUSD).toFixed(2)}?`))) return;
+    const amountLabel = `$${Number(payout.amountUSD).toFixed(2)}`;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: amountLabel,
+      title: t('Hủy yêu cầu rút tiền?', 'Cancel payout request?'),
+      message: t(
+        `Yêu cầu rút ${amountLabel} đang chờ duyệt sẽ bị hủy và số dư sẽ quay về tài khoản khả dụng của xưởng.`,
+        `Your pending payout request of ${amountLabel} will be cancelled and returned to your available balance.`
+      ),
+      confirmLabel: t('Hủy yêu cầu', 'Cancel request'),
+      cancelLabel: t('Quay lại', 'Keep request')
+    });
+    if (!ok) return;
     try {
       await apiRequest(`/api/payouts/seller/${payout._id}/cancel`, { method: 'POST' });
       showToast(t('Đã hủy yêu cầu rút tiền.', 'Payout request cancelled.'));
@@ -235,7 +252,7 @@ export default function SellerFinancePanel() {
                   <tbody className="divide-y divide-slate-100">
                     {payouts.length === 0 ? (
                       <tr><td colSpan={4} className="p-6 text-center text-slate-500">{t('Chưa có yêu cầu rút tiền nào.', 'No payout requests yet.')}</td></tr>
-                    ) : payouts.map((p) => {
+                    ) : paginateList(payouts, payoutsPage, 10).items.map((p) => {
                       const meta = payoutStatusMeta[p.status];
                       const label = meta ? meta[lang] : p.status;
                       const cls = meta ? meta.cls : 'bg-slate-100 text-slate-700';
@@ -267,6 +284,16 @@ export default function SellerFinancePanel() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                page={payoutsPage}
+                pageSize={10}
+                total={payouts.length}
+                setPage={setPayoutsPage}
+                loading={loading}
+                unitVi="yêu cầu"
+                unitEn="requests"
+                className="border-t border-slate-100 p-3"
+              />
             </div>
           </div>
 
@@ -292,7 +319,7 @@ export default function SellerFinancePanel() {
                   <tbody className="divide-y divide-slate-100">
                     {ledger.length === 0 ? (
                       <tr><td colSpan={8} className="p-6 text-center text-slate-500">{t('Chưa có giao dịch đối soát nào.', 'No settlement entries yet.')}</td></tr>
-                    ) : ledger.map((row) => (
+                    ) : paginateList(ledger, ledgerPage, 15).items.map((row) => (
                       <tr key={row.orderId} className="hover:bg-slate-50">
                         <td className="p-3 font-mono font-bold text-slate-900">{row.orderNumber}</td>
                         <td className="p-3">{row.destinationCountry}</td>
@@ -330,6 +357,16 @@ export default function SellerFinancePanel() {
                   </tbody>
               </table>
             </div>
+            <TablePagination
+              page={ledgerPage}
+              pageSize={15}
+              total={ledger.length}
+              setPage={setLedgerPage}
+              loading={loading}
+              unitVi="giao dịch"
+              unitEn="entries"
+              className="border-t border-slate-100 p-3"
+            />
           </div>
         </>
       )}

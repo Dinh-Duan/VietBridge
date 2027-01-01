@@ -4,6 +4,7 @@ import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
 import ModalDialog from '../../components/ModalDialog.jsx';
+import TablePagination, { paginateList } from '../../components/TablePagination.jsx';
 import OperatorReturnsPanel from '../ops/OperatorReturnsPanel.jsx';
 import OrderQueuePagination from '../ops/OrderQueuePagination.jsx';
 import useOrderQueue from '../ops/useOrderQueue.js';
@@ -71,6 +72,9 @@ export default function AdminOperationsPanel() {
   const [appBusyId, setAppBusyId] = useState('');
   const [deleteReviewTarget, setDeleteReviewTarget] = useState(null);
   const [retryingOrderId, setRetryingOrderId] = useState('');
+  const [appsPage, setAppsPage] = useState(1);
+  const [modProductsPage, setModProductsPage] = useState(1);
+  const [modReviewsPage, setModReviewsPage] = useState(1);
 
   const loadModeration = useCallback(async () => {
     setModLoading(true);
@@ -274,6 +278,9 @@ export default function AdminOperationsPanel() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                setAppsPage(1);
+                setModProductsPage(1);
+                setModReviewsPage(1);
                 setModSearch(modSearchInput);
               }}
               className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5 flex-1 min-w-52"
@@ -303,12 +310,12 @@ export default function AdminOperationsPanel() {
                 )}
               </h2>
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select aria-label={t('Lọc loại hồ sơ', 'Filter application type')} value={appTypeFilter} onChange={(e) => setAppTypeFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium">
+                <select aria-label={t('Lọc loại hồ sơ', 'Filter application type')} value={appTypeFilter} onChange={(e) => { setAppsPage(1); setAppTypeFilter(e.target.value); }} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium">
                   <option value="all">{t('Mọi vai trò', 'All roles')}</option>
                   <option value="seller">{t('Người bán (Seller)', 'Seller')}</option>
                   <option value="operator">{t('Vận hành (Operator)', 'Operator')}</option>
                 </select>
-                <select aria-label={t('Lọc trạng thái hồ sơ', 'Filter application status')} value={appStatusFilter} onChange={(e) => setAppStatusFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium">
+                <select aria-label={t('Lọc trạng thái hồ sơ', 'Filter application status')} value={appStatusFilter} onChange={(e) => { setAppsPage(1); setAppStatusFilter(e.target.value); }} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium">
                   <option value="all">{t('Mọi trạng thái', 'All statuses')}</option>
                   <option value="pending">{t('Chờ duyệt', 'Pending')}</option>
                   <option value="approved">{t('Đã duyệt', 'Approved')}</option>
@@ -332,7 +339,7 @@ export default function AdminOperationsPanel() {
                   <tr><td colSpan={6} className="p-6 text-center text-slate-500">{t('Đang tải hồ sơ đăng ký…', 'Loading applications…')}</td></tr>
                 ) : applications.length === 0 ? (
                   <tr><td colSpan={6} className="p-6 text-center text-slate-500">{t('Chưa có hồ sơ đăng ký nào khớp bộ lọc.', 'No matching applications.')}</td></tr>
-                ) : applications.map((app) => {
+                ) : paginateList(applications, appsPage, 10).items.map((app) => {
                   const isPending = app.status === 'pending';
                   const isOp = app.applicationType === 'operator';
                   const badgeCls = app.status === 'approved'
@@ -380,6 +387,16 @@ export default function AdminOperationsPanel() {
                 })}
               </tbody>
             </table>
+            <TablePagination
+              page={appsPage}
+              pageSize={10}
+              total={applications.length}
+              setPage={setAppsPage}
+              loading={modLoading}
+              unitVi="hồ sơ"
+              unitEn="applications"
+              className="border-t border-slate-100 p-3"
+            />
           </div>
 
           {reviewApp && (
@@ -511,7 +528,7 @@ export default function AdminOperationsPanel() {
                   <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Đang tải dữ liệu kiểm duyệt…', 'Loading moderation queue…')}</td></tr>
                 ) : modData.products.length === 0 ? (
                   <tr><td colSpan={5} className="p-6 text-center text-slate-500">{t('Không có sản phẩm phù hợp.', 'No matching products.')}</td></tr>
-                ) : modData.products.map((p) => (
+                ) : paginateList(modData.products, modProductsPage, 10).items.map((p) => (
                   <tr key={p._id} className="hover:bg-slate-50">
                     <td className="p-3">
                       <div className="font-semibold text-slate-900">{vi ? (p.name?.vi || p.name?.en) : (p.name?.en || p.name?.vi)}</div>
@@ -541,6 +558,16 @@ export default function AdminOperationsPanel() {
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              page={modProductsPage}
+              pageSize={10}
+              total={modData.products.length}
+              setPage={setModProductsPage}
+              loading={modLoading}
+              unitVi="sản phẩm"
+              unitEn="products"
+              className="border-t border-slate-100 p-3"
+            />
           </div>
 
           <div className="card-glass overflow-x-auto">
@@ -561,7 +588,7 @@ export default function AdminOperationsPanel() {
                   <tr><td colSpan={4} className="p-6 text-center text-slate-500">{t('Đang tải đánh giá…', 'Loading reviews…')}</td></tr>
                 ) : modData.reviews.length === 0 ? (
                   <tr><td colSpan={4} className="p-6 text-center text-slate-500">{t('Không có đánh giá phù hợp.', 'No matching reviews.')}</td></tr>
-                ) : modData.reviews.map((r) => (
+                ) : paginateList(modData.reviews, modReviewsPage, 10).items.map((r) => (
                   <tr key={r._id} className="hover:bg-slate-50">
                     <td className="p-3 whitespace-nowrap">
                       <div className="font-semibold text-slate-900">{r.userName}</div>
@@ -585,6 +612,16 @@ export default function AdminOperationsPanel() {
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              page={modReviewsPage}
+              pageSize={10}
+              total={modData.reviews.length}
+              setPage={setModReviewsPage}
+              loading={modLoading}
+              unitVi="đánh giá"
+              unitEn="reviews"
+              className="border-t border-slate-100 p-3"
+            />
           </div>
 
           {deleteReviewTarget && (
