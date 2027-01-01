@@ -25,8 +25,6 @@ export default function CampaignLandingPage() {
       const found = (d.campaigns || []).find((c) => c.slug === slug);
       if (!found) { setError('missing'); return; }
       setCampaign(found);
-      setCountry(found.country, false);
-      setCurrency(found.currency);
       syncSeoHead({
         title: `${lang === 'vi' ? found.headline.vi : found.headline.en} | VietBridge Export`,
         description: lang === 'vi' ? found.subheadline.vi : found.subheadline.en

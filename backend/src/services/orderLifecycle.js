@@ -117,16 +117,36 @@ export async function deliverCancellationNotice(order, failStage = '') {
 export async function finishCancellation(order, failStage = '') {
   if (order.status !== 'cancelled' || order.cancellation?.state !== 'recovering') return order;
   const skipSellerIds = new Set((order.cancellation?.skipRestockSellerIds || []).map(String));
-  const quantities = new Map();
+  const plainQuantities = new Map();
+  const variantQuantities = new Map();
   for (const item of order.items) {
     if (skipSellerIds.has(String(item.sellerId))) continue;
     const id = String(item.productId);
-    quantities.set(id, (quantities.get(id) || 0) + item.qty);
+    if (item.variantSku) {
+      const key = `${id}::${String(item.variantSku).toUpperCase()}`;
+      variantQuantities.set(key, (variantQuantities.get(key) || 0) + item.qty);
+    } else {
+      plainQuantities.set(id, (plainQuantities.get(id) || 0) + item.qty);
+    }
   }
-  for (const [_id, stock] of quantities) {
+  const restockTargets = new Set([...plainQuantities.keys(), ...[...variantQuantities.keys()].map((k) => k.split('::')[0])]);
+  for (const _id of restockTargets) {
+    const inc = { __v: 1 };
+    const arrayFilters = [];
+    const plainQty = plainQuantities.get(_id) || 0;
+    if (plainQty > 0) inc.stock = plainQty;
+    let vIdx = 0;
+    for (const [key, vQty] of variantQuantities.entries()) {
+      const [pid, sku] = key.split('::');
+      if (pid !== _id) continue;
+      inc[`variants.$[v${vIdx}].stock`] = vQty;
+      arrayFilters.push({ [`v${vIdx}.sku`]: sku });
+      vIdx += 1;
+    }
     const result = await Product.updateOne(
       { _id, restoredOrders: { $ne: order._id } },
-      { $inc: { stock, __v: 1 }, $addToSet: { restoredOrders: order._id } }
+      { $inc: inc, $addToSet: { restoredOrders: order._id } },
+      ...(arrayFilters.length ? [{ arrayFilters }] : [])
     );
     if (!result.matchedCount && !(await Product.exists({ _id, restoredOrders: order._id }))) {
       console.warn(`[Cancellation] Product ${_id} missing during restock for ${order.orderNumber}; continuing recovery.`);
@@ -208,6 +228,9 @@ export async function cancellationTransition(current, actor, body) {
     if (unrecalled.length > 0 && body.overrideUnrecalled === true) {
       skipRestockSellerIds = unrecalled;
     }
+  } else if (!buyer && !decline && mode === 'request' && Array.isArray(body.skipRestockSellerIds) && body.skipRestockSellerIds.length > 0) {
+    const readySet = new Set((current.readySellerIds || []).map(String));
+    skipRestockSellerIds = [...new Set(body.skipRestockSellerIds.map(String).filter((id) => readySet.has(id)))];
   }
 
   if (await ReturnRequest.exists({ orderId: current._id, status: { $in: ['pending', 'approved', 'refunded'] } })) {

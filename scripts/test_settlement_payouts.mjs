@@ -351,7 +351,7 @@ async function main() {
   const finAfterPartial = (await req('/api/payouts/seller/summary', {}, sellerCookie)).data.summary;
   assert(
     toCents(finAfterPartial.refundedDeductionUSD) === expectedDedCents &&
-      finAfterPartial.disputeHoldUSD === 0 &&
+      toCents(finAfterPartial.disputeHoldUSD) === toCents(finBeforeClaim.disputeHoldUSD) &&
       toCents(finAfterPartial.availableBalanceUSD) ===
         toCents(finBeforeClaim.availableBalanceUSD) - toCents(safePayoutAmt) - expectedDedCents,
     `Dispute hold released & deduction matches exact cent formula ($${fromCents(expectedDedCents).toFixed(2)})`

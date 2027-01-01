@@ -40,6 +40,12 @@ const returnRequestSchema = new mongoose.Schema(
     description: { type: String, required: true, trim: true, maxlength: 1500 },
     evidenceImages: { type: [String], default: [] },
     claimedItems: { type: [claimedItemSchema], default: [] },
+    resolutionType: {
+      type: String,
+      enum: ['refund', 'exchange'],
+      default: 'refund'
+    },
+    returnTrackingNumber: { type: String, default: '', trim: true, maxlength: 120 },
     faultParty: {
       type: String,
       enum: ['unassigned', 'seller', 'carrier', 'platform', 'customs'],

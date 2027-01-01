@@ -302,9 +302,23 @@ export default function SellerFinancePanel() {
                         <td className="p-3 text-right text-rose-700 tabular-nums">{row.refundedDeductionUSD > 0 ? `-${fmtUSD(row.refundedDeductionUSD)}` : '$0.00'}</td>
                         <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums">{fmtUSD(row.netUSD)}</td>
                         <td className="p-3 space-x-1 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${row.settled ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
-                            {row.settled ? t('Đã quyết toán', 'Settled') : t('Tạm giữ (Escrow)', 'Escrow')}
-                          </span>
+                          {row.status === 'lost' ? (
+                            <span className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-rose-100 text-rose-800">
+                              {t('Thất lạc', 'Lost')}
+                            </span>
+                          ) : row.settled ? (
+                            <span className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-emerald-100 text-emerald-800">
+                              {t('Đã quyết toán', 'Settled')}
+                            </span>
+                          ) : row.inHoldPeriod ? (
+                            <span className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-amber-100 text-amber-800">
+                              {t('Đang chờ đối soát', 'In hold period')}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-sky-100 text-sky-800">
+                              {t('Tạm giữ (Escrow)', 'Escrow')}
+                            </span>
+                          )}
                           {row.refunded && (
                             <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${row.refundStatus === 'full' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
                               {row.refundStatus === 'full' ? t('Đã hoàn tiền', 'Refunded') : t('Hoàn một phần', 'Partial refund')}

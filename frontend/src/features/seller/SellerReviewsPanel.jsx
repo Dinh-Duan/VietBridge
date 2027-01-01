@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ExternalLink, MessageSquareReply, RefreshCw, Star } from 'lucide-react';
+import { CheckCircle2, ExternalLink, HelpCircle, MessageSquareReply, RefreshCw, Star } from 'lucide-react';
 import { apiRequest } from '../../utils/api.js';
 import { useNotice } from '../../context/NoticeContext.jsx';
 import { usePortalLang } from '../../context/PortalLangContext.jsx';
@@ -9,6 +9,7 @@ import ImageLightbox from '../storefront/components/ImageLightbox.jsx';
 export default function SellerReviewsPanel() {
   const showToast = useNotice();
   const { lang, locale, t } = usePortalLang();
+  const [view, setView] = useState('reviews');
   const [reviews, setReviews] = useState([]);
   const [summary, setSummary] = useState({ total: 0, avg: 0, unrepliedCount: 0, repliedCount: 0 });
   const [statusFilter, setStatusFilter] = useState('all');
@@ -124,6 +125,16 @@ export default function SellerReviewsPanel() {
         </div>
       </header>
 
+      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold">
+        <button type="button" aria-pressed={view === 'reviews'} onClick={() => setView('reviews')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${view === 'reviews' ? 'bg-amber-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+          <Star size={13} /> {t('Đánh giá', 'Reviews')}
+        </button>
+        <button type="button" aria-pressed={view === 'qa'} onClick={() => setView('qa')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${view === 'qa' ? 'bg-amber-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+          <HelpCircle size={13} /> {t('Hỏi đáp sản phẩm', 'Product Q&A')}
+        </button>
+      </div>
+
+      {view === 'qa' ? <SellerQuestionsSection /> : (
       <div className="space-y-3">
         {loading ? (
           <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải đánh giá sản phẩm…', 'Loading product reviews…')}</div>
@@ -246,6 +257,7 @@ export default function SellerReviewsPanel() {
           })
         )}
       </div>
+      )}
 
       {lightbox && (
         <ImageLightbox
@@ -256,6 +268,130 @@ export default function SellerReviewsPanel() {
           onClose={() => setLightbox(null)}
         />
       )}
+    </div>
+  );
+}
+
+
+function SellerQuestionsSection() {
+  const showToast = useNotice();
+  const { lang, locale, t } = usePortalLang();
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('unanswered');
+  const [drafts, setDrafts] = useState({});
+  const [savingId, setSavingId] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/api/products/seller/questions');
+      setQuestions(data.questions || []);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const submitAnswer = async (q) => {
+    const answer = String(drafts[q._id] ?? q.answer ?? '').trim();
+    if (answer.length < 3) {
+      showToast(t('Câu trả lời cần ít nhất 3 ký tự.', 'Answers need at least 3 characters.'), 'error');
+      return;
+    }
+    setSavingId(q._id);
+    try {
+      await apiRequest(`/api/products/questions/${q._id}/answer`, { method: 'PATCH', body: { answer } });
+      showToast(t('Đã đăng câu trả lời công khai trên trang sản phẩm.', 'Answer published on the product page.'));
+      setDrafts((prev) => { const next = { ...prev }; delete next[q._id]; return next; });
+      await load();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSavingId('');
+    }
+  };
+
+  const unansweredCount = questions.filter((q) => !q.answer).length;
+  const visible = questions.filter((q) => (filter === 'unanswered' ? !q.answer : filter === 'answered' ? Boolean(q.answer) : true));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <p className="text-slate-500">
+          {t(`${unansweredCount} câu hỏi chưa trả lời · ${questions.length} tổng`, `${unansweredCount} unanswered · ${questions.length} total`)}
+        </p>
+        <div className="flex items-center gap-2">
+          <select aria-label={t('Lọc câu hỏi', 'Filter questions')} value={filter} onChange={(e) => setFilter(e.target.value)} className="border rounded-xl px-3 py-2 text-xs font-bold bg-white">
+            <option value="unanswered">{t('Chưa trả lời', 'Unanswered')}</option>
+            <option value="answered">{t('Đã trả lời', 'Answered')}</option>
+            <option value="all">{t('Tất cả', 'All')}</option>
+          </select>
+          <button type="button" onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50" aria-label={t('Tải lại', 'Refresh')}>
+            <RefreshCw size={16} />
+          </button>
+        </div>
+      </div>
+      {loading ? (
+        <div className="card-glass p-6 text-sm text-slate-500">{t('Đang tải câu hỏi…', 'Loading questions…')}</div>
+      ) : visible.length === 0 ? (
+        <div className="card-glass p-8 text-center text-sm text-slate-500">{t('Không có câu hỏi nào khớp bộ lọc.', 'No questions match the current filter.')}</div>
+      ) : visible.map((q) => {
+        const product = q.productId || {};
+        const productName = product.name?.[lang] || product.name?.vi || product.name?.en || '—';
+        const editing = drafts[q._id] !== undefined;
+        return (
+          <article key={q._id} className="card-glass p-5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-sm text-slate-900">{productName}</strong>
+                {product.slug && (
+                  <Link to={`/${lang}/products/${product.slug}#product-qa`} className="inline-flex items-center gap-1 font-semibold text-amber-800 hover:underline">
+                    {t('Xem SP', 'View product')} <ExternalLink size={12} />
+                  </Link>
+                )}
+              </div>
+              <span className={`px-2.5 py-0.5 rounded-full font-bold ${q.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                {q.answer ? t('Đã trả lời', 'Answered') : t('Chờ trả lời', 'Awaiting answer')}
+              </span>
+            </div>
+            <div className="text-slate-500">
+              <strong className="text-slate-800">{q.askerName}</strong> · {new Date(q.createdAt).toLocaleDateString(locale)}
+            </div>
+            <p className="text-sm text-slate-800">{q.question}</p>
+            {q.answer && !editing ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex flex-wrap items-start justify-between gap-2">
+                <p className="text-sm text-emerald-950">{q.answer}</p>
+                <button type="button" onClick={() => setDrafts((prev) => ({ ...prev, [q._id]: q.answer }))} className="text-xs font-bold text-amber-800 hover:underline">
+                  {t('Chỉnh sửa', 'Edit')}
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <input
+                  aria-label={t('Câu trả lời', 'Answer')}
+                  maxLength={1200}
+                  value={drafts[q._id] ?? ''}
+                  onChange={(e) => setDrafts((prev) => ({ ...prev, [q._id]: e.target.value }))}
+                  placeholder={t('Trả lời công khai về chất liệu, kích thước, thời gian giao…', 'Public answer about materials, size, lead time…')}
+                  className="flex-1 min-w-60 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+                <button type="button" disabled={savingId === q._id} onClick={() => submitAnswer(q)} className="portal-primary !py-2">
+                  {savingId === q._id ? t('Đang gửi…', 'Sending…') : t('Đăng trả lời', 'Publish answer')}
+                </button>
+                {editing && (
+                  <button type="button" onClick={() => setDrafts((prev) => { const n = { ...prev }; delete n[q._id]; return n; })} className="rounded-lg border border-slate-300 px-3 py-2 font-semibold">
+                    {t('Hủy', 'Cancel')}
+                  </button>
+                )}
+              </div>
+            )}
+          </article>
+        );
+      })}
     </div>
   );
 }

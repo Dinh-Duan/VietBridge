@@ -67,6 +67,17 @@ export function AuthProvider({ children }) {
     await apiRequest('/api/auth/logout', { method: 'POST' });
     revision.current += 1;
     sessionKnown.current = true;
+    try {
+      localStorage.removeItem('vb_compare');
+      localStorage.removeItem('vb_recent');
+      localStorage.removeItem('vb_wishlist');
+      sessionStorage.removeItem('vb_checkout_preferences');
+      sessionStorage.removeItem('vb_campaign_voucher');
+      sessionStorage.removeItem('vb_affiliate_ref');
+      window.dispatchEvent(new Event('vb:auth-changed'));
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
     setUser(null);
     setSessionError(false);
   };

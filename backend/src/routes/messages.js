@@ -24,6 +24,7 @@ function formatConversation(conv, viewerRole) {
     originProvince: seller?.originProvince || 'Vietnam',
     partnerName: isBuyer ? (seller?.shopName || seller?.name || 'Workshop') : (buyer?.name || 'Buyer'),
     partnerSubtitle: isBuyer ? (seller?.originProvince || 'Vietnam') : (buyer?.country || 'Global buyer'),
+    partnerActive: isBuyer ? Boolean(seller?.isActive !== false) : Boolean(buyer?.isActive !== false),
     lastMessageText: conv.lastMessageText || '',
     lastMessageAt: conv.lastMessageAt,
     unreadCount: isBuyer ? (conv.unreadByBuyer || 0) : (conv.unreadBySeller || 0)

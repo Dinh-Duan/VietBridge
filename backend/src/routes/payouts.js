@@ -242,6 +242,7 @@ router.get('/', requireAuth, requireRoles('admin'), async (req, res) => {
     const approvedCount = byStatus.get('approved')?.count || 0;
     const paidCount = byStatus.get('paid')?.count || 0;
     const rejectedCount = byStatus.get('rejected')?.count || 0;
+    const cancelledCount = byStatus.get('cancelled')?.count || 0;
     const pendingHoldAmountCents =
       toCents(byStatus.get('pending')?.totalUSD || 0) +
       toCents(byStatus.get('approved')?.totalUSD || 0);
@@ -266,6 +267,7 @@ router.get('/', requireAuth, requireRoles('admin'), async (req, res) => {
         approvedCount,
         paidCount,
         rejectedCount,
+        cancelledCount,
         pendingHoldAmountUSD: fromCents(pendingHoldAmountCents),
         paidTotalUSD: fromCents(paidTotalCents)
       }
@@ -311,6 +313,17 @@ router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
         };
       }
 
+      const cleanNote = String(resolutionNote || '').trim().slice(0, 600);
+      if (status === 'rejected' && cleanNote.length < 3) {
+        return {
+          status: 400,
+          body: {
+            error: 'REJECTION_NOTE_REQUIRED',
+            message: 'Vui lòng nhập lý do từ chối yêu cầu rút tiền (tối thiểu 3 ký tự).'
+          }
+        };
+      }
+
       if (status === 'approved' || status === 'paid') {
         const { summary } = await computeSellerFinance(current.sellerId, {
           excludePayoutId: current._id
@@ -326,22 +339,30 @@ router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
           };
         }
         if (
-          status === 'paid' &&
           summary.disputeHoldCents > 0 &&
-          payoutCents > summary.safeWithdrawableCents &&
-          overrideDisputeHold !== true
+          payoutCents > summary.safeWithdrawableCents
         ) {
-          return {
-            status: 400,
-            body: {
-              error: 'DISPUTE_HOLD_EXCEEDED',
-              message: `Xưởng đang có $${summary.disputeHoldUSD.toFixed(2)} USD tạm phong tỏa (${summary.openDisputesCount} khiếu nại mở). Số tiền chi an toàn tối đa là $${summary.safeWithdrawableUSD.toFixed(2)} USD.`
-            }
-          };
+          if (overrideDisputeHold !== true) {
+            return {
+              status: 400,
+              body: {
+                error: 'DISPUTE_HOLD_EXCEEDED',
+                message: `Xưởng đang có $${summary.disputeHoldUSD.toFixed(2)} USD tạm phong tỏa (${summary.openDisputesCount} khiếu nại mở). Số tiền chi an toàn tối đa là $${summary.safeWithdrawableUSD.toFixed(2)} USD.`
+              }
+            };
+          }
+          if (cleanNote.length < 3) {
+            return {
+              status: 400,
+              body: {
+                error: 'OVERRIDE_NOTE_REQUIRED',
+                message: 'Cần nhập lý do ghi đè phong tỏa tranh chấp (tối thiểu 3 ký tự).'
+              }
+            };
+          }
         }
       }
 
-      const cleanNote = String(resolutionNote || '').trim().slice(0, 600);
       const resolvedAt = new Date();
       const updated = await PayoutRequest.findOneAndUpdate(
         { _id: current._id, status: current.status },
@@ -368,7 +389,7 @@ router.patch('/:id', requireAuth, requireRoles('admin'), async (req, res) => {
 
       await recordAudit({
         action: 'PAYOUT_RESOLVED',
-        severity: 'info',
+        severity: overrideDisputeHold === true ? 'warn' : 'info',
         actor: req.user,
         ip: req.ip,
         country: 'VN',

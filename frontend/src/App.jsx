@@ -30,6 +30,7 @@ const VouchersPage = lazy(() => import('./features/storefront/pages/VouchersPage
 const ProtectionPage = lazy(() => import('./features/storefront/pages/ProtectionPage.jsx'));
 const MessagesPage = lazy(() => import('./features/storefront/pages/MessagesPage.jsx'));
 const CampaignLandingPage = lazy(() => import('./features/storefront/pages/CampaignLandingPage.jsx'));
+const PartnerRegisterPage = lazy(() => import('./features/storefront/pages/PartnerRegisterPage.jsx'));
 const DocumentVerification = lazy(() => import('./features/documents/VerifyDocumentPage.jsx'));
 const AuthPage = lazy(() => import('./features/auth/AuthPage.jsx'));
 
@@ -46,9 +47,18 @@ const AdminOperationsPanel = lazy(() => import('./features/admin/AdminOperations
 
 function StorefrontLayout({ locale }) {
   const { setLang } = useStorefront();
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => setLang(locale), [locale, setLang]);
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
+    window.scrollTo(0, 0);
+  }, [pathname, hash]);
 
   return (
     <div className="vb-shop flex min-h-screen flex-col">
@@ -139,6 +149,8 @@ export default function App() {
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="verify/:docNumber?" element={<VerifyPage />} />
                 <Route path="campaigns/:slug" element={<CampaignLandingPage />} />
+                <Route path="become-seller" element={<PartnerRegisterPage role="seller" />} />
+                <Route path="become-operator" element={<PartnerRegisterPage role="operator" />} />
                 <Route path="auth" element={<BuyerAuth />} />
               </Route>
               <Route path="/verify/:docNumber?" element={<VerifyPage standalone />} />

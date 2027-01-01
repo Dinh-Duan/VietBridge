@@ -1,6 +1,7 @@
 import CountryConfig from '../models/CountryConfig.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import User from '../models/User.js';
 import Voucher from '../models/Voucher.js';
 import WholesaleInquiry, {quoteExpiresAt} from '../models/WholesaleInquiry.js';
 import { getExchangeRates, convertFromUSD } from './exchangeRateService.js';
@@ -46,15 +47,24 @@ export async function calculateLandedCost({
 
   if (!Array.isArray(items) || !items.length) throw new Error('Cart is empty');
   const totals = new Map();
+  const byProductTotals = new Map();
+  const normalizedLines = [];
   for (const item of items) {
     const id = String(item?.productId || '').toLowerCase();
+    const variantSku = String(item?.variantSku || '').trim().toUpperCase();
     const qty = item?.qty;
-    if (!Number.isSafeInteger(qty) || qty < 1 || qty + (totals.get(id) || 0) > 200) {
+    const key = `${id}::${variantSku}`;
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty + (byProductTotals.get(id) || 0) > 200) {
       throw new Error('Quantity must be a whole number from 1 to 200 per product.');
     }
-    totals.set(id, qty + (totals.get(id) || 0));
+    totals.set(key, qty + (totals.get(key) || 0));
+    byProductTotals.set(id, qty + (byProductTotals.get(id) || 0));
   }
-  items = Array.from(totals, ([productId,qty]) => ({productId,qty}));
+  for (const [key, qty] of totals.entries()) {
+    const [productId, variantSku] = key.split('::');
+    normalizedLines.push({ productId, variantSku, qty });
+  }
+  items = normalizedLines;
   if (!['DDP','DAP'].includes(incoterms)) throw new Error('Only DDP and DAP are available at checkout.');
   let acceptedInquiry = null;
   if (acceptedInquiryId) {
@@ -66,16 +76,22 @@ export async function calculateLandedCost({
       quotedUnitPriceUSD: { $gt: 0 }
     }).lean();
     if (!acceptedInquiry || quoteExpiresAt(acceptedInquiry) <= new Date() || items.length !== 1 ||
-        totals.get(String(acceptedInquiry.productId)) !== acceptedInquiry.requestedQty ||
+        byProductTotals.get(String(acceptedInquiry.productId)) !== acceptedInquiry.requestedQty ||
         country.code !== acceptedInquiry.destinationCountry || incoterms !== acceptedInquiry.incoterms ||
         await Order.exists({ inquiryId: acceptedInquiry._id, status: { $ne: 'cancelled' } })) {
       throw new Error('Báo giá đã sử dụng hoặc không khớp sản phẩm, số lượng, thị trường và điều kiện giao hàng.');
     }
   }
 
-  const productIds = items.map((i) => i.productId);
+  const productIds = [...new Set(items.map((i) => i.productId))];
   const products = await Product.find({ _id: { $in: productIds }, isActive: true });
   const productMap = new Map(products.map((p) => [String(p._id), p]));
+
+  const sellerIds = [...new Set(products.map((p) => String(p.sellerId)).filter(Boolean))];
+  const activeSellers = sellerIds.length
+    ? await User.find({ _id: { $in: sellerIds }, role: 'seller', isActive: true }).select('_id').lean()
+    : [];
+  const activeSellerSet = new Set(activeSellers.map((s) => String(s._id)));
 
   if (items.length === 0) {
     throw new Error('Cart is empty');
@@ -91,16 +107,56 @@ export async function calculateLandedCost({
     if (!product) {
       throw new Error(`Product not found or inactive: ${reqItem.productId}`);
     }
+    if (!activeSellerSet.has(String(product.sellerId))) {
+      const err = new Error(`Workshop for ${product.name.en} is currently unavailable.`);
+      err.code = 'WORKSHOP_INACTIVE';
+      throw err;
+    }
+
+    let matchedVariant = null;
+    if (reqItem.variantSku) {
+      matchedVariant = (product.variants || []).find(
+        (v) => String(v.sku || '').toUpperCase() === reqItem.variantSku
+      );
+      if (!matchedVariant) {
+        throw new Error(`Variant ${reqItem.variantSku} not found for ${product.name.en}.`);
+      }
+    }
+
+    const availableStock = matchedVariant ? Number(matchedVariant.stock) : Number(product.stock);
+    const effectiveWeightKg = matchedVariant ? Number(matchedVariant.weightKg) : Number(product.weightKg);
+    const effectiveBasePrice = matchedVariant ? Number(matchedVariant.priceUSD) : Number(product.priceUSD);
     const qty = reqItem.qty;
-    if (qty > product.stock) throw new Error('Insufficient stock for ' + product.name.en + ' (' + product.stock + ')');
+    if (qty > availableStock) {
+      const err = new Error('Insufficient stock for ' + product.name.en + (matchedVariant ? ` (${matchedVariant.labelEn})` : '') + ' (' + availableStock + ')');
+      err.code = 'INSUFFICIENT_STOCK';
+      err.stockIssue = {
+        productId: String(product._id),
+        variantSku: matchedVariant ? matchedVariant.sku : '',
+        nameEn: product.name.en,
+        nameVi: product.name.vi,
+        requestedQty: qty,
+        availableStock
+      };
+      throw err;
+    }
     const isInquiryProduct =
       acceptedInquiry && String(acceptedInquiry.productId) === String(product._id);
-    const unitPriceUSD = isInquiryProduct
-      ? Number(acceptedInquiry.quotedUnitPriceUSD)
-      : resolveUnitPriceUSD(product, qty);
+    let unitPriceUSD;
+    if (isInquiryProduct) {
+      unitPriceUSD = Number(acceptedInquiry.quotedUnitPriceUSD);
+    } else if (matchedVariant) {
+      // Scale tier discounts proportionally against the selected variant's base price.
+      const baseRetail = Math.max(0.01, Number(product.priceUSD));
+      const tierUnit = resolveUnitPriceUSD(product, qty);
+      const ratio = tierUnit < baseRetail ? tierUnit / baseRetail : 1;
+      unitPriceUSD = Number((effectiveBasePrice * ratio).toFixed(2));
+    } else {
+      unitPriceUSD = resolveUnitPriceUSD(product, qty);
+    }
     const lineTotalUSD = Number((unitPriceUSD * qty).toFixed(2));
 
-    const itemActual = Number(product.weightKg) * qty;
+    const itemActual = effectiveWeightKg * qty;
     const dim = product.dimensionsCm || { length: 20, width: 15, height: 10 };
     const itemVol = ((dim.length * dim.width * dim.height) / 5000) * qty;
 
@@ -110,7 +166,9 @@ export async function calculateLandedCost({
 
     resolvedItems.push({
       productId: product._id,
-      sku: product.sku,
+      sku: matchedVariant ? matchedVariant.sku : product.sku,
+      variantSku: matchedVariant ? matchedVariant.sku : '',
+      variantLabel: matchedVariant ? matchedVariant.labelEn : '',
       slug: product.slug,
       nameEn: product.name.en,
       nameVi: product.name.vi,
@@ -120,12 +178,12 @@ export async function calculateLandedCost({
       sellerName: product.sellerName,
       originProvince: product.originProvince,
       qty,
-      basePriceUSD: product.priceUSD,
+      basePriceUSD: effectiveBasePrice,
       unitPriceUSD,
       lineTotalUSD,
-      weightKg: product.weightKg,
+      weightKg: effectiveWeightKg,
       dimensionsCm: dim,
-      stock: product.stock
+      stock: availableStock
     });
   }
 
@@ -182,72 +240,120 @@ export async function calculateLandedCost({
   });
   importDutyUSD = Number(importDutyUSD.toFixed(2));
 
-  // VAT / GST calculation
-  // Note: For EU/UK/AU/SG/JP, VAT/GST applies on CIF + Duty; for US, state sales tax estimate (~6%)
-  const vatTaxableBase = subtotalUSD + shippingFeeUSD + importDutyUSD;
-  const vatUSD = Number((vatTaxableBase * country.vatRate).toFixed(2));
-
-  // Voucher check
+  // Voucher check BEFORE VAT so waived shipping from free_shipping vouchers is never taxed!
+  // Negotiated wholesale RFQ orders cannot stack promotional vouchers.
   let discountUSD = 0;
   let appliedVoucher = null;
+  let voucherRejectedReason = null;
   if (voucherCode && voucherCode.trim()) {
-    const v = await Voucher.findOne({
-      code: voucherCode.trim().toUpperCase(),
-      isActive: true,
-      expiresAt: { $gt: new Date() }
-    });
-    if (v && v.usedCount < v.maxUses) {
-      const countryOk =
-        !v.applicableCountries?.length || v.applicableCountries.includes(country.code);
-      const minOrderOk = subtotalUSD >= v.minOrderUSD;
-      if (countryOk && minOrderOk) {
-        if (v.discountType === 'percent') {
-          discountUSD = Number(((subtotalUSD * v.discountValue) / 100).toFixed(2));
-        } else if (v.discountType === 'fixed_usd') {
-          discountUSD = Math.min(subtotalUSD, Number(v.discountValue));
-        } else if (v.discountType === 'free_shipping') {
-          discountUSD = shippingFeeUSD;
+    if (acceptedInquiry) {
+      voucherRejectedReason = 'RFQ_NO_STACK';
+    } else {
+      const v = await Voucher.findOne({
+        code: voucherCode.trim().toUpperCase(),
+        isActive: true,
+        expiresAt: { $gt: new Date() }
+      });
+      if (!v) {
+        voucherRejectedReason = 'INVALID_OR_EXPIRED';
+      } else if (v.usedCount >= v.maxUses) {
+        voucherRejectedReason = 'EXHAUSTED';
+      } else {
+        let perUserLimitHit = false;
+        if (v.maxUsesPerUser > 0 && buyerId) {
+          const usedByBuyer = await Order.countDocuments({
+            userId: buyerId,
+            voucherCode: v.code,
+            status: { $ne: 'cancelled' }
+          });
+          if (usedByBuyer >= v.maxUsesPerUser) perUserLimitHit = true;
         }
-        appliedVoucher = {
-          code: v.code,
-          discountType: v.discountType,
-          discountValue: v.discountValue,
-          description: v.description
-        };
+        const countryOk =
+          !v.applicableCountries?.length || v.applicableCountries.includes(country.code);
+        const shopScoped = Boolean(v.sellerId);
+        const eligibleSubtotalUSD = shopScoped
+          ? Number(
+              resolvedItems
+                .filter((it) => String(it.sellerId) === String(v.sellerId))
+                .reduce((sum, it) => sum + Number(it.lineTotalUSD || 0), 0)
+                .toFixed(2)
+            )
+          : subtotalUSD;
+        const minOrderOk = eligibleSubtotalUSD >= v.minOrderUSD;
+
+        if (perUserLimitHit) {
+          voucherRejectedReason = 'PER_USER_LIMIT';
+        } else if (!countryOk) {
+          voucherRejectedReason = 'COUNTRY_NOT_ELIGIBLE';
+        } else if (shopScoped && eligibleSubtotalUSD <= 0) {
+          voucherRejectedReason = 'SHOP_NOT_IN_CART';
+        } else if (!minOrderOk) {
+          voucherRejectedReason = 'MIN_ORDER_NOT_MET';
+        } else if (v.discountType === 'free_shipping' && shippingFeeUSD <= 0) {
+          voucherRejectedReason = 'ALREADY_FREE_SHIPPING';
+        } else {
+          if (v.discountType === 'percent') {
+            discountUSD = Math.min(
+              eligibleSubtotalUSD,
+              Number(((eligibleSubtotalUSD * v.discountValue) / 100).toFixed(2))
+            );
+          } else if (v.discountType === 'fixed_usd') {
+            discountUSD = Math.min(eligibleSubtotalUSD, Number(v.discountValue));
+          } else if (v.discountType === 'free_shipping') {
+            discountUSD = shippingFeeUSD;
+          }
+          appliedVoucher = {
+            code: v.code,
+            discountType: v.discountType,
+            discountValue: v.discountValue,
+            description: v.description,
+            ...(shopScoped ? { sellerId: v.sellerId, sellerName: v.sellerName || '' } : {})
+          };
+        }
       }
     }
   }
 
+  // VAT / GST calculation — zero waived shipping when a free_shipping voucher applies
+  const taxableShippingUSD = appliedVoucher?.discountType === 'free_shipping' ? 0 : shippingFeeUSD;
+  const vatTaxableBase = subtotalUSD + taxableShippingUSD + importDutyUSD;
+  const vatUSD = Number((vatTaxableBase * country.vatRate).toFixed(2));
+
   // If DAP, buyer pays duties/VAT to carrier at customs rather than upfront at checkout
   const dutiesCollectedNow = incoterms === 'DDP' ? importDutyUSD + vatUSD : 0;
-  const totalUSD = Number(
-    Math.max(1, subtotalUSD + shippingFeeUSD + dutiesCollectedNow - discountUSD).toFixed(2)
-  );
-  const shippingToOrderRatio = Number((shippingFeeUSD / Math.max(1, subtotalUSD)).toFixed(4));
+  // Cap discount so subtotal + shipping + duties - discount === totalUSD cleanly (minimum $1.00 charge)
+  const preDiscountTotal = Number((subtotalUSD + shippingFeeUSD + dutiesCollectedNow).toFixed(2));
+  const maxDiscount = Math.max(0, Number((preDiscountTotal - 1).toFixed(2)));
+  discountUSD = Number(Math.min(discountUSD, maxDiscount).toFixed(2));
+  const totalUSD = Number(Math.max(1, preDiscountTotal - discountUSD).toFixed(2));
+  const shippingToOrderRatio = Number((taxableShippingUSD / Math.max(1, subtotalUSD)).toFixed(4));
 
   // Multi-currency conversion
   const fx = await getExchangeRates();
   const targetCurrency = String(currency || country.currency || 'USD').toUpperCase();
   const converted = convertFromUSD(totalUSD, targetCurrency, fx.rates);
 
-  // Smart Shipping Weight Optimizer: recommend lightweight items fitting remaining 0.5kg bracket
+  // Smart Shipping Weight Optimizer: strictly fit within current 0.5kg billed bracket & active workshops only
   let weightOptimizerSuggestions = [];
   if (remainingFreeWeightKg >= 0.08) {
     const inCartIds = resolvedItems.map((i) => i.productId);
+    const allActiveSellers = await User.find({ role: 'seller', isActive: true }).select('_id').lean();
     const candidates = await Product.find({
       _id: { $nin: inCartIds },
+      sellerId: { $in: allActiveSellers.map((s) => s._id) },
       isActive: true,
       stock: { $gt: 0 },
       weightKg: { $lte: remainingFreeWeightKg }
     })
       .sort({ rating: -1, priceUSD: 1 })
-      .limit(6)
+      .limit(12)
       .lean();
 
     weightOptimizerSuggestions = candidates
       .filter((p) => {
-        const vol = (p.dimensionsCm.length * p.dimensionsCm.width * p.dimensionsCm.height) / 5000;
-        return Math.max(p.weightKg, vol) <= remainingFreeWeightKg + 0.02;
+        const d = p.dimensionsCm || { length: 20, width: 15, height: 10 };
+        const vol = (d.length * d.width * d.height) / 5000;
+        return Math.max(actualWeightKg + Number(p.weightKg), volumetricWeightKg + vol) <= billedWeightKg;
       })
       .slice(0, 3)
       .map((p) => ({
@@ -310,10 +416,12 @@ export async function calculateLandedCost({
       exchangeRate: converted.rate,
       currencySymbol: converted.symbol,
       totalLocal: converted.converted,
+      vndRate: Number(fx.rates?.VND || 25450),
       fxSource: fx.source,
       fxFetchedAt: fx.fetchedAt
     },
     appliedVoucher,
+    voucherRejectedReason,
     weightOptimizerSuggestions
   };
 }

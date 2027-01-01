@@ -147,8 +147,7 @@ router.post('/prepare-payment', requireAuth, requireRoles('customer'), async (re
       timestamp
     });
 
-    const fx = await getExchangeRates();
-    const amountVND = quote.pricing.totalUSD * (fx.rates.VND || 25450);
+    const amountVND = quote.pricing.totalUSD * (quote.pricing.vndRate || 25450);
     const vietQr = buildVietQrData({ amountVND, orderRef });
 
     res.json({
@@ -160,6 +159,9 @@ router.post('/prepare-payment', requireAuth, requireRoles('customer'), async (re
       vietQr
     });
   } catch (err) {
+    if (err.code === 'INSUFFICIENT_STOCK') {
+      return res.status(400).json({ error: 'INSUFFICIENT_STOCK', message: err.message, stockIssue: err.stockIssue });
+    }
     res.status(400).json({ message: err.message });
   }
 });
@@ -249,6 +251,13 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       buyerId: req.user._id
     });
 
+    if (voucherCode && voucherCode.trim() && ['EXHAUSTED', 'PER_USER_LIMIT'].includes(quote.voucherRejectedReason)) {
+      return res.status(400).json({
+        error: 'VOUCHER_EXHAUSTED',
+        message: 'Mã ưu đãi đã hết lượt sử dụng. Vui lòng cập nhật lại đơn hàng.'
+      });
+    }
+
     const authoritativeTotal = quote.pricing.totalUSD;
 
     // 2. Mandatory Payment Integrity & HMAC Verification (Blocks unsigned or tampered payloads!)
@@ -317,22 +326,51 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
     const address = deliveryAddress(shippingAddress, req.user, quote.country.code);
     if (!address) return res.status(400).json({message:'Vui lòng xác nhận đầy đủ địa chỉ đúng quốc gia nhận hàng.'});
 
-    // 3. Atomic stock deduction with compensating rollback on failure
+    // 3. Atomic stock deduction (variant-aware) with compensating rollback on failure
     for (const item of quote.items) {
-      const updated = await Product.updateOne(
-        { _id: item.productId, isActive:true, stock: { $gte: item.qty } },
-        { $inc: { stock: -item.qty, __v: 1 } }
-      );
+      const hasVariant = Boolean(item.variantSku);
+      const updated = hasVariant
+        ? await Product.updateOne(
+            {
+              _id: item.productId,
+              isActive: true,
+              variants: { $elemMatch: { sku: item.variantSku, stock: { $gte: item.qty } } }
+            },
+            { $inc: { 'variants.$.stock': -item.qty, __v: 1 } }
+          )
+        : await Product.updateOne(
+            { _id: item.productId, isActive: true, stock: { $gte: item.qty } },
+            { $inc: { stock: -item.qty, __v: 1 } }
+          );
       if (updated.modifiedCount === 0) {
         if (deductedItems.length > 0) {
           await Promise.all(
-            deductedItems.map((d) => Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } }))
+            deductedItems.map((d) =>
+              d.variantSku
+                ? Product.updateOne(
+                    { _id: d.productId, 'variants.sku': d.variantSku },
+                    { $inc: { 'variants.$.stock': d.qty, __v: 1 } }
+                  )
+                : Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } })
+            )
           );
           deductedItems.length = 0;
         }
+        // Handle idempotent retry race on the last unit(s) in stock
+        if (idempotencyKey) {
+          const existingOrder = await Order.findOne({ userId: req.user._id, idempotencyKey }).lean();
+          if (existingOrder) {
+            const replayPayload = await buildReplayResponse(existingOrder, {
+              actor: req.user,
+              ip: req.ip,
+              failStage
+            });
+            return res.status(200).json(replayPayload);
+          }
+        }
         return res.status(400).json({ error: 'INSUFFICIENT_STOCK', message: `Insufficient stock for ${item.nameEn}` });
       }
-      deductedItems.push({ productId: item.productId, qty: item.qty });
+      deductedItems.push({ productId: item.productId, variantSku: item.variantSku || '', qty: item.qty });
     }
 
     if (quote.appliedVoucher?.code) {
@@ -363,7 +401,9 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       const affiliatePartner = await AffiliatePartner.findOne({ code: normalizedRef, isActive: true }).lean();
       if (affiliatePartner) {
         resolvedAffiliateCode = affiliatePartner.code;
-        affiliateCommissionUSD = Number((quote.pricing.subtotalUSD * affiliatePartner.commissionRate).toFixed(2));
+        const merchDiscountUSD = quote.appliedVoucher?.discountType === 'free_shipping' ? 0 : quote.pricing.discountUSD;
+        const commissionBaseUSD = Math.max(0, Number((quote.pricing.subtotalUSD - merchDiscountUSD).toFixed(2)));
+        affiliateCommissionUSD = Number((commissionBaseUSD * affiliatePartner.commissionRate).toFixed(2));
       }
     }
 
@@ -384,6 +424,9 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
       incoterms,
       carrier: quote.selectedCarrier.code,
       carrierName: quote.selectedCarrier.name,
+      orderNote: String(req.body.orderNote || '').trim().slice(0, 500),
+      giftWrap: Boolean(req.body.giftWrap),
+      giftMessage: req.body.giftWrap ? String(req.body.giftMessage || '').trim().slice(0, 300) : '',
       actualWeightKg: quote.weight.actualWeightKg,
       volumetricWeightKg: quote.weight.volumetricWeightKg,
       chargeableWeightKg: quote.weight.billedWeightKg,
@@ -448,7 +491,14 @@ router.post('/checkout', requireAuth, requireRoles('customer'), async (req, res)
   } catch (err) {
     if (deductedItems.length > 0 && !createdOrder) {
       await Promise.all(
-        deductedItems.map((d) => Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } }))
+        deductedItems.map((d) =>
+          d.variantSku
+            ? Product.updateOne(
+                { _id: d.productId, 'variants.sku': d.variantSku },
+                { $inc: { 'variants.$.stock': d.qty, __v: 1 } }
+              )
+            : Product.updateOne({ _id: d.productId }, { $inc: { stock: d.qty, __v: 1 } })
+        )
       ).catch(() => {});
     }
     if (voucherIncremented && !createdOrder) {
@@ -558,8 +608,9 @@ router.post('/track', async (req, res) => {
       return res.status(404).json({ message: 'No shipment matches that order number and verification detail.' });
     }
 
+    const normPostal = (v) => String(v || '').replace(/[\s-]+/g, '').toLowerCase();
     const emailMatch = String(order.buyerEmail || '').trim().toLowerCase() === verifier;
-    const postalMatch = String(order.shippingAddress?.postalCode || '').trim().toLowerCase() === verifier;
+    const postalMatch = normPostal(order.shippingAddress?.postalCode) === normPostal(verifier);
     if (!emailMatch && !postalMatch) {
       return res.status(404).json({ message: 'No shipment matches that order number and verification detail.' });
     }
@@ -571,6 +622,9 @@ router.post('/track', async (req, res) => {
         destinationCountry: order.destinationCountry,
         carrier: order.carrier,
         carrierName: order.carrierName,
+        trackingNumber: order.trackingNumber || '',
+        orderNote: order.orderNote || '',
+        giftWrap: Boolean(order.giftWrap),
         incoterms: order.incoterms,
         createdAt: order.createdAt,
         customsHours: order.customsHours,
@@ -638,6 +692,10 @@ router.get('/seller', requireAuth, requireRoles('seller'), async (req, res) => {
         cancellationPending: o.cancellation?.state === 'requested',
         recallRequestedAt: o.cancellation?.requestedAt,
         canRecall: o.cancellation?.recallResponses?.find((r) => String(r.sellerId) === mySellerId)?.canRecall,
+        orderNote: o.orderNote || '',
+        giftWrap: Boolean(o.giftWrap),
+        giftMessage: o.giftMessage || '',
+        trackingNumber: o.trackingNumber || '',
         sellerReady,
         readyWorkshopsCount: progress.readyCount,
         totalWorkshopsCount: progress.totalWorkshops
@@ -820,6 +878,8 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
           }
         });
 
+        const buyerUser = await User.findById(updated.userId).select('preferredLang').lean();
+        const buyerLang = buyerUser?.preferredLang === 'en' ? 'en' : 'vi';
         await createNotification({
           userId: updated.userId,
           type: 'order',
@@ -829,7 +889,7 @@ router.patch('/:id/seller-ready', requireAuth, requireRoles('seller'), async (re
           message: allReady
             ? `${workshopName} đã hoàn tất đóng gói và sẵn sàng bàn giao hãng vận chuyển.`
             : `${workshopName} đã bàn giao phần hàng của xưởng (${finalProgress.readyCount}/${finalProgress.totalWorkshops} xưởng hoàn tất).`,
-          link: `/vi/orders?order=${updated.orderNumber}`
+          link: `/${buyerLang}/orders?order=${updated.orderNumber}`
         });
 
         return res.json({
@@ -979,6 +1039,9 @@ router.patch('/:id/status', requireAuth, requireRoles('operator'), async (req, r
       }
       if (status === 'lost' && !note?.trim()) return res.status(400).json({ message: 'Cần ghi lý do thất lạc.' });
       const changes = { status, ...(status === 'delivered' ? { deliveredAt: new Date() } : {}) };
+      if (typeof req.body.trackingNumber === 'string' && req.body.trackingNumber.trim()) {
+        changes.trackingNumber = req.body.trackingNumber.trim().slice(0, 80);
+      }
       if (customsHours !== undefined && customsHours !== '') {
         const ch = Number(customsHours);
         if (!Number.isFinite(ch) || ch < 0) return res.status(400).json({ message: 'Số giờ thông quan không hợp lệ.' });

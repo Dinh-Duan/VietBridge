@@ -16,6 +16,8 @@ export default function ProductCard({ product }) {
   const compared = compareItems.some((p) => p._id === product._id);
   const vi = lang === 'vi';
   const addLabel = vi ? 'Thêm vào giỏ' : 'Add to cart';
+  const hasSale = Number(product.compareAtPriceUSD || 0) > Number(product.priceUSD || 0);
+  const salePct = hasSale ? Math.round((1 - product.priceUSD / product.compareAtPriceUSD) * 100) : 0;
 
   return (
     <article className="shop-panel group relative flex min-w-0 flex-col overflow-hidden">
@@ -29,6 +31,11 @@ export default function ProductCard({ product }) {
             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
           />
         </Link>
+        {hasSale && salePct > 0 && (
+          <span className="absolute left-2 top-2 rounded-full bg-rose-700 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm">
+            -{salePct}%
+          </span>
+        )}
         <div className="absolute right-2 top-2 flex flex-col gap-1.5">
           <button
             type="button"
@@ -72,7 +79,12 @@ export default function ProductCard({ product }) {
           <Link to={to} className="line-clamp-2 hover:text-brand-700 hover:underline">{title}</Link>
         </h3>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-1.5">
-          <strong className="text-sm tabular-nums text-brand-800 sm:text-lg">{formatPrice(product.priceUSD)}</strong>
+          <div className="flex flex-col leading-tight">
+            <strong className="text-sm tabular-nums text-brand-800 sm:text-lg">{formatPrice(product.priceUSD)}</strong>
+            {hasSale && (
+              <span className="text-[11px] text-slate-400 line-through tabular-nums">{formatPrice(product.compareAtPriceUSD)}</span>
+            )}
+          </div>
           <button
             type="button"
             disabled={inCart >= limit}

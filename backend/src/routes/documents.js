@@ -9,6 +9,7 @@ import {
 } from '../services/documentService.js';
 import { recordAudit } from '../services/auditService.js';
 import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
+import { getRefundedCentsByOrderIds, toCents, fromCents } from '../services/settlementService.js';
 
 const router = express.Router();
 
@@ -33,15 +34,21 @@ function canReadOrder(user, order) {
 
 const documentRoles = requireRoles('customer', 'operator', 'admin');
 
-// Public list of recent signed certificate numbers from DB (for verification quick-fill)
+// Public list of recent signed certificate numbers from active (non-cancelled, non-lost) orders
 router.get('/samples', async (req, res) => {
   try {
     const docs = await CustomsDocument.find({})
       .sort({ signedAt: -1, createdAt: -1 })
-      .limit(3)
-      .select('docNumber')
+      .limit(20)
+      .select('docNumber orderId')
       .lean();
-    res.json({ docNumbers: docs.map((d) => d.docNumber) });
+    const orderIds = docs.map((d) => d.orderId).filter(Boolean);
+    const activeOrders = orderIds.length
+      ? await Order.find({ _id: { $in: orderIds }, status: { $nin: ['cancelled', 'lost'] } }).select('_id').lean()
+      : [];
+    const activeSet = new Set(activeOrders.map((o) => String(o._id)));
+    const valid = docs.filter((d) => activeSet.has(String(d.orderId))).slice(0, 3);
+    res.json({ docNumbers: valid.map((d) => d.docNumber) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -127,8 +134,15 @@ router.get('/verify/:docNumber', optionalAuth, async (req, res) => {
       }
     });
 
-    const order = await Order.findById(result.doc.orderId).select('userId status');
+    const order = await Order.findById(result.doc.orderId).select('userId status totalUSD').lean();
     const cancelled = order?.status === 'cancelled';
+    const lost = order?.status === 'lost';
+    let refundedCents = 0;
+    if (order) {
+      const refMap = await getRefundedCentsByOrderIds([order._id]);
+      refundedCents = refMap.get(String(order._id)) || 0;
+    }
+    const fullyRefunded = Boolean(order && refundedCents >= toCents(order.totalUSD));
     res.set('Cache-Control', 'private, no-store').json({
       document: {
         docNumber: result.doc.docNumber,
@@ -140,6 +154,10 @@ router.get('/verify/:docNumber', optionalAuth, async (req, res) => {
       },
       verification: result.verification,
       cancelled,
+      lost,
+      orderStatus: order?.status || null,
+      refundedUSD: fromCents(refundedCents),
+      fullyRefunded,
       canDownload: Boolean(req.user && !cancelled && order && canReadOrder(req.user, order))
     });
   } catch (err) {

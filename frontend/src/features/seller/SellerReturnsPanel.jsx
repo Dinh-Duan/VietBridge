@@ -206,6 +206,15 @@ export default function SellerReturnsPanel() {
 
                 <p className="text-sm text-slate-700">{c.description}</p>
 
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2.5 py-0.5 font-semibold ${c.resolutionType === 'exchange' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-700'}`}>
+                    {c.resolutionType === 'exchange' ? t('Khách yêu cầu đổi hàng mới', 'Buyer requested an exchange') : t('Khách yêu cầu hoàn tiền', 'Buyer requested a refund')}
+                  </span>
+                  {c.returnTrackingNumber && (
+                    <span className="text-slate-600">{t('Mã vận đơn hàng hoàn về', 'Return parcel tracking')}: <strong className="font-mono">{c.returnTrackingNumber}</strong></span>
+                  )}
+                </div>
+
                 {itemsToShow.length > 0 && (
                   <div className="rounded-lg bg-slate-50 p-3 space-y-1">
                     <div className="font-semibold text-slate-700">

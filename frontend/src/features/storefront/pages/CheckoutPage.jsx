@@ -1,9 +1,9 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, ChevronLeft, CreditCard, FileDown, QrCode, Truck } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, ChevronLeft, CreditCard, FileDown, Gift, Plus, QrCode, Truck, X } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
-import { formatLocalAmount, quantityLimit } from '../cartPricing.js';
+import { cartItemKey, formatLocalAmount, quantityLimit } from '../cartPricing.js';
 import FreeShippingBar from '../components/FreeShippingBar.jsx';
 
 const RouteMap = lazy(() => import('../components/RouteMap.jsx'));
@@ -31,18 +31,77 @@ function defaultDeliveryAddress(user, market = '') {
     ((!market || (profile?.country || user?.country) === market) ? profile : undefined);
 }
 
+function voucherReasonMessage(reason, vi) {
+  const map = {
+    EXHAUSTED: ['Mã ưu đãi đã hết lượt sử dụng.', 'This promo code has reached its usage limit.'],
+    PER_USER_LIMIT: ['Bạn đã dùng hết lượt cho mã ưu đãi này.', 'You have already used this promo code.'],
+    INVALID_OR_EXPIRED: ['Mã ưu đãi không hợp lệ hoặc đã hết hạn.', 'Promo code is invalid or expired.'],
+    COUNTRY_NOT_ELIGIBLE: ['Mã ưu đãi không áp dụng cho quốc gia nhận hàng này.', 'Promo code is not valid for this shipping country.'],
+    MIN_ORDER_NOT_MET: ['Đơn hàng chưa đạt giá trị tối thiểu cho mã này.', 'Order subtotal is below the minimum required for this code.'],
+    ALREADY_FREE_SHIPPING: ['Đơn hàng đã được miễn phí vận chuyển VNPost EMS nên không cần dùng mã freeship.', 'This order already qualifies for free EMS shipping — promo code was not used.'],
+    SHOP_NOT_IN_CART: ['Mã ưu đãi của xưởng chỉ áp dụng khi có sản phẩm từ xưởng đó trong đơn.', 'This shop voucher only applies when items from that workshop are in your order.'],
+    RFQ_NO_STACK: ['Đơn báo giá sỉ RFQ không áp dụng cộng dồn mã ưu đãi.', 'Wholesale RFQ orders cannot be stacked with promo codes.']
+  };
+  return map[reason]?.[vi ? 0 : 1] || (vi ? 'Mã ưu đãi chưa đáp ứng điều kiện cho đơn này.' : 'This order does not qualify for the promo code.');
+}
+
 export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
+  if (searchParams.has('completed')) {
+    return <CompletedReceipt orderNumber={searchParams.get('completed')} />;
+  }
   if (searchParams.has('buyNow')) {
     const slug = searchParams.get('buyNow');
     const quantity = searchParams.get('qty');
-    return <BuyNowCheckout key={JSON.stringify([slug, quantity])} slug={slug} quantity={quantity} />;
+    const variantSku = searchParams.get('variant') || '';
+    return <BuyNowCheckout key={JSON.stringify([slug, quantity, variantSku])} slug={slug} quantity={quantity} variantSku={variantSku} />;
   }
   if (searchParams.has('inquiryId')) {
     const id = searchParams.get('inquiryId');
     return <InquiryCheckout key={id} id={id} />;
   }
   return <CheckoutForm />;
+}
+
+function CompletedReceipt({ orderNumber }) {
+  const { lang } = useStorefront();
+  const vi = lang === 'vi';
+  let cached = null;
+  try {
+    cached = JSON.parse(sessionStorage.getItem(`vb_last_order:${orderNumber}`) || 'null');
+  } catch {
+    cached = null;
+  }
+  const order = cached?.order;
+  const docNumber = cached?.customsDocument?.docNumber || order?.documentNumber || '';
+  return (
+    <div className="shop-container max-w-2xl py-12 text-center space-y-5">
+      <div className="shop-panel p-8 space-y-4">
+        <CheckCircle2 className="mx-auto text-emerald-600" size={44} />
+        <h1 className="shop-title text-3xl">{vi ? 'Đã đặt hàng thành công!' : 'Order confirmed!'}</h1>
+        <p className="font-mono text-sm font-bold text-[#1d3026]">{orderNumber}</p>
+        {order && (
+          <p className="text-sm text-slate-600">
+            {vi ? 'Tổng thanh toán:' : 'Total paid:'}{' '}
+            <strong>{formatLocalAmount(order.totalLocal ?? order.totalUSD, order.currency, lang)}</strong>
+          </p>
+        )}
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <Link to={`/${lang}/orders?order=${encodeURIComponent(orderNumber)}`} className="shop-button">
+            {vi ? 'Xem đơn hàng' : 'View order'}
+          </Link>
+          {docNumber && (
+            <a href={`/api/documents/${encodeURIComponent(docNumber)}/pdf`} className="shop-button-outline">
+              <FileDown size={16} /> {vi ? 'Tải chứng từ PDF' : 'Download PDF'}
+            </a>
+          )}
+          <Link to={`/${lang}/catalog`} className="shop-button-outline">
+            {vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function InquiryCheckout({id}) {
@@ -63,14 +122,14 @@ function InquiryCheckout({id}) {
   }, [id,user?.id]);
   if (!user || failed) return (
     <div className="shop-container py-12">
-      <p role="alert">{vi ? 'Vui lòng kiểm tra lại báo giá trong Đơn hàng.' : 'Check this quote in My orders.'}</p>
-      <Link className="shop-button mt-4" to={'/'+lang+'/orders'}>{t.nav.orders}</Link>
+      <p role="alert">{vi ? 'Báo giá đã hết hạn, đã sử dụng hoặc không hợp lệ. Vui lòng kiểm tra mục Báo giá sỉ.' : 'This quote has expired, been redeemed, or is unavailable. Please check your Wholesale RFQs.'}</p>
+      <Link className="shop-button mt-4" to={'/'+lang+'/orders?tab=rfq'}>{vi ? 'Xem báo giá sỉ' : 'View Wholesale RFQs'}</Link>
     </div>
   );
   return inquiry ? <CheckoutForm inquiry={inquiry} /> : <p role="status" className="shop-container py-12">{t.common.loading}</p>;
 }
 
-function BuyNowCheckout({ slug, quantity }) {
+function BuyNowCheckout({ slug, quantity, variantSku = '' }) {
   const { lang, t } = useStorefront();
   const vi = lang === 'vi';
   const qty = Number(quantity);
@@ -90,7 +149,21 @@ function BuyNowCheckout({ slug, quantity }) {
     return () => controller.abort();
   }, [slug, valid, attempt]);
 
-  if (valid && product) return <CheckoutForm buyNowItem={{ productId: product._id, slug: product.slug, name: product.name, qty }} />;
+  const matchedVariant = variantSku && product?.variants?.find((v) => String(v.sku).toUpperCase() === variantSku.toUpperCase());
+  if (valid && product) {
+    return (
+      <CheckoutForm
+        buyNowItem={{
+          productId: product._id,
+          variantSku: matchedVariant ? matchedVariant.sku : '',
+          variantLabel: matchedVariant ? (vi ? (matchedVariant.labelVi || matchedVariant.labelEn) : matchedVariant.labelEn) : '',
+          slug: product.slug,
+          name: product.name,
+          qty
+        }}
+      />
+    );
+  }
   const productPath = validSlug && error !== 'missing' ? `/${lang}/products/${encodeURIComponent(slug)}` : '';
 
   return (
@@ -118,7 +191,8 @@ function BuyNowCheckout({ slug, quantity }) {
 }
 
 function CheckoutForm({ buyNowItem, inquiry }) {
-  const { user, lang, t, country:market, setCountry, countries, currency, cart, selectedCartItems, removeCartItems, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
+  const { user, lang, t, country:market, setCountry, countries, currency, selectedCartItems, removeCartItems, addToCart, utm, affiliateCode, sessionId, trackEvent } = useStorefront();
+  const navigate = useNavigate();
   const vi = lang === 'vi';
   const prefix = `/${lang}`;
   const { search } = useLocation();
@@ -128,16 +202,22 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   const checkoutItems = inquiry ? [{
     productId:inquiry.productId, qty:inquiry.requestedQty, name:{vi:inquiry.productName,en:inquiry.productName}
   }] : isBuyNow ? [buyNowItem] : selectedCartItems;
-  const backPath = inquiry ? prefix + '/orders' : isBuyNow ? `${prefix}/products/${encodeURIComponent(buyNowItem.slug)}` : `${prefix}/cart`;
+  const backPath = inquiry ? prefix + '/orders?tab=rfq' : isBuyNow ? `${prefix}/products/${encodeURIComponent(buyNowItem.slug)}` : `${prefix}/cart`;
   const backState = isBuyNow ? { quantity: buyNowItem.qty } : undefined;
 
   const [preferences] = useState(checkoutPreferences);
   const [carrierCode, setCarrierCode] = useState(isBuyNow ? 'DHL' : preferences.carrierCode || 'DHL');
   const [incoterms, setIncoterms] = useState(inquiry?.incoterms || (!isBuyNow && preferences.incoterms === 'DAP' ? 'DAP' : 'DDP'));
-  const [voucherInput, setVoucherInput] = useState(() => sessionStorage.getItem('vb_campaign_voucher') || preferences.voucherCode || '');
+  const [voucherInput, setVoucherInput] = useState(() => {
+    if (acceptedInquiryId) return '';
+    return sessionStorage.getItem('vb_campaign_voucher') || (!isBuyNow ? preferences.voucherCode || '' : '');
+  });
   const [voucherCode, setVoucherCode] = useState(voucherInput);
   const [availableVouchers, setAvailableVouchers] = useState([]);
   const [provider, setProvider] = useState(preferences.provider === 'vietqr_dynamic' ? 'vietqr_dynamic' : 'stripe_sandbox');
+  const [orderNote, setOrderNote] = useState('');
+  const [giftWrap, setGiftWrap] = useState(false);
+  const [giftMessage, setGiftMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [pricing, setPricing] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -149,6 +229,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   const checkoutTracked = useRef(false);
   const completedRef = useRef(false);
   const latestQuoteRef = useRef(null);
+  const abandonMetaRef = useRef({ inquiry: Boolean(inquiry), isBuyNow, country, currency, sessionId, utm });
+  abandonMetaRef.current = { inquiry: Boolean(inquiry), isBuyNow, country, currency, sessionId, utm };
   const idempotencyKeyRef = useRef(`idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   const [address, setAddress] = useState(() => addressFor(country));
   function addressFor(code, source = defaultDeliveryAddress(user, code)) {
@@ -167,11 +249,11 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   if (address.country !== country) setAddress(addressFor(country));
 
   const request = JSON.stringify({
-    items: checkoutItems.map(({ productId, qty }) => ({ productId, qty })),
+    items: checkoutItems.map(({ productId, variantSku, qty }) => ({ productId, ...(variantSku ? { variantSku } : {}), qty })),
     countryCode: country,
     carrierCode,
     currency,
-    voucherCode,
+    voucherCode: acceptedInquiryId ? '' : voucherCode,
     incoterms,
     provider,
     ...(acceptedInquiryId ? { acceptedInquiryId } : {})
@@ -180,7 +262,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   const requestKey = JSON.stringify([userId || null, request, attempt]);
   const currentPricing = pricing?.key === requestKey ? pricing : null;
   const quote = currentPricing?.quote;
-  const stockIssue = quote?.items.find((item) => item.qty > item.stock);
+  const stockIssue = currentPricing?.stockIssue || quote?.items.find((item) => item.qty > item.stock);
 
   useEffect(() => {
     if (inquiry) return;
@@ -189,7 +271,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
       return;
     }
     sessionStorage.setItem('vb_checkout_preferences', JSON.stringify({ carrierCode, incoterms, voucherCode, provider }));
-  }, [carrierCode, incoterms, voucherCode, provider, completed]);
+  }, [inquiry, carrierCode, incoterms, voucherCode, provider, completed]);
 
   useEffect(() => {
     if (completed || checkoutItems.length === 0) return;
@@ -200,7 +282,7 @@ function CheckoutForm({ buyNowItem, inquiry }) {
         if (!controller.signal.aborted) setPricing({ key: requestKey, quote: userId ? data.quote : data, payment: userId ? data : null });
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message });
+        if (!controller.signal.aborted) setPricing({ key: requestKey, error: err.message, stockIssue: err.data?.stockIssue || null });
       });
     return () => controller.abort();
   }, [completed, checkoutItems.length, request, requestKey, userId]);
@@ -232,10 +314,11 @@ function CheckoutForm({ buyNowItem, inquiry }) {
     });
   }, [quote, trackEvent]);
 
-  // Track real cart abandonment if shopper leaves checkout without placing order
+  // Track real cart abandonment ONLY on true page unmount/exit (never on country/currency toggles)
   useEffect(() => {
     return () => {
-      if (inquiry || isBuyNow || completedRef.current || !latestQuoteRef.current) return;
+      const m = abandonMetaRef.current;
+      if (m.inquiry || m.isBuyNow || completedRef.current || !latestQuoteRef.current) return;
       const q = latestQuoteRef.current;
       try {
         fetch('/api/marketing/events', {
@@ -244,26 +327,26 @@ function CheckoutForm({ buyNowItem, inquiry }) {
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            sessionId,
+            sessionId: m.sessionId,
             eventType: 'cart_abandoned',
             path: window.location.pathname,
             category: q.items[0]?.category || 'handicrafts',
-            country,
-            currency,
+            country: m.country,
+            currency: m.currency,
             cartValueUSD: q.pricing.subtotalUSD,
             shippingFeeUSD: q.pricing.shippingFeeUSD,
             shippingRatio: q.pricing.shippingToOrderRatio,
             hasShippingQuote: true,
-            utmSource: utm.source,
-            utmMedium: utm.medium,
-            utmCampaign: utm.campaign
+            utmSource: m.utm.source,
+            utmMedium: m.utm.medium,
+            utmCampaign: m.utm.campaign
           })
         }).catch(() => {});
       } catch {
         // non-blocking
       }
     };
-  }, [isBuyNow, country, currency, sessionId, utm.campaign, utm.medium, utm.source]);
+  }, []);
 
   const placeOrder = async (event) => {
     event.preventDefault();
@@ -278,12 +361,19 @@ function CheckoutForm({ buyNowItem, inquiry }) {
     setSubmitting(true);
     setOrderError('');
     const { orderRef, timestamp, hmacSignature, serverTotalUSD } = currentPricing.payment;
+    const parsedReq = JSON.parse(request);
+    // Never send a rejected/expired voucher code to /checkout when the buyer chose to proceed at full price
+    const effectiveVoucherCode = quote?.appliedVoucher?.code || '';
     try {
       const response = await apiRequest('/api/orders/checkout', {
         method: 'POST',
         body: {
-          ...JSON.parse(request),
+          ...parsedReq,
+          voucherCode: effectiveVoucherCode,
           shippingAddress,
+          orderNote: orderNote.trim(),
+          giftWrap,
+          giftMessage: giftWrap ? giftMessage.trim() : '',
           orderRef,
           timestamp,
           hmacSignature,
@@ -296,8 +386,16 @@ function CheckoutForm({ buyNowItem, inquiry }) {
         }
       });
       sessionStorage.removeItem('vb_campaign_voucher');
+      sessionStorage.removeItem('vb_checkout_preferences');
+      try {
+        sessionStorage.setItem(`vb_last_order:${response.order.orderNumber}`, JSON.stringify(response));
+      } catch {
+        // ignore storage quota errors
+      }
       setCompleted(response);
       if (!isBuyNow && !inquiry) removeCartItems(checkoutItems.map((i) => i.productId));
+      // Replace URL with ?completed=... so F5 / Back never risks duplicate Buy Now orders
+      navigate(`${prefix}/checkout?completed=${encodeURIComponent(response.order.orderNumber)}`, { replace: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
     } catch (err) {
       if (err.code === 'PAYMENT_INTEGRITY_FAILED') {
@@ -469,6 +567,32 @@ function CheckoutForm({ buyNowItem, inquiry }) {
           </form>
 
           <section className="shop-panel space-y-4 p-5 sm:p-6">
+            <h2 className="text-lg font-bold">{vi ? 'Ghi chú đơn hàng & Gói quà' : 'Order note & gift wrap'}</h2>
+            <textarea
+              rows={2}
+              maxLength={500}
+              value={orderNote}
+              onChange={(e) => setOrderNote(e.target.value)}
+              placeholder={vi ? 'Lời nhắn cho xưởng đóng gói (tùy chọn)…' : 'Instructions for the workshop (optional)…'}
+              className="shop-field py-2 text-sm"
+            />
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-800 cursor-pointer">
+              <input type="checkbox" checked={giftWrap} onChange={(e) => setGiftWrap(e.target.checked)} className="h-4 w-4 accent-[#234c38]" />
+              <Gift size={15} className="text-[#234c38]" />
+              <span>{vi ? 'Yêu cầu gói quà kraft xuất khẩu (miễn phí)' : 'Add complimentary export kraft gift wrap'}</span>
+            </label>
+            {giftWrap && (
+              <input
+                maxLength={300}
+                value={giftMessage}
+                onChange={(e) => setGiftMessage(e.target.value)}
+                placeholder={vi ? 'Lời chúc in trên thiệp quà tặng…' : 'Gift card message…'}
+                className="shop-field text-sm"
+              />
+            )}
+          </section>
+
+          <section className="shop-panel space-y-4 p-5 sm:p-6">
             <h2 className="text-lg font-bold">{vi ? 'Hãng vận chuyển' : 'Shipping carrier'}</h2>
             {quote ? (
               <div className="grid gap-2 sm:grid-cols-2">
@@ -501,11 +625,58 @@ function CheckoutForm({ buyNowItem, inquiry }) {
         <aside className="shop-panel space-y-4 p-5 lg:sticky lg:top-5">
           <h2 className="text-lg font-bold">{vi ? 'Tóm tắt đơn hàng' : 'Order summary'}</h2>
           {quote?.pricing?.subtotalUSD !== undefined && (
-            <FreeShippingBar subtotalUSD={quote.pricing.subtotalUSD} />
+            <FreeShippingBar
+              subtotalUSD={quote.pricing.subtotalUSD}
+              countryConfig={quote.country}
+              selectedCarrier={quote.selectedCarrier?.code || carrierCode}
+              exchangeRate={quote.pricing.exchangeRate}
+              currencyCode={quote.pricing.currency}
+            />
           )}
           <ul className="space-y-1 text-sm text-slate-700">
-            {checkoutItems.map((item) => <li key={item.productId} className="flex justify-between gap-3"><span>{item.name[lang]}</span><span className="shrink-0">× {item.qty}</span></li>)}
+            {checkoutItems.map((item) => (
+              <li key={cartItemKey(item)} className="flex justify-between gap-3">
+                <span>
+                  {item.name[lang]}
+                  {item.variantLabel ? <span className="ml-1 text-xs text-slate-500">({item.variantLabel})</span> : null}
+                </span>
+                <span className="shrink-0">× {item.qty}</span>
+              </li>
+            ))}
           </ul>
+          {!isBuyNow && !acceptedInquiryId && quote?.weightOptimizerSuggestions?.length > 0 && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2 text-xs">
+              <div className="font-semibold text-emerald-900">
+                {vi
+                  ? `Còn trống ${quote.weight.remainingFreeWeightKg} kg trong nấc cước ${quote.weight.billedWeightKg} kg — thêm món nhẹ không tốn phí ship!`
+                  : `${quote.weight.remainingFreeWeightKg} kg spare in your ${quote.weight.billedWeightKg} kg bracket — add a light item with $0 extra shipping!`}
+              </div>
+              <div className="space-y-1.5">
+                {quote.weightOptimizerSuggestions.slice(0, 2).map((sug) => (
+                  <div key={sug._id} className="flex items-center justify-between gap-2 bg-white rounded-lg p-2 border border-emerald-100">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-slate-900">{sug.name?.[lang] || sug.name?.en}</div>
+                      <div className="text-[11px] text-slate-500 tabular-nums">{quotePrice(sug.priceUSD)} · {sug.weightKg} kg</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => addToCart(sug, 1)}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-md border border-emerald-700 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-50"
+                    >
+                      <Plus size={12} /> {vi ? 'Thêm' : 'Add'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {acceptedInquiryId ? (
+            <p className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs text-slate-700">
+              {vi
+                ? 'Đơn báo giá sỉ RFQ đã áp dụng giá thương lượng riêng, không áp dụng cộng dồn mã ưu đãi.'
+                : 'Wholesale RFQ orders use negotiated pricing and cannot be stacked with promo codes.'}
+            </p>
+          ) : (
           <form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('vb_campaign_voucher'); setVoucherCode(voucherInput.trim().toUpperCase()); }} className="space-y-2">
             <label htmlFor="voucher" className="text-sm font-semibold">{vi ? 'Mã ưu đãi' : 'Promo code'}</label>
             <div className="flex gap-2">
@@ -536,8 +707,13 @@ function CheckoutForm({ buyNowItem, inquiry }) {
                       disabled={submitting}
                       onClick={() => {
                         sessionStorage.removeItem('vb_campaign_voucher');
-                        setVoucherInput(v.code);
-                        setVoucherCode(v.code);
+                        if (voucherCode === v.code) {
+                          setVoucherInput('');
+                          setVoucherCode('');
+                        } else {
+                          setVoucherInput(v.code);
+                          setVoucherCode(v.code);
+                        }
                       }}
                       className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
                         voucherCode === v.code
@@ -551,9 +727,33 @@ function CheckoutForm({ buyNowItem, inquiry }) {
                 </div>
               );
             })()}
-            {voucherRejected && <p role="status" className="text-xs text-amber-800">{vi ? 'Mã ưu đãi chưa đáp ứng điều kiện cho đơn này.' : 'This order does not qualify for the promo code.'}</p>}
-            {quote?.appliedVoucher && <p role="status" className="text-xs font-semibold text-brand-800">{vi ? 'Đã áp dụng' : 'Applied'} · {quote.appliedVoucher.code}</p>}
+            {(voucherCode && !quote?.appliedVoucher && quote) && (
+              <div className="flex items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 rounded-lg px-2.5 py-1.5">
+                <span role="status">{voucherReasonMessage(quote.voucherRejectedReason, vi)}</span>
+                <button
+                  type="button"
+                  onClick={() => { sessionStorage.removeItem('vb_campaign_voucher'); setVoucherInput(''); setVoucherCode(''); }}
+                  className="shrink-0 font-bold underline"
+                >
+                  {vi ? 'Gỡ' : 'Clear'}
+                </button>
+              </div>
+            )}
+            {quote?.appliedVoucher && (
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-brand-800 bg-emerald-50 rounded-lg px-2.5 py-1.5">
+                <span role="status">{vi ? 'Đã áp dụng' : 'Applied'} · {quote.appliedVoucher.code}</span>
+                <button
+                  type="button"
+                  aria-label={vi ? 'Gỡ mã ưu đãi' : 'Remove promo code'}
+                  onClick={() => { sessionStorage.removeItem('vb_campaign_voucher'); setVoucherInput(''); setVoucherCode(''); }}
+                  className="inline-flex items-center gap-0.5 text-rose-700 hover:underline"
+                >
+                  <X size={13} /> {vi ? 'Gỡ mã' : 'Remove'}
+                </button>
+              </div>
+            )}
           </form>
+          )}
           {currentPricing?.error && (
             <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
               <p>{vi ? 'Chưa tính được chi phí.' : 'Could not calculate the total.'} {currentPricing.error}</p>
@@ -577,9 +777,11 @@ function CheckoutForm({ buyNowItem, inquiry }) {
           )}
           {stockIssue && (
             <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              {vi ? 'Số lượng đã chọn vượt quá tồn kho. ' : 'The selected quantity exceeds available stock. '}
+              {vi
+                ? `Số lượng đã chọn vượt quá tồn kho${stockIssue.availableStock !== undefined ? ` (còn ${stockIssue.availableStock})` : ''}. `
+                : `The selected quantity exceeds available stock${stockIssue.availableStock !== undefined ? ` (${stockIssue.availableStock} left)` : ''}. `}
               <Link to={backPath} state={backState} className="font-bold underline">
-                {isBuyNow ? (vi ? 'Chỉnh số lượng' : 'Change quantity') : (vi ? 'Chỉnh giỏ hàng' : 'Edit cart')}
+                {inquiry ? (vi ? 'Xem lại báo giá sỉ' : 'Review RFQ') : isBuyNow ? (vi ? 'Chỉnh số lượng' : 'Change quantity') : (vi ? 'Chỉnh giỏ hàng' : 'Edit cart')}
               </Link>
             </p>
           )}
@@ -598,10 +800,28 @@ function CheckoutForm({ buyNowItem, inquiry }) {
               </div>
               <p className="text-xs text-slate-600">{vi ? 'Đây là đơn thử nghiệm. Vui lòng không chuyển tiền thật.' : 'This is a test order. Do not transfer real money.'}</p>
               {provider === 'vietqr_dynamic' && qr && (
-                <details className="text-sm">
-                  <summary className="cursor-pointer font-semibold">{vi ? 'Xem QR minh họa' : 'Preview demo QR'}</summary>
-                  <img src={qr.qrImageUrl} alt={vi ? 'Mã VietQR minh họa' : 'Demo VietQR code'} className="mx-auto mt-2 h-36 w-36 object-contain" />
-                </details>
+                <div className="rounded-lg border border-[#d9e0d5] bg-[#f7f8f4] p-3 text-xs space-y-1.5">
+                  <div className="font-semibold text-[#1d3026]">
+                    {vi ? 'Thông tin chuyển khoản VietQR (mô phỏng)' : 'Demo VietQR transfer details'}
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">{vi ? 'Số tiền VND:' : 'Amount (VND):'}</span>
+                    <strong className="font-mono text-emerald-800">{Number(qr.amountVND || 0).toLocaleString('vi-VN')}₫</strong>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">{vi ? 'Ngân hàng / STK:' : 'Bank / Acc:'}</span>
+                    <span className="font-mono">{qr.bankId} · {qr.accountNo}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">{vi ? 'Chủ TK:' : 'Account:'}</span>
+                    <span>{qr.accountName}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">{vi ? 'Nội dung CK:' : 'Transfer memo:'}</span>
+                    <strong className="font-mono">{qr.transferContent || qr.orderRef}</strong>
+                  </div>
+                  <img src={qr.qrImageUrl} alt={vi ? 'Mã VietQR minh họa' : 'Demo VietQR code'} className="mx-auto mt-2 h-36 w-36 rounded bg-white p-1 object-contain" />
+                </div>
               )}
               {orderError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{orderError}</p>}
               <button type="submit" form="delivery-form" disabled={submitting || !currentPricing?.payment || Boolean(stockIssue)} className="shop-button w-full">

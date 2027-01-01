@@ -120,13 +120,21 @@ export default function ComparePage() {
                 </tr>
                 <tr>
                   <td className="p-3.5 font-semibold text-slate-600">{vi ? 'Thao tác' : 'Action'}</td>
-                  {compareItems.map((p) => (
-                    <td key={p._id} className="p-3.5">
-                      <button type="button" onClick={() => addToCart(p, 1)} className="shop-button !py-2 !px-3 text-xs">
-                        <ShoppingBag size={14} /> {vi ? 'Thêm vào giỏ' : 'Add to cart'}
-                      </button>
-                    </td>
-                  ))}
+                  {compareItems.map((p) => {
+                    const soldOut = Number(p.stock || 0) <= 0;
+                    return (
+                      <td key={p._id} className="p-3.5">
+                        <button
+                          type="button"
+                          disabled={soldOut}
+                          onClick={() => addToCart(p, 1)}
+                          className="shop-button !py-2 !px-3 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <ShoppingBag size={14} /> {soldOut ? (vi ? 'Hết hàng' : 'Sold out') : (vi ? 'Thêm vào giỏ' : 'Add to cart')}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               </tbody>
             </table>

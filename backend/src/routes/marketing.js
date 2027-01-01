@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import EventLog from '../models/EventLog.js';
 import EmailCampaign from '../models/EmailCampaign.js';
 import CountryConfig from '../models/CountryConfig.js';
@@ -190,21 +191,44 @@ router.get('/emails', requireAuth, requireRoles('admin'), async (req, res) => {
 router.post('/emails/schedule', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
     const {
-      campaignName = 'Global Morning Showcase',
+      campaignName,
       triggerType = 'seasonal_promo',
-      countries = ['US', 'DE', 'JP'],
+      countries,
       targetLocalHour = 9,
       targetLocalMinute = 30,
       voucherCode = 'FREESHIP120',
-      language = 'en'
+      language = 'en',
+      includeDemoFallback = false
     } = req.body;
 
-    const targetCountries = Array.isArray(countries) && countries.length ? countries : ['US'];
+    const cleanName = String(campaignName || '').trim();
+    if (cleanName.length < 2) {
+      return res.status(400).json({ message: 'Campaign name must be at least 2 characters.' });
+    }
+    if (!['cart_recovery', 'seasonal_promo'].includes(triggerType)) {
+      return res.status(400).json({ message: 'Trigger type must be cart_recovery or seasonal_promo.' });
+    }
+    const targetCountries = Array.isArray(countries)
+      ? [...new Set(countries.map((c) => String(c || '').toUpperCase().trim()).filter(Boolean))]
+      : [];
+    if (targetCountries.length === 0) {
+      return res.status(400).json({ message: 'Please select at least one target market.' });
+    }
+    const hourNum = Number(targetLocalHour);
+    const minNum = Number(targetLocalMinute);
+    if (!Number.isInteger(hourNum) || hourNum < 0 || hourNum > 23) {
+      return res.status(400).json({ message: 'Target local hour must be an integer between 0 and 23.' });
+    }
+    if (!Number.isInteger(minNum) || minNum < 0 || minNum > 59) {
+      return res.status(400).json({ message: 'Target local minute must be an integer between 0 and 59.' });
+    }
+
     const configs = await CountryConfig.find({ code: { $in: targetCountries } }).lean();
     const cfgMap = new Map(configs.map((c) => [c.code, c]));
 
     const buyers = await User.find({
       role: 'customer',
+      isActive: true,
       country: { $in: targetCountries },
       emailMarketingOptIn: true
     }).lean();
@@ -217,19 +241,21 @@ router.post('/emails/schedule', requireAuth, requireRoles('admin'), async (req, 
       const targets =
         countryBuyers.length > 0
           ? countryBuyers
-          : [{ email: `buyer.${countryCode.toLowerCase()}@vietbridge.test`, name: `${cfg.name.en} Buyer` }];
+          : includeDemoFallback
+            ? [{ email: `buyer.${countryCode.toLowerCase()}@vietbridge.test`, name: `${cfg.name.en} Buyer` }]
+            : [];
 
       for (const recipient of targets.slice(0, 2)) {
         const rec = await scheduleTimezoneEmail({
-          campaignName: `${campaignName} (${countryCode})`,
+          campaignName: `${cleanName} (${countryCode})`,
           triggerType,
           recipientEmail: recipient.email,
           recipientName: recipient.name,
           country: countryCode,
           timezone: cfg.timezone,
           language,
-          targetLocalHour: Number(targetLocalHour),
-          targetLocalMinute: Number(targetLocalMinute),
+          targetLocalHour: hourNum,
+          targetLocalMinute: minNum,
           voucherCode,
           utmCampaign: 'tz_morning_recovery',
           isTimezoneOptimized: true
@@ -238,15 +264,25 @@ router.post('/emails/schedule', requireAuth, requireRoles('admin'), async (req, 
       }
     }
 
+    if (created.length === 0) {
+      return res.status(400).json({
+        error: 'NO_RECIPIENTS',
+        message: 'Không có khách hàng đang hoạt động nào bật nhận email ở các thị trường đã chọn.'
+      });
+    }
+
     res.status(201).json({ createdCount: created.length, campaigns: created });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
 });
 
-// Admin: Simulate sending / opening / clicking a scheduled email for live demo (blocks cancelled emails/orders)
+// Admin: Simulate sending / opening / clicking a scheduled email for live demo (strict forward-only)
 router.post('/emails/:id/simulate-send', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Email campaign not found' });
+    }
     const email = await EmailCampaign.findById(req.params.id);
     if (!email) return res.status(404).json({ message: 'Email campaign not found' });
 
@@ -266,6 +302,15 @@ router.post('/emails/:id/simulate-send', requireAuth, requireRoles('admin'), asy
           body: {
             error: 'EMAIL_CANCELLED',
             message: 'Email này đã bị hủy do đơn hàng đã hủy, không thể chuyển trạng thái gửi.'
+          }
+        };
+      }
+      if (fresh.status === 'clicked') {
+        return {
+          status: 409,
+          body: {
+            error: 'EMAIL_ALREADY_COMPLETED',
+            message: 'Email đã đạt bước cuối (clicked), không thể chuyển tiếp.'
           }
         };
       }
@@ -289,14 +334,20 @@ router.post('/emails/:id/simulate-send', requireAuth, requireRoles('admin'), asy
       const nextMap = {
         scheduled: 'sent',
         sent: 'opened',
-        opened: 'clicked',
-        clicked: 'clicked'
+        opened: 'clicked'
       };
-      const nextStatus = req.body.status || nextMap[fresh.status] || 'sent';
-      if (nextStatus === 'cancelled') {
-        return { status: 400, body: { error: 'INVALID_EMAIL_STATUS', message: 'Không hỗ trợ chuyển thủ công sang cancelled.' } };
+      const expectedNext = nextMap[fresh.status];
+      const requested = req.body?.status;
+      if (requested !== undefined && requested !== expectedNext) {
+        return {
+          status: 400,
+          body: {
+            error: 'INVALID_EMAIL_STATUS',
+            message: `Chỉ hỗ trợ chuyển một chiều từ "${fresh.status}" sang "${expectedNext}".`
+          }
+        };
       }
-      fresh.status = nextStatus;
+      fresh.status = expectedNext;
       if (!fresh.sentAt) fresh.sentAt = new Date();
       await fresh.save();
       return { status: 200, body: { email: fresh } };
