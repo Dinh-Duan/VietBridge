@@ -11,8 +11,6 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
-  Tag,
-  Truck,
   UserRound,
   X
 } from 'lucide-react';
@@ -22,13 +20,6 @@ import { apiRequest, getFallbackProductImage } from '../../../utils/api.js';
 import { BrandLogo } from '../../../components/BrandLogo.jsx';
 import useRevealActiveLink from '../../../components/useRevealActiveLink.js';
 import NotificationBell from './NotificationBell.jsx';
-
-const CATEGORY_LINKS = [
-  { key: 'handicrafts', vi: 'Mây tre & Thủ công', en: 'Handicrafts' },
-  { key: 'ceramics', vi: 'Gốm sứ mỹ nghệ', en: 'Ceramics' },
-  { key: 'coffee_tea', vi: 'Cà phê & Trà', en: 'Coffee & Tea' },
-  { key: 'silk_textiles', vi: 'Lụa & Thổ cẩm', en: 'Silk & Textiles' }
-];
 
 function getInitials(name = '') {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -76,10 +67,7 @@ export default function Navbar() {
   const prefix = `/${lang}`;
   const vi = lang === 'vi';
   const currencies = fx?.currencies || [{ code: currency }];
-  const activeCategory = pathname === `${prefix}/catalog`
-    ? new URLSearchParams(search).get('category') || ''
-    : null;
-  useRevealActiveLink(navigation, `${pathname}${search}`);
+  useRevealActiveLink(navigation, pathname);
 
   useEffect(() => {
     const q = keyword.trim();
@@ -153,8 +141,22 @@ export default function Navbar() {
     setKeyword('');
   };
 
-  const tabClass = (active) =>
-    `relative whitespace-nowrap py-2.5 text-[13.5px] transition-colors border-b-2 ${
+  const navLinks = [
+    { to: `${prefix}/catalog`, label: vi ? 'Sản phẩm' : 'Products' },
+    { to: `${prefix}/workshops`, label: vi ? 'Làng nghề' : 'Workshops' },
+    { to: `${prefix}/vouchers`, label: vi ? 'Ưu đãi' : 'Vouchers' },
+    { to: `${prefix}/track`, label: vi ? 'Tra cứu đơn' : 'Track order' }
+  ];
+
+  const navLinkClass = (active) =>
+    `relative whitespace-nowrap py-3 text-sm transition-colors ${
+      active
+        ? 'font-semibold text-[#1d3026] after:absolute after:inset-x-0 after:bottom-1 after:h-0.5 after:rounded-full after:bg-[#234332]'
+        : 'font-medium text-[#526056] hover:text-[#1d3026]'
+    }`;
+
+  const mobileTabClass = (active) =>
+    `inline-flex min-h-10 items-center whitespace-nowrap border-b-2 text-[13px] transition-colors focus-visible:-outline-offset-2 ${
       active
         ? 'border-[#234332] font-semibold text-[#1d3026]'
         : 'border-transparent font-medium text-[#526056] hover:text-[#1d3026]'
@@ -162,9 +164,8 @@ export default function Navbar() {
 
   return (
     <>
-      {/* 1. Quiet Utility Bar */}
       <div className="bg-[#1d3528] text-[#dce6da] text-xs">
-        <div className="shop-container flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5">
+        <div className="shop-container flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1 sm:gap-x-4">
           <div className="flex items-center gap-3">
             <span className="hidden md:inline text-[#b7c9b8]">
               {vi ? 'Thủ công & đặc sản từ làng nghề Việt Nam' : 'Vietnamese crafts & specialties, direct from makers'}
@@ -173,13 +174,14 @@ export default function Navbar() {
               <>
                 <span className="hidden md:inline text-white/25" aria-hidden="true">·</span>
                 <Link to={`${prefix}/become-seller`} className="font-medium text-white/90 hover:text-white hover:underline underline-offset-2">
-                  {vi ? 'Bán hàng cùng VietBridge' : 'Sell on VietBridge'}
+                  <span className="sm:hidden">{vi ? 'Bán hàng' : 'Sell'}</span>
+                  <span className="hidden sm:inline">{vi ? 'Bán hàng cùng VietBridge' : 'Sell on VietBridge'}</span>
                 </Link>
               </>
             )}
           </div>
 
-          <div className="ml-auto flex items-center gap-x-3 gap-y-1">
+          <div className="ml-auto flex items-center gap-x-2 gap-y-1 sm:gap-x-3">
             <Link to={`${prefix}/protection`} className="hidden sm:inline-flex items-center gap-1 text-[#dce6da] hover:text-white">
               <ShieldCheck size={13} strokeWidth={1.75} aria-hidden="true" />
               <span>{vi ? 'Bảo vệ người mua' : 'Buyer protection'}</span>
@@ -192,7 +194,7 @@ export default function Navbar() {
                 aria-label={t.common.shipTo}
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
-                className="min-w-0 max-w-32 cursor-pointer bg-[#1d3528] py-0.5 font-medium text-white outline-none"
+                className="min-w-0 max-w-24 cursor-pointer bg-[#1d3528] py-0.5 font-medium text-white sm:max-w-32"
               >
                 {countries.length === 0 && <option value={country}>{country}</option>}
                 {countries.map((market) => (
@@ -204,7 +206,7 @@ export default function Navbar() {
               aria-label={vi ? 'Đơn vị tiền tệ' : 'Currency'}
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className="cursor-pointer bg-[#1d3528] py-0.5 font-medium text-white outline-none"
+              className="cursor-pointer bg-[#1d3528] py-0.5 font-medium text-white"
             >
               {currencies.map(({ code }) => <option key={code} value={code}>{code}</option>)}
             </select>
@@ -219,45 +221,54 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* 2. Sticky Main Header + Category Navigation */}
-      <header className="sticky top-0 z-40 border-b border-[#e4e6db] bg-white/95 backdrop-blur-md">
-        <div className="shop-container grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 py-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-6 lg:py-3.5">
-          {/* Brand */}
-          <Link to={prefix} className="inline-flex w-fit items-center shrink-0" aria-label="VietBridge Export">
-            <BrandLogo size={32} stacked />
+      <header className="sticky top-0 z-40 border-b border-[#e4e6db] bg-white">
+        <div className="shop-container grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-5 lg:py-3 xl:gap-x-7">
+          <Link to={prefix} className="inline-flex w-fit items-center shrink-0" aria-label={vi ? 'VietBridge Export — Trang chủ' : 'VietBridge Export — Home'}>
+            <BrandLogo size={30} stacked />
           </Link>
 
-          {/* Search */}
-          <div ref={searchBoxRef} className="relative order-last col-span-2 min-w-0 lg:order-none lg:col-span-1 lg:w-full">
+          <nav aria-label={vi ? 'Điều hướng chính' : 'Primary navigation'} className="hidden items-center gap-4 lg:flex xl:gap-6">
+            {navLinks.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) => navLinkClass(isActive)}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div ref={searchBoxRef} className="relative order-last col-span-2 min-w-0 sm:order-none sm:col-span-1">
             <form
+              role="search"
               onSubmit={submitSearch}
-              className="flex h-[42px] min-w-0 items-center rounded-full border border-[#d6ddd1] bg-[#f6f7f2] pl-4 pr-1.5 transition focus-within:border-[#234332] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#234332]/15"
+              className="flex h-11 min-w-0 items-center gap-1 rounded-xl border border-[#d6ddd1] bg-[#f5f7f2] pl-3.5 pr-1 transition focus-within:border-[#234332] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#234332]/15"
             >
-              <Search size={17} strokeWidth={1.75} className="shrink-0 text-[#526056]" aria-hidden="true" />
               <input
                 aria-label={vi ? 'Tìm sản phẩm' : 'Search products'}
                 value={keyword}
                 onFocus={() => setSuggestOpen(true)}
                 onChange={(e) => { setKeyword(e.target.value); setSuggestOpen(true); }}
-                placeholder={vi ? 'Tìm gốm Bát Tràng, mây tre, cà phê, lụa…' : 'Search ceramics, rattan, coffee, silk…'}
-                className="shop-composite-input h-full min-w-0 flex-1 bg-transparent px-2.5 text-sm text-[#1d3026] placeholder:text-[#7a877d] outline-none"
+                placeholder={vi ? 'Tìm sản phẩm…' : 'Search products…'}
+                className="shop-composite-input h-full min-w-0 flex-1 bg-transparent text-sm text-[#1d3026] placeholder:text-[#627166] outline-none"
               />
               {keyword && (
                 <button
                   type="button"
                   onClick={() => { setKeyword(''); setSuggestions([]); }}
                   aria-label={vi ? 'Xóa từ khóa' : 'Clear search'}
-                  className="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                  className="grid size-6 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
                 >
-                  <X size={14} />
+                  <X size={13} />
                 </button>
               )}
               <button
                 type="submit"
                 aria-label={vi ? 'Tìm kiếm' : 'Search'}
-                className="ml-1 grid size-8 shrink-0 place-items-center rounded-full bg-[#234332] text-white transition hover:bg-[#173123]"
+                className="grid h-9 w-10 shrink-0 place-items-center rounded-lg bg-[#234332] text-white transition hover:bg-[#173123]"
               >
-                <ArrowRight size={15} strokeWidth={2} />
+                <Search size={17} strokeWidth={2} aria-hidden="true" />
               </button>
             </form>
 
@@ -300,27 +311,11 @@ export default function Navbar() {
             )}
           </div>
 
-          {/* Right Action Cluster */}
-          <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+          <div className="flex items-center justify-self-end gap-1 sm:gap-1.5">
             {user && <NotificationBell lang={lang} />}
 
-            {user && (
-              <Link
-                to={`${prefix}/messages`}
-                aria-label={`${vi ? 'Tin nhắn xưởng' : 'Workshop messages'}${unreadMessages > 0 ? ` (${unreadMessages})` : ''}`}
-                title={vi ? 'Tin nhắn xưởng' : 'Workshop messages'}
-                className="relative grid size-10 place-items-center rounded-lg text-[#1d3026] transition hover:bg-[#edf2ea]"
-              >
-                <MessageCircle size={19} strokeWidth={1.75} aria-hidden="true" />
-                {unreadMessages > 0 && (
-                  <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#234332] px-1 text-[10px] font-semibold leading-none text-white tabular-nums">
-                    {unreadMessages}
-                  </span>
-                )}
-              </Link>
-            )}
-
-            {compareItems.length > 0 && (
+            {/* Guest-only Compare shortcut (logged-in users access Compare in Avatar menu) */}
+            {!user && compareItems.length > 0 && (
               <Link
                 to={`${prefix}/compare`}
                 aria-label={`${vi ? 'So sánh' : 'Compare'} (${compareItems.length})`}
@@ -334,35 +329,19 @@ export default function Navbar() {
               </Link>
             )}
 
-            <Link
-              to={`${prefix}/wishlist`}
-              aria-label={`${vi ? 'Yêu thích' : 'Wishlist'} (${wishlistIds.length})`}
-              title={vi ? 'Sản phẩm yêu thích' : 'Wishlist'}
-              className="relative grid size-10 place-items-center rounded-lg text-[#1d3026] transition hover:bg-[#edf2ea]"
-            >
-              <Heart size={19} strokeWidth={1.75} aria-hidden="true" />
-              {wishlistIds.length > 0 && (
-                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white tabular-nums">
-                  {wishlistIds.length}
-                </span>
-              )}
-            </Link>
-
-            {/* Cart */}
+            {/* Compact Icon-Only Cart */}
             <Link
               to={`${prefix}/cart`}
               aria-label={`${t.nav.cart} (${cartCount})`}
-              className="inline-flex h-10 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-[#1d3026] transition hover:bg-[#edf2ea]"
+              title={t.nav.cart}
+              className="relative grid size-10 place-items-center rounded-lg text-[#1d3026] transition hover:bg-[#edf2ea]"
             >
               <ShoppingBag size={19} strokeWidth={1.75} aria-hidden="true" />
-              <span className="hidden xl:inline font-medium">{t.nav.cart}</span>
-              <span
-                className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${
-                  cartCount > 0 ? 'bg-[#234332] text-white' : 'bg-[#ecefe6] text-[#1d3026]'
-                }`}
-              >
-                {cartCount}
-              </span>
+              {cartCount > 0 && (
+                <span aria-hidden="true" className="absolute right-0.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#234332] px-1 text-[10px] font-semibold leading-none text-white tabular-nums">
+                  {cartCount > 99 ? '99+' : cartCount}
+                </span>
+              )}
             </Link>
 
             <span className="mx-0.5 hidden h-5 w-px bg-[#e3e4d9] sm:inline-block" aria-hidden="true" />
@@ -377,17 +356,23 @@ export default function Navbar() {
                   aria-expanded={accountOpen}
                   aria-controls={accountId}
                   onClick={() => setAccountOpen((open) => !open)}
-                  className={`relative inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-2.5 text-sm font-medium text-[#1d3026] transition ${
+                  className={`relative inline-flex size-10 items-center justify-center gap-2 rounded-xl border text-sm font-medium text-[#1d3026] transition sm:w-auto sm:pl-1.5 sm:pr-2.5 ${
                     accountOpen
                       ? 'border-[#234332] bg-[#edf2ea]'
                       : 'border-[#dce0d5] bg-[#f8f9f5] hover:border-[#b9c4b5] hover:bg-[#edf2ea]'
                   }`}
                 >
-                  <span className="grid size-7 place-items-center rounded-full bg-[#234332] text-[11px] font-semibold text-white">
+                  <span className="relative grid size-7 place-items-center rounded-full bg-[#234332] text-[11px] font-semibold text-white">
                     {getInitials(user.name)}
+                    {unreadMessages > 0 && (
+                      <span
+                        className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-rose-500 ring-2 ring-white"
+                        aria-hidden="true"
+                      />
+                    )}
                   </span>
                   <span className="hidden max-w-24 truncate sm:inline">{getShortName(user.name)}</span>
-                  <ChevronDown size={14} strokeWidth={2} className={`text-[#526056] transition-transform ${accountOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                  <ChevronDown size={14} strokeWidth={2} className={`hidden text-[#526056] transition-transform sm:block ${accountOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
                 </button>
 
                 {accountOpen && (
@@ -395,7 +380,7 @@ export default function Navbar() {
                     ref={accountPanel}
                     id={accountId}
                     role="menu"
-                    className="absolute right-0 top-12 z-50 w-60 overflow-hidden rounded-2xl border border-[#e3e4d9] bg-white p-1.5 shadow-xl"
+                    className="absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-2xl border border-[#e3e4d9] bg-white p-1.5 shadow-xl"
                   >
                     <div className="border-b border-[#eceee4] px-3 py-2.5">
                       <div className="truncate text-sm font-semibold text-[#1d3026]">{user.name}</div>
@@ -405,8 +390,38 @@ export default function Navbar() {
                     <div className="py-1">
                       <Link to={`${prefix}/orders`} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-[#1d3026] hover:bg-[#f2f5ee]">
                         <Package size={16} strokeWidth={1.75} className="text-[#526056]" aria-hidden="true" />
-                        <span>{t.nav.orders}</span>
+                        <span className="flex-1">{t.nav.orders}</span>
                       </Link>
+                      <Link to={`${prefix}/messages`} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-[#1d3026] hover:bg-[#f2f5ee]">
+                        <MessageCircle size={16} strokeWidth={1.75} className="text-[#526056]" aria-hidden="true" />
+                        <span className="flex-1">{vi ? 'Tin nhắn xưởng' : 'Workshop messages'}</span>
+                        {unreadMessages > 0 && (
+                          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#234332] px-1.5 text-[11px] font-semibold text-white tabular-nums">
+                            {unreadMessages}
+                          </span>
+                        )}
+                      </Link>
+                      <Link to={`${prefix}/wishlist`} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-[#1d3026] hover:bg-[#f2f5ee]">
+                        <Heart size={16} strokeWidth={1.75} className="text-[#526056]" aria-hidden="true" />
+                        <span className="flex-1">{vi ? 'Yêu thích' : 'Wishlist'}</span>
+                        {wishlistIds.length > 0 && (
+                          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ecefe6] px-1.5 text-[11px] font-semibold text-[#1d3026] tabular-nums">
+                            {wishlistIds.length}
+                          </span>
+                        )}
+                      </Link>
+                      <Link to={`${prefix}/compare`} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-[#1d3026] hover:bg-[#f2f5ee]">
+                        <Scale size={16} strokeWidth={1.75} className="text-[#526056]" aria-hidden="true" />
+                        <span className="flex-1">{vi ? 'So sánh sản phẩm' : 'Compare products'}</span>
+                        {compareItems.length > 0 && (
+                          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ecefe6] px-1.5 text-[11px] font-semibold text-[#1d3026] tabular-nums">
+                            {compareItems.length}
+                          </span>
+                        )}
+                      </Link>
+                    </div>
+
+                    <div className="border-t border-[#eceee4] py-1">
                       <Link to={`${prefix}/profile`} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-[#1d3026] hover:bg-[#f2f5ee]">
                         <UserRound size={16} strokeWidth={1.75} className="text-[#526056]" aria-hidden="true" />
                         <span>{vi ? 'Hồ sơ & Sổ địa chỉ' : 'Profile & addresses'}</span>
@@ -433,57 +448,31 @@ export default function Navbar() {
             ) : (
               <Link
                 to={`${prefix}/auth`}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#dce0d5] px-3.5 text-sm font-medium text-[#1d3026] transition hover:border-[#234332] hover:bg-[#edf2ea]"
+                aria-label={t.nav.login}
+                className="inline-flex size-10 items-center justify-center gap-1.5 rounded-xl border border-[#dce0d5] text-sm font-medium text-[#1d3026] transition hover:border-[#234332] hover:bg-[#edf2ea] sm:w-auto sm:px-3.5"
               >
                 <UserRound size={17} strokeWidth={1.75} aria-hidden="true" />
-                <span>{t.nav.login}</span>
+                <span className="hidden sm:inline">{t.nav.login}</span>
               </Link>
             )}
           </div>
         </div>
 
-        {/* 3. Balanced Shopping & Category Navigation */}
         <nav
           ref={navigation}
-          aria-label={vi ? 'Danh mục mua sắm' : 'Shop navigation'}
-          className="overflow-x-auto border-t border-[#eef0e7] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          aria-label={vi ? 'Điều hướng chính' : 'Primary navigation'}
+          className="overflow-x-auto border-t border-[#eef0e7] lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          <div className="shop-container flex items-center justify-between gap-6">
-            <div className="flex items-center gap-5 sm:gap-6">
-              <Link to={`${prefix}/catalog`} className={tabClass(activeCategory === '')}>
-                {vi ? 'Tất cả sản phẩm' : 'All products'}
-              </Link>
-              {CATEGORY_LINKS.map((cat) => (
-                <Link
-                  key={cat.key}
-                  to={`${prefix}/catalog?category=${cat.key}`}
-                  className={tabClass(activeCategory === cat.key)}
-                >
-                  {vi ? cat.vi : cat.en}
-                </Link>
-              ))}
-              <span className="h-3.5 w-px shrink-0 bg-[#d9ddd2]" aria-hidden="true" />
-              <NavLink to={`${prefix}/workshops`} className={({ isActive }) => tabClass(isActive)}>
-                {vi ? 'Xưởng & Làng nghề' : 'Workshops'}
-              </NavLink>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-5">
+          <div className="shop-container flex items-center justify-between gap-3 sm:justify-start sm:gap-7">
+            {navLinks.map((item) => (
               <NavLink
-                to={`${prefix}/vouchers`}
-                className={({ isActive }) => `inline-flex items-center gap-1.5 ${tabClass(isActive)}`}
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) => mobileTabClass(isActive)}
               >
-                <Tag size={14} strokeWidth={1.75} className="text-[#A36C12]" aria-hidden="true" />
-                <span>{vi ? 'Kho ưu đãi' : 'Vouchers'}</span>
+                {item.label}
               </NavLink>
-              <NavLink
-                to={`${prefix}/track`}
-                className={({ isActive }) => `inline-flex items-center gap-1.5 ${tabClass(isActive)}`}
-              >
-                <Truck size={14} strokeWidth={1.75} className="text-[#526056]" aria-hidden="true" />
-                <span>{vi ? 'Tra cứu đơn' : 'Track order'}</span>
-              </NavLink>
-            </div>
+            ))}
           </div>
         </nav>
       </header>

@@ -9,7 +9,7 @@ import TablePagination from '../../components/TablePagination.jsx';
 const PAYOUT_STATUS_META = {
   pending: { labelVi: 'Chờ duyệt', labelEn: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
   approved: { labelVi: 'Đã duyệt chi', labelEn: 'Approved', cls: 'bg-sky-100 text-sky-800' },
-  paid: { labelVi: 'Đã chuyển khoản', labelEn: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
+  paid: { labelVi: 'Đã ghi nhận chi trả', labelEn: 'Payout recorded', cls: 'bg-emerald-100 text-emerald-800' },
   rejected: { labelVi: 'Từ chối', labelEn: 'Rejected', cls: 'bg-rose-100 text-rose-800' },
   cancelled: { labelVi: 'Xưởng đã hủy', labelEn: 'Cancelled', cls: 'bg-slate-100 text-slate-600' }
 };
@@ -138,11 +138,11 @@ export default function AdminPayoutsPanel() {
             <CheckCircle2 size={14} className="text-sky-600" /> {t('Đã duyệt chi', 'Approved')}
           </div>
           <div className="text-2xl font-semibold text-sky-700 tabular-nums">{summary.approvedCount}</div>
-          <div className="text-[11px] text-slate-500">{t('Chờ xác nhận chuyển khoản', 'Awaiting transfer confirmation')}</div>
+          <div className="text-[11px] text-slate-500">{t('Chờ ghi nhận chi trả', 'Awaiting payout record')}</div>
         </div>
         <div className="card-glass p-4 space-y-1">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <Wallet size={14} className="text-emerald-600" /> {t('Đã chuyển khoản', 'Paid')}
+            <Wallet size={14} className="text-emerald-600" /> {t('Đã ghi nhận chi trả', 'Payout recorded')}
           </div>
           <div className="text-2xl font-semibold text-emerald-700 tabular-nums">{summary.paidCount}</div>
           <div className="text-[11px] text-slate-500">{t('Tổng đã chi:', 'Total disbursed:')} {fmtUSD(summary.paidTotalUSD)}</div>
@@ -163,7 +163,7 @@ export default function AdminPayoutsPanel() {
             setPage(1);
             setSearch(searchInput);
           }}
-          className="flex items-center rounded-xl border border-slate-300 bg-white px-2.5 flex-1 min-w-52"
+          className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5 flex-1 min-w-52"
         >
           <Search size={14} className="text-slate-400" />
           <input
@@ -181,19 +181,19 @@ export default function AdminPayoutsPanel() {
             setPage(1);
             setStatusFilter(e.target.value);
           }}
-          className="border border-slate-300 rounded-xl px-3 py-1.5 font-bold bg-white"
+          className="border border-slate-300 rounded-lg px-3 py-1.5 font-bold bg-white"
         >
           <option value="all">{t('Tất cả trạng thái', 'All statuses')}</option>
           <option value="pending">{t('Chờ duyệt', 'Pending review')}</option>
           <option value="approved">{t('Đã duyệt chi', 'Approved')}</option>
-          <option value="paid">{t('Đã chuyển khoản', 'Paid')}</option>
+          <option value="paid">{t('Đã ghi nhận chi trả', 'Payout recorded')}</option>
           <option value="rejected">{t('Từ chối', 'Rejected')}</option>
           <option value="cancelled">{t('Xưởng đã hủy', 'Cancelled by workshop')}</option>
         </select>
         <button
           type="button"
           onClick={load}
-          className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50"
+          className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50"
           aria-label={t('Tải lại yêu cầu rút tiền', 'Reload payout requests')}
         >
           <RefreshCw size={14} />
@@ -310,7 +310,7 @@ export default function AdminPayoutsPanel() {
                             onClick={() => handleResolve(p, 'paid')}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                           >
-                            <Banknote size={12} /> {isBusy ? t('Đang xử lý…', 'Processing…') : t('Đã chuyển khoản', 'Mark as paid')}
+                            <Banknote size={12} /> {isBusy ? t('Đang xử lý…', 'Processing…') : t('Ghi nhận chi trả', 'Record payout')}
                           </button>
                         )}
                         {['pending', 'approved'].includes(p.status) && (
@@ -402,7 +402,7 @@ export default function AdminPayoutsPanel() {
               )}
             </dl>
             <div className="flex justify-end">
-              <button type="button" onClick={() => setDetailPayout(null)} className="rounded-xl bg-slate-100 px-4 py-2 font-semibold">
+              <button type="button" onClick={() => setDetailPayout(null)} className="rounded-lg bg-slate-100 px-4 py-2 font-semibold">
                 {t('Đóng', 'Close')}
               </button>
             </div>

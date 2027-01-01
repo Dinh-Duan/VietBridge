@@ -53,9 +53,9 @@ export default function ProtectionPage() {
       ];
 
   return (
-    <div className="shop-container py-8 sm:py-12 space-y-10 max-w-5xl">
-      <header className="space-y-2">
-        <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Bảo vệ người mua & Chính sách xuất khẩu' : 'Buyer protection & export policies'}</h1>
+    <div className="shop-container shop-page max-w-5xl space-y-5 sm:space-y-6">
+      <header className="space-y-1.5">
+        <h1 className="shop-page-title">{vi ? 'Bảo vệ người mua & Chính sách xuất khẩu' : 'Buyer protection & export policies'}</h1>
         <p className="text-sm text-slate-600 max-w-2xl">
           {vi ? 'Xem cách VietBridge tính tổng tiền, cung cấp chứng từ và xử lý yêu cầu đổi trả cho đơn quốc tế.' : 'See how VietBridge calculates order totals, provides shipping documents, and handles returns for international orders.'}
         </p>

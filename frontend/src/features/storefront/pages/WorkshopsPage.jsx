@@ -24,20 +24,20 @@ export default function WorkshopsPage() {
   }, [attempt]);
 
   return (
-    <div className="shop-container py-8 sm:py-12 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e7ecdf] px-3 py-1 text-xs font-bold text-brand-800">
-            <ShieldCheck size={14} /> {vi ? 'Làng nghề & Xưởng đã xác minh' : 'Verified Vietnamese Makers'}
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <header className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="shop-page-title">{vi ? 'Làng nghề & Xưởng thủ công' : 'Craft villages & workshops'}</h1>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-800">
+            <ShieldCheck size={14} aria-hidden="true" /> {vi ? 'Đối tác đã xác minh' : 'Verified Vietnamese Makers'}
           </span>
-          <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Danh bạ xưởng xuất khẩu' : 'Maker workshops'}</h1>
-          <p className="max-w-2xl text-sm text-slate-600">
-            {vi
-              ? 'Kết nối trực tiếp với các hợp tác xã, làng nghề gốm Bát Tràng, mây tre Phú Vinh, lụa Vạn Phúc và đặc sản Cầu Đất.'
-              : 'Buy directly from certified Vietnamese artisan cooperatives, ceramic kilns, silk guilds, and specialty coffee producers.'}
-          </p>
         </div>
-      </div>
+        <p className="max-w-2xl text-sm text-slate-600">
+          {vi
+            ? 'Kết nối trực tiếp với các hợp tác xã, làng nghề gốm Bát Tràng, mây tre Phú Vinh, lụa Vạn Phúc và đặc sản Cầu Đất.'
+            : 'Buy directly from certified Vietnamese artisan cooperatives, ceramic kilns, silk guilds, and specialty coffee producers.'}
+        </p>
+      </header>
 
       {loading ? (
         <p role="status" className="shop-panel p-8 text-sm text-slate-500">{vi ? 'Đang tải danh sách xưởng…' : 'Loading workshops…'}</p>
@@ -47,7 +47,7 @@ export default function WorkshopsPage() {
           <button type="button" onClick={() => setAttempt((value) => value + 1)} className="shop-button-outline">{vi ? 'Thử lại' : 'Retry'}</button>
         </div>
       ) : workshops.length === 0 ? (
-        <p className="shop-panel p-6">{vi ? 'Chưa có xưởng trong danh bạ.' : 'No workshops are listed yet.'}</p>
+        <p className="shop-panel p-6">{vi ? 'Hiện chưa có làng nghề hoặc xưởng nào được hiển thị.' : 'No workshops are listed yet.'}</p>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {workshops.map((w) => {

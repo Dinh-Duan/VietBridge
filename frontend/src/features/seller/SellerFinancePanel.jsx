@@ -10,7 +10,7 @@ import TablePagination, { paginateList } from '../../components/TablePagination.
 const payoutStatusMeta = {
   pending: { vi: 'Chờ duyệt', en: 'Pending review', cls: 'bg-amber-100 text-amber-800' },
   approved: { vi: 'Đã duyệt chi', en: 'Approved', cls: 'bg-sky-100 text-sky-800' },
-  paid: { vi: 'Đã chuyển khoản', en: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
+  paid: { vi: 'Đã ghi nhận chi trả', en: 'Payout recorded', cls: 'bg-emerald-100 text-emerald-800' },
   rejected: { vi: 'Từ chối', en: 'Rejected', cls: 'bg-rose-100 text-rose-800' },
   cancelled: { vi: 'Đã hủy', en: 'Cancelled', cls: 'bg-slate-100 text-slate-600' }
 };
@@ -118,7 +118,7 @@ export default function SellerFinancePanel() {
             )}
           </p>
         </div>
-        <button type="button" onClick={load} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50">
+        <button type="button" onClick={load} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50">
           <RefreshCw size={14} /> {t('Làm mới', 'Refresh')}
         </button>
       </header>
@@ -204,7 +204,7 @@ export default function SellerFinancePanel() {
                   value={form.amountUSD}
                   onChange={(e) => setForm({ ...form, amountUSD: e.target.value })}
                   placeholder={t('VD: 150.00', 'e.g., 150.00')}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -223,7 +223,7 @@ export default function SellerFinancePanel() {
               </div>
               <div>
                 <label htmlFor="payout-note" className="block font-bold text-slate-700 mb-1">{t('Ghi chú kỳ đối soát (tùy chọn)', 'Settlement Note (optional)')}</label>
-                <input id="payout-note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={t('VD: Đối soát đợt 2 tháng 12', 'e.g., December batch 2 settlement')} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+                <input id="payout-note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={t('VD: Đối soát đợt 2 tháng 12', 'e.g., December batch 2 settlement')} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
               </div>
               <button
                 type="submit"

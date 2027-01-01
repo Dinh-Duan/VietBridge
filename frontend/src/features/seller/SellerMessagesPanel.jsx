@@ -141,7 +141,7 @@ export default function SellerMessagesPanel() {
         <button
           type="button"
           onClick={() => { loadConversations(); if (activeConvId) loadThread(activeConvId); }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50"
         >
           <RefreshCw size={14} /> {t('Làm mới', 'Refresh')}
         </button>
@@ -263,7 +263,7 @@ export default function SellerMessagesPanel() {
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder={t('Nhập tin nhắn phản hồi khách hàng…', 'Type a reply to the buyer…')}
-                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-amber-700"
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-amber-700"
                   maxLength={2000}
                 />
                 <button type="submit" disabled={sending || !draft.trim()} className="portal-primary !py-2 shrink-0">

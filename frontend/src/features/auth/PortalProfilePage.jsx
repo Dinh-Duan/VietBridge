@@ -263,7 +263,7 @@ export default function PortalProfilePage() {
         {isSeller && sellerId && (
           <Link
             to={`/${lang}/workshops/${sellerId}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <ExternalLink size={14} aria-hidden="true" />
             {t('Xem gian hàng', 'View storefront')}
@@ -345,7 +345,7 @@ export default function PortalProfilePage() {
               minLength={2}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
 
@@ -357,7 +357,7 @@ export default function PortalProfilePage() {
               id="portal-profile-email"
               value={user.email || ''}
               disabled
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-500"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-500"
             />
           </div>
 
@@ -373,7 +373,7 @@ export default function PortalProfilePage() {
                   minLength={2}
                   value={form.shopName}
                   onChange={(e) => setForm({ ...form, shopName: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1">
@@ -385,7 +385,7 @@ export default function PortalProfilePage() {
                   value={form.originProvince}
                   onChange={(e) => setForm({ ...form, originProvince: e.target.value })}
                   placeholder={t('VD: Ha Noi', 'e.g. Ha Noi')}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
             </>
@@ -414,7 +414,7 @@ export default function PortalProfilePage() {
         <form onSubmit={handleSaveBranding} className="card-glass space-y-4 p-5 sm:p-6 text-xs">
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
             <Store size={17} className="text-[var(--portal-accent)]" aria-hidden="true" />
-            {t('Nhận diện gian hàng & Chính sách đặt sỉ (MOQ)', 'Storefront Branding & MOQ Policy')}
+            {t('Nhận diện gian hàng & Chính sách số lượng đặt tối thiểu', 'Storefront Branding & Minimum Order Policy')}
           </h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -428,9 +428,9 @@ export default function PortalProfilePage() {
                   value={branding.workshopBanner}
                   onChange={(e) => setBranding({ ...branding, workshopBanner: e.target.value })}
                   placeholder={t('URL ảnh hoặc tải file lên…', 'Image URL or upload…')}
-                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
-                <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold hover:bg-slate-50">
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold hover:bg-slate-50">
                   <Camera size={14} /> {uploadingField === 'banner' ? t('Đang tải…', 'Uploading…') : t('Tải lên', 'Upload')}
                   <input
                     type="file"
@@ -455,9 +455,9 @@ export default function PortalProfilePage() {
                   value={branding.workshopLogo}
                   onChange={(e) => setBranding({ ...branding, workshopLogo: e.target.value })}
                   placeholder={t('URL logo hoặc tải file lên…', 'Logo URL or upload…')}
-                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
-                <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold hover:bg-slate-50">
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold hover:bg-slate-50">
                   <Camera size={14} /> {uploadingField === 'logo' ? t('Đang tải…', 'Uploading…') : t('Tải lên', 'Upload')}
                   <input
                     type="file"
@@ -482,7 +482,7 @@ export default function PortalProfilePage() {
                 value={branding.bioVi}
                 onChange={(e) => setBranding({ ...branding, bioVi: e.target.value })}
                 placeholder={t('Mô tả lịch sử làng nghề, chất liệu và tiêu chuẩn xuất khẩu…', 'Describe craft heritage, materials, and export standards (VI)…')}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               />
             </div>
 
@@ -496,33 +496,33 @@ export default function PortalProfilePage() {
                 value={branding.bioEn}
                 onChange={(e) => setBranding({ ...branding, bioEn: e.target.value })}
                 placeholder={t('Mô tả lịch sử làng nghề, chất liệu và tiêu chuẩn xuất khẩu bằng tiếng Anh…', 'Describe your craft heritage, materials, and export standards…')}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               />
             </div>
 
             <div className="space-y-1">
               <label htmlFor="moq-vi" className="block font-semibold text-slate-700">
-                {t('Chính sách đặt sỉ / MOQ (Tiếng Việt)', 'Wholesale & MOQ Policy (Vietnamese)')}
+                {t('Chính sách số lượng đặt tối thiểu (Tiếng Việt)', 'Minimum Order Policy (Vietnamese)')}
               </label>
               <input
                 id="moq-vi"
                 value={branding.moqVi}
                 onChange={(e) => setBranding({ ...branding, moqVi: e.target.value })}
                 placeholder={t('VD: Nhận đơn sỉ từ 5 sp, khắc logo riêng từ 20 sp, giao hàng 7–10 ngày.', 'e.g., MOQ 5 pcs wholesale, custom branding from 20 pcs (VI).')}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               />
             </div>
 
             <div className="space-y-1">
               <label htmlFor="moq-en" className="block font-semibold text-slate-700">
-                {t('Chính sách đặt sỉ / MOQ (Tiếng Anh)', 'Wholesale & MOQ Policy (English)')}
+                {t('Chính sách số lượng đặt tối thiểu (Tiếng Anh)', 'Minimum Order Policy (English)')}
               </label>
               <input
                 id="moq-en"
                 value={branding.moqEn}
                 onChange={(e) => setBranding({ ...branding, moqEn: e.target.value })}
                 placeholder={t('VD: MOQ 5 pcs wholesale, custom branding from 20 pcs, 7–10 days lead time.', 'e.g., MOQ 5 pcs wholesale, custom branding from 20 pcs, 7–10 days lead time.')}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               />
             </div>
           </div>
@@ -565,7 +565,7 @@ export default function PortalProfilePage() {
               autoComplete="current-password"
               value={pwdForm.currentPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
           <div className="space-y-1">
@@ -580,7 +580,7 @@ export default function PortalProfilePage() {
               autoComplete="new-password"
               value={pwdForm.newPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
           <div className="space-y-1">
@@ -595,7 +595,7 @@ export default function PortalProfilePage() {
               autoComplete="new-password"
               value={pwdForm.confirmPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
         </div>

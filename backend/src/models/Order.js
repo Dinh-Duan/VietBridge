@@ -94,6 +94,8 @@ const orderSchema = new mongoose.Schema(
     },
     customsHours: { type: Number, default: 0 },
     transitHours: { type: Number, default: 0 },
+    customsHoursConfirmed: { type: Boolean, default: false },
+    transitHoursConfirmed: { type: Boolean, default: false },
     readySellerIds: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
       default: []

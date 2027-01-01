@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Scale, ShoppingBag, Star, Trash2 } from 'lucide-react';
+import { ShoppingBag, Star, Trash2 } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { getFallbackProductImage } from '../../../utils/api.js';
 
@@ -9,21 +9,18 @@ export default function ComparePage() {
   const vi = lang === 'vi';
 
   return (
-    <div className="shop-container py-8 sm:py-12 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Scale className="text-brand-700" size={28} />
-          <div>
-            <h1 className="shop-title text-3xl sm:text-4xl">{vi ? 'So sánh sản phẩm' : 'Compare products'}</h1>
-            <p className="text-sm text-slate-600">{compareItems.length} / 4 {vi ? 'sản phẩm' : 'items'}</p>
-          </div>
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h1 className="shop-page-title">{vi ? 'So sánh sản phẩm' : 'Compare products'}</h1>
+          <p className="text-sm tabular-nums text-slate-600">{compareItems.length} / 4 {vi ? 'sản phẩm' : 'items'}</p>
         </div>
         {compareItems.length > 0 && (
           <button type="button" onClick={clearCompare} className="shop-button-outline !text-rose-700 !border-rose-300">
             <Trash2 size={15} /> {vi ? 'Xóa tất cả' : 'Clear all'}
           </button>
         )}
-      </div>
+      </header>
 
       {compareItems.length === 0 ? (
         <div className="shop-panel p-12 text-center space-y-4">

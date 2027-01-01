@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Search, ShieldCheck, Truck } from 'lucide-react';
+import { MapPin, Search, ShieldCheck } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 import { customerTimelineNote } from '../orderTimeline.js';
@@ -57,18 +57,15 @@ export default function TrackOrderPage() {
   const destCfg = shipment ? countries.find((c) => c.code === shipment.destinationCountry) : null;
 
   return (
-    <div className="shop-container max-w-4xl py-8 sm:py-12 space-y-6">
-      <div className="space-y-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e7ecdf] px-3 py-1 text-xs font-bold text-brand-800">
-          <Truck size={14} /> {vi ? 'Tra cứu vận đơn quốc tế' : 'Global shipment tracking'}
-        </span>
-        <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Theo dõi đơn hàng' : 'Track your order'}</h1>
+    <div className="shop-container shop-page max-w-4xl space-y-4 sm:space-y-5">
+      <header className="space-y-1.5">
+        <h1 className="shop-page-title">{vi ? 'Theo dõi đơn hàng' : 'Track your order'}</h1>
         <p className="text-sm text-slate-600">
           {vi
-            ? 'Không cần đăng nhập — nhập mã đơn (VD: VB-2026-1001) kèm email hoặc mã bưu chính để xem hành trình thông quan & giao hàng.'
-            : 'No sign-in required — enter your order number (e.g. VB-2026-1001) and email or postal code to view live customs & transit milestones.'}
+            ? 'Nhập mã đơn cùng email hoặc mã bưu chính đã dùng khi đặt hàng.'
+            : 'Enter your order number and the email address or postal code used when you placed the order.'}
         </p>
-      </div>
+      </header>
 
       <form onSubmit={handleTrack} className="shop-panel p-5 grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end">
         <div>

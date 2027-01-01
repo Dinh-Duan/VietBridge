@@ -26,7 +26,7 @@ const ALLOWED_PAYOUT_TRANSITIONS = {
 const PAYOUT_STATUS_VI = {
   pending: 'Chờ duyệt',
   approved: 'Đã duyệt chi',
-  paid: 'Đã chuyển khoản',
+  paid: 'Đã ghi nhận chi trả',
   rejected: 'Từ chối',
   cancelled: 'Đã hủy'
 };

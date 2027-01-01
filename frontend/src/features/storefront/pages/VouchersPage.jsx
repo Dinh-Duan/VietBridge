@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Copy, Tag } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { useStorefront } from '../StorefrontContext.jsx';
 import { apiRequest } from '../../../utils/api.js';
 
 export default function VouchersPage() {
-  const { user, requireBuyerAuth, lang, country, formatPrice, selectedCartCount, showToast } = useStorefront();
+  const { user, requireBuyerAuth, lang, country, countries, formatPrice, selectedCartCount, showToast } = useStorefront();
   const navigate = useNavigate();
   const vi = lang === 'vi';
+  const destination = countries.find((market) => market.code === country)?.name?.[lang] || country;
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savedCode, setSavedCode] = useState(() => (user ? sessionStorage.getItem('vb_campaign_voucher') || '' : ''));
@@ -33,16 +34,13 @@ export default function VouchersPage() {
   };
 
   return (
-    <div className="shop-container py-8 sm:py-12 space-y-6">
-      <div className="space-y-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e7ecdf] px-3 py-1 text-xs font-bold text-brand-800">
-          <Tag size={14} /> {vi ? 'Kho mã ưu đãi xuyên biên giới' : 'Cross-border voucher wallet'}
-        </span>
-        <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Mã giảm giá & Freeship' : 'Vouchers & shipping offers'}</h1>
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <header className="space-y-1.5">
+        <h1 className="shop-page-title">{vi ? 'Mã giảm giá & Freeship' : 'Vouchers & shipping offers'}</h1>
         <p className="text-sm text-slate-600">
-          {vi ? `Thị trường giao hàng hiện tại của bạn: ${country}. Lưu mã để tự động điền khi thanh toán.` : `Current destination: ${country}. Save a code to pre-fill it automatically at checkout.`}
+          {vi ? `Nơi giao hàng hiện tại là ${destination}. Mã đã lưu sẽ tự điền khi thanh toán.` : `Your current destination is ${destination}. Saved codes are filled in at checkout.`}
         </p>
-      </div>
+      </header>
 
       {loading ? (
         <p className="shop-panel p-6 text-sm text-slate-500">{vi ? 'Đang tải ưu đãi…' : 'Loading offers…'}</p>

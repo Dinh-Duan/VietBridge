@@ -35,14 +35,11 @@ export default function WishlistPage() {
   }, [user, wishlistIds]);
 
   return (
-    <div className="shop-container py-8 sm:py-12 space-y-6">
-      <div className="flex items-center gap-3">
-        <Heart className="text-rose-600 fill-rose-100" size={28} />
-        <div>
-          <h1 className="shop-title text-3xl sm:text-4xl">{vi ? 'Sản phẩm yêu thích' : 'Saved wishlist'}</h1>
-          <p className="text-sm text-slate-600">{products.length} {vi ? 'sản phẩm đã lưu' : 'saved items'}</p>
-        </div>
-      </div>
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1 className="shop-page-title">{vi ? 'Sản phẩm yêu thích' : 'Saved wishlist'}</h1>
+        {user && !loading && <p className="text-sm tabular-nums text-slate-600">{products.length} {vi ? 'đã lưu' : 'saved'}</p>}
+      </header>
 
       {!user ? (
         <div className="shop-panel p-12 text-center space-y-4">

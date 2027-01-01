@@ -295,8 +295,8 @@ function BuyNowCheckout({ slug, quantity, variantSku = '' }) {
   const productPath = validSlug && error !== 'missing' ? `/${lang}/products/${encodeURIComponent(slug)}` : '';
 
   return (
-    <div className="shop-container space-y-4 py-12 text-center">
-      <h1 className="shop-title text-4xl">{vi ? 'Thanh toán mua ngay' : 'Buy now checkout'}</h1>
+    <div className="shop-container shop-page space-y-4 text-center">
+      <h1 className="shop-page-title">{vi ? 'Thanh toán mua ngay' : 'Buy now checkout'}</h1>
       {valid && !error ? (
         <p role="status" className="text-sm text-slate-600">{t.common.loading}</p>
       ) : (
@@ -595,8 +595,8 @@ function CheckoutForm({ buyNowItem, inquiry }) {
 
   if (!checkoutItems.length) {
     return (
-      <div className="shop-container py-12 text-center space-y-4">
-        <h1 className="shop-title text-4xl">
+      <div className="shop-container shop-page space-y-4 text-center">
+        <h1 className="shop-page-title">
           {cart.length > 0
             ? (vi ? 'Chưa có sản phẩm nào được chọn để thanh toán' : 'No items selected for checkout')
             : (vi ? 'Giỏ hàng đang trống' : 'Your cart is empty')}
@@ -618,13 +618,15 @@ function CheckoutForm({ buyNowItem, inquiry }) {
   ];
 
   return (
-    <div className="shop-container py-8 sm:py-12">
-      <Link to={backPath} state={backState} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
-        <ChevronLeft size={16} aria-hidden="true" /> {inquiry ? t.nav.orders : isBuyNow ? (vi ? 'Về trang sản phẩm' : 'Back to product') : (vi ? 'Về giỏ hàng' : 'Back to cart')}
-      </Link>
-      <h1 className="shop-title mb-6 text-4xl sm:text-5xl">
-        {isBuyNow ? (vi ? 'Thanh toán mua ngay' : 'Buy now checkout') : (vi ? 'Thanh toán' : 'Checkout')}
-      </h1>
+    <div className="shop-container shop-page">
+      <header className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 sm:mb-5">
+        <h1 className="shop-page-title">
+          {isBuyNow ? (vi ? 'Thanh toán mua ngay' : 'Buy now checkout') : (vi ? 'Thanh toán' : 'Checkout')}
+        </h1>
+        <Link to={backPath} state={backState} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-800 hover:underline">
+          <ChevronLeft size={16} aria-hidden="true" /> {inquiry ? t.nav.orders : isBuyNow ? (vi ? 'Về trang sản phẩm' : 'Back to product') : (vi ? 'Về giỏ hàng' : 'Back to cart')}
+        </Link>
+      </header>
       {acceptedInquiryId && (
         <div role="status" className="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <strong>{vi ? 'Đang áp dụng báo giá sỉ đã chốt.' : 'Your agreed wholesale quote is applied.'}</strong>{' '}

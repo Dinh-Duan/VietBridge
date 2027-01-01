@@ -49,8 +49,7 @@ export const translations = {
     },
     common: {
       shipTo: 'Ship to',
-      loading: 'Loading...',
-      searchPlaceholder: 'Search products or workshops…'
+      loading: 'Loading...'
     }
   },
   vi: {
@@ -103,8 +102,7 @@ export const translations = {
     },
     common: {
       shipTo: 'Giao tới',
-      loading: 'Đang tải...',
-      searchPlaceholder: 'Tìm sản phẩm hoặc xưởng…'
+      loading: 'Đang tải...'
     }
   }
 };

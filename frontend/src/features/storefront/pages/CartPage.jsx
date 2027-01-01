@@ -29,13 +29,13 @@ export default function CartPage() {
   const subtotal = selectedCartItems.reduce((sum, item) => sum + unitPrice(item, item.qty) * item.qty, 0);
 
   return (
-    <div className="shop-container space-y-8 py-8 sm:py-12">
-      <div>
-        <Link to={`${prefix}/catalog`} className="mb-5 inline-flex items-center gap-1 text-sm font-bold text-brand-800 hover:underline">
+    <div className="shop-container shop-page space-y-4 sm:space-y-5">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <h1 className="shop-page-title">{vi ? 'Giỏ hàng' : 'Shopping cart'}</h1>
+        <Link to={`${prefix}/catalog`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-800 hover:underline">
           <ChevronLeft size={16} aria-hidden="true" /> {vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}
         </Link>
-        <h1 className="shop-title text-4xl sm:text-5xl">{vi ? 'Giỏ hàng' : 'Shopping cart'}</h1>
-      </div>
+      </header>
 
       {!cart.length ? (
         <div className="shop-panel grid justify-items-center gap-3 px-4 py-14 text-center">

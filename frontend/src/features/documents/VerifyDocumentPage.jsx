@@ -8,6 +8,7 @@ export default function DocumentVerification({ lang, t, basePath }) {
   const navigate = useNavigate();
 
   const vi = lang === 'vi';
+  const inStorefront = basePath === `/${lang}/verify`;
   const [inputDoc, setInputDoc] = useState(paramDoc || '');
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState(null);
@@ -77,11 +78,11 @@ export default function DocumentVerification({ lang, t, basePath }) {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-10 space-y-6">
-      <div className="text-center space-y-2">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">{t.verify.title}</h1>
-        <p className="text-sm text-slate-600 max-w-2xl mx-auto">{t.verify.subtitle}</p>
-      </div>
+    <div className={inStorefront ? 'shop-container shop-page max-w-4xl space-y-4 sm:space-y-5' : 'max-w-4xl mx-auto px-4 py-10 space-y-6'}>
+      <header className={inStorefront ? 'space-y-1.5' : 'text-center space-y-2'}>
+        <h1 className={inStorefront ? 'shop-page-title' : 'text-2xl sm:text-3xl font-extrabold text-slate-900'}>{t.verify.title}</h1>
+        <p className={`max-w-2xl text-sm text-slate-600 ${inStorefront ? '' : 'mx-auto'}`}>{t.verify.subtitle}</p>
+      </header>
 
       <form onSubmit={handleSubmit} className="card-glass space-y-2 p-4">
         <label htmlFor="verification-document" className="block text-sm font-medium">{vi ? 'Mã chứng từ' : 'Document number'}</label>
@@ -94,7 +95,7 @@ export default function DocumentVerification({ lang, t, basePath }) {
               value={inputDoc}
               onChange={(e) => setInputDoc(e.target.value.toUpperCase())}
               placeholder={t.verify.placeholder}
-              className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="w-full pl-10 pr-3 py-2.5 rounded-lg border border-slate-300 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
           <button

@@ -116,7 +116,7 @@ export default function SellerReviewsPanel() {
             aria-label={t('Lọc trạng thái phản hồi', 'Filter reply status')}
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-            className="border rounded-xl px-3 py-2 text-xs font-bold bg-white"
+            className="border rounded-lg px-3 py-2 text-xs font-bold bg-white"
           >
             <option value="all">{t(`Tất cả (${summary.total})`, `All (${summary.total})`)}</option>
             <option value="unreplied">{t(`Chưa phản hồi (${summary.unrepliedCount})`, `Unreplied (${summary.unrepliedCount})`)}</option>
@@ -126,14 +126,14 @@ export default function SellerReviewsPanel() {
             aria-label={t('Lọc số sao', 'Filter by rating')}
             value={starFilter}
             onChange={(e) => { setStarFilter(Number(e.target.value)); setPage(1); }}
-            className="border rounded-xl px-3 py-2 text-xs font-bold bg-white"
+            className="border rounded-lg px-3 py-2 text-xs font-bold bg-white"
           >
             <option value={0}>{t('Mọi số sao', 'All ratings')}</option>
             {[5, 4, 3, 2, 1].map((s) => (
               <option key={s} value={s}>{s} {t('sao', s === 1 ? 'star' : 'stars')}</option>
             ))}
           </select>
-          <button type="button" onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50" aria-label={t('Tải lại', 'Refresh')}>
+          <button type="button" onClick={load} className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50" aria-label={t('Tải lại', 'Refresh')}>
             <RefreshCw size={16} />
           </button>
         </div>
@@ -341,12 +341,12 @@ function SellerQuestionsSection() {
           {t(`${unansweredCount} câu hỏi chưa trả lời · ${questions.length} tổng`, `${unansweredCount} unanswered · ${questions.length} total`)}
         </p>
         <div className="flex items-center gap-2">
-          <select aria-label={t('Lọc câu hỏi', 'Filter questions')} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }} className="border rounded-xl px-3 py-2 text-xs font-bold bg-white">
+          <select aria-label={t('Lọc câu hỏi', 'Filter questions')} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }} className="border rounded-lg px-3 py-2 text-xs font-bold bg-white">
             <option value="unanswered">{t('Chưa trả lời', 'Unanswered')}</option>
             <option value="answered">{t('Đã trả lời', 'Answered')}</option>
             <option value="all">{t('Tất cả', 'All')}</option>
           </select>
-          <button type="button" onClick={load} className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50" aria-label={t('Tải lại', 'Refresh')}>
+          <button type="button" onClick={load} className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50" aria-label={t('Tải lại', 'Refresh')}>
             <RefreshCw size={16} />
           </button>
         </div>

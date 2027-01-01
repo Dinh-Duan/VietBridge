@@ -92,8 +92,8 @@ export default function ProfilePage() {
 
   if (!user) {
     return (
-      <div className="shop-container py-14 text-center space-y-5">
-        <h1 className="shop-title text-4xl">{vi ? 'Hồ sơ cá nhân' : 'Your profile'}</h1>
+      <div className="shop-container shop-page space-y-4 text-center">
+        <h1 className="shop-page-title">{vi ? 'Hồ sơ cá nhân' : 'Your profile'}</h1>
         <Link to={`/${lang}/auth`} state={{ from: `/${lang}/profile` }} className="shop-button">
           {vi ? 'Đăng nhập để quản lý hồ sơ' : 'Sign in to manage your profile'}
         </Link>
@@ -297,7 +297,7 @@ export default function ProfilePage() {
     : '';
 
   return (
-    <div className="shop-container py-8 sm:py-12 max-w-3xl space-y-6">
+    <div className="shop-container shop-page max-w-3xl space-y-4 sm:space-y-5">
       {/* Header card */}
       <div className="shop-panel p-6 flex flex-wrap items-center gap-4">
         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#234332] text-lg font-bold text-white">
