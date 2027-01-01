@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
+import WholesaleInquiry from '../models/WholesaleInquiry.js';
 import {
   signAuthToken,
   setAuthCookie,
@@ -301,10 +302,26 @@ router.patch('/profile', requireAuth, async (req, res) => {
       'moqPolicy',
       'emailMarketingOptIn'
     ];
+    const prevShopName = req.user.shopName;
+    const prevOrigin = req.user.originProvince;
     for (const key of allowed) {
       if (req.body[key] !== undefined) req.user[key] = req.body[key];
     }
     await req.user.save();
+    if (
+      req.user.role === 'seller' &&
+      (req.user.shopName !== prevShopName || req.user.originProvince !== prevOrigin)
+    ) {
+      await Product.updateMany(
+        { sellerId: req.user._id },
+        {
+          $set: {
+            sellerName: req.user.shopName || req.user.name,
+            originProvince: req.user.originProvince || 'Vietnam'
+          }
+        }
+      );
+    }
     res.json({ user: sanitizeUser(req.user) });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -369,11 +386,59 @@ router.get('/users', requireAuth, requireRoles('admin'), async (_req, res) => {
 
 router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req, res) => {
   try {
-    const { role, isActive, unlock } = req.body;
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    const { role, isActive, unlock, shopName, originProvince } = req.body;
+    if (role !== undefined && !portalRoles.has(role)) {
+      return res.status(400).json({ message: `Invalid role: ${role}` });
+    }
+
     const target = await User.findById(req.params.id);
     if (!target) return res.status(404).json({ message: 'User not found' });
 
+    const isSelf = String(target._id) === String(req.user._id);
+    if (isSelf && ((role && role !== target.role) || isActive === false)) {
+      return res.status(400).json({
+        error: 'SELF_LOCKOUT_FORBIDDEN',
+        message: 'Bạn không thể tự hạ quyền hoặc tự khóa tài khoản của chính mình.'
+      });
+    }
+
+    const demotingAdmin = target.role === 'admin' && role && role !== 'admin';
+    const disablingAdmin = target.role === 'admin' && isActive === false;
+    if (demotingAdmin || disablingAdmin) {
+      const otherActiveAdmins = await User.countDocuments({
+        role: 'admin',
+        isActive: true,
+        _id: { $ne: target._id }
+      });
+      if (otherActiveAdmins < 1) {
+        return res.status(409).json({
+          error: 'LAST_ADMIN_PROTECTED',
+          message: 'Không thể hạ quyền hoặc khóa quản trị viên hoạt động cuối cùng của hệ thống.'
+        });
+      }
+    }
+
     const previousRole = target.role;
+    const wasActive = target.isActive !== false;
+
+    if (role === 'seller' && previousRole !== 'seller') {
+      const nextShopName = String(shopName ?? target.shopName ?? '').trim();
+      if (!nextShopName) {
+        return res.status(400).json({
+          error: 'SHOP_NAME_REQUIRED',
+          message: 'Cần nhập tên xưởng (shopName) khi nâng cấp tài khoản lên vai trò Seller.'
+        });
+      }
+      target.shopName = nextShopName;
+      target.originProvince = String(originProvince ?? target.originProvince ?? 'Vietnam').trim() || 'Vietnam';
+    } else if (target.role === 'seller' || role === 'seller') {
+      if (shopName !== undefined && String(shopName).trim()) target.shopName = String(shopName).trim();
+      if (originProvince !== undefined && String(originProvince).trim()) target.originProvince = String(originProvince).trim();
+    }
+
     if (portalRoles.has(role)) target.role = role;
     if (typeof isActive === 'boolean') target.isActive = isActive;
     if (unlock) {
@@ -381,6 +446,25 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req, res) 
       target.lockUntil = null;
     }
     await target.save();
+
+    let cascade = { deactivatedProducts: 0, declinedInquiries: 0 };
+    const sellerLostAccess =
+      (previousRole === 'seller' && target.role !== 'seller') ||
+      (previousRole === 'seller' && wasActive && target.isActive === false);
+    if (sellerLostAccess) {
+      const [prodRes, rfqRes] = await Promise.all([
+        Product.updateMany({ sellerId: target._id, isActive: true }, { $set: { isActive: false } }),
+        WholesaleInquiry.updateMany(
+          { sellerId: target._id, status: { $in: ['open', 'quoted'] } },
+          { $set: { status: 'declined', sellerNote: 'Workshop account deactivated by platform administration.' } }
+        )
+      ]);
+      cascade = {
+        deactivatedProducts: prodRes.modifiedCount || 0,
+        declinedInquiries: rfqRes.modifiedCount || 0
+      };
+    }
+
     if (previousRole !== target.role || !target.isActive) {
       disconnectUserSockets(target._id);
       await revokeAllUserRefreshTokens(target._id);
@@ -388,14 +472,14 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req, res) 
 
     await recordAudit({
       action: 'ADMIN_USER_UPDATED',
-      severity: 'info',
+      severity: sellerLostAccess ? 'warn' : 'info',
       actor: req.user,
       ip: req.ip,
       resource: `PATCH /api/auth/users/${target._id}`,
-      details: { targetEmail: target.email, role: target.role, isActive: target.isActive }
+      details: { targetEmail: target.email, role: target.role, isActive: target.isActive, cascade }
     });
 
-    res.json({ user: sanitizeUser(target) });
+    res.json({ user: sanitizeUser(target), cascade });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

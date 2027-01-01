@@ -4,9 +4,12 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Review from '../models/Review.js';
 import Order from '../models/Order.js';
+import ReturnRequest from '../models/ReturnRequest.js';
 import User from '../models/User.js';
 import { optionalAuth, requireAuth, requireRoles } from '../middleware/auth.js';
 import { createNotification } from '../services/notificationService.js';
+import { recordAudit } from '../services/auditService.js';
+import { toCents } from '../services/settlementService.js';
 
 function sanitizeImageUrls(input, maxCount = 4, allowLocalImages = false) {
   if (!Array.isArray(input)) return [];
@@ -458,11 +461,41 @@ router.post('/:slugOrId/reviews', requireAuth, requireRoles('customer'), async (
       return res.status(400).json({ message: 'Please write a short review (at least 3 characters).' });
     }
 
-    const purchased = await Order.exists({
+    const deliveredOrders = await Order.find({
       userId: req.user._id,
       'items.productId': product._id,
       status: 'delivered'
-    });
+    }).select('_id totalUSD').lean();
+
+    let purchased = false;
+    if (deliveredOrders.length > 0) {
+      const refundedClaims = await ReturnRequest.find({
+        orderId: { $in: deliveredOrders.map((o) => o._id) },
+        status: 'refunded'
+      }).select('orderId requestedRefundUSD refundedAmountUSD claimedItems').lean();
+
+      const claimsByOrder = new Map();
+      for (const c of refundedClaims) {
+        const k = String(c.orderId);
+        if (!claimsByOrder.has(k)) claimsByOrder.set(k, []);
+        claimsByOrder.get(k).push(c);
+      }
+
+      const pidStr = String(product._id);
+      purchased = deliveredOrders.some((ord) => {
+        const ordClaims = claimsByOrder.get(String(ord._id)) || [];
+        if (ordClaims.length === 0) return true;
+        const refundedSumCents = ordClaims.reduce((sum, c) => {
+          const amt = c.refundedAmountUSD !== null && c.refundedAmountUSD !== undefined ? c.refundedAmountUSD : c.requestedRefundUSD;
+          return sum + toCents(amt);
+        }, 0);
+        if (refundedSumCents >= toCents(ord.totalUSD)) return false;
+        const itemWasRefunded = ordClaims.some((c) =>
+          Array.isArray(c.claimedItems) && c.claimedItems.some((it) => String(it.productId) === pidStr)
+        );
+        return !itemWasRefunded;
+      });
+    }
 
     const review = await Review.findOneAndUpdate(
       { productId: product._id, userId: req.user._id },
@@ -674,6 +707,113 @@ router.put('/:id', requireAuth, requireRoles('seller'), async (req, res) => {
     res.json({ product: updated });
   } catch (err) {
     res.status(400).json({ message: err.message });
+  }
+});
+
+// Public batch lookup for cart/wishlist/compare reconciliation (avoids 100-product truncation)
+router.post('/by-ids', async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const validIds = [...new Set(rawIds.map(String).filter((id) => mongoose.isValidObjectId(id)))].slice(0, 100);
+    if (validIds.length === 0) return res.json({ products: [] });
+
+    const products = await Product.find({ _id: { $in: validIds }, isActive: true }).lean();
+    const sellerIds = [...new Set(products.map((p) => String(p.sellerId)).filter(Boolean))];
+    const activeSellers = sellerIds.length
+      ? await User.find({ _id: { $in: sellerIds }, role: 'seller', isActive: true }).select('_id').lean()
+      : [];
+    const activeSet = new Set(activeSellers.map((s) => String(s._id)));
+    res.json({ products: products.filter((p) => activeSet.has(String(p.sellerId))) });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Admin moderation queue for products & reviews
+router.get('/admin/moderation', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    const q = String(req.query.search || '').trim();
+    const rx = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+    const prodFilter = rx ? { $or: [{ 'name.en': rx }, { 'name.vi': rx }, { sku: rx }, { sellerName: rx }] } : {};
+    const revFilter = rx ? { $or: [{ comment: rx }, { title: rx }, { userName: rx }] } : {};
+
+    const [products, reviews] = await Promise.all([
+      Product.find(prodFilter)
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .select('sku slug name sellerName category priceUSD stock isActive featured rating reviewCount images')
+        .lean(),
+      Review.find(revFilter)
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .populate('productId', 'name slug sku')
+        .lean()
+    ]);
+
+    res.json({ products, reviews });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Admin moderate product visibility & featured curation
+router.patch('/:id/moderate', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+    const patch = {};
+    if (typeof req.body.isActive === 'boolean') patch.isActive = req.body.isActive;
+    if (typeof req.body.featured === 'boolean') patch.featured = req.body.featured;
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ message: 'No moderation changes provided.' });
+    }
+    const updated = await Product.findByIdAndUpdate(req.params.id, { $set: patch }, { new: true });
+    if (!updated) return res.status(404).json({ message: 'Product not found' });
+
+    await recordAudit({
+      action: 'ADMIN_PRODUCT_MODERATED',
+      severity: 'info',
+      actor: req.user,
+      ip: req.ip,
+      resource: updated.sku,
+      details: { productId: String(updated._id), ...patch, note: String(req.body.note || '').trim().slice(0, 300) }
+    });
+
+    res.json({ product: updated });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Admin deletes spam/abusive review and recalculates product rating atomically
+router.delete('/reviews/:reviewId', requireAuth, requireRoles('admin'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.reviewId)) {
+      return res.status(404).json({ message: 'Review not found' });
+    }
+    const removed = await Review.findByIdAndDelete(req.params.reviewId).lean();
+    if (!removed) return res.status(404).json({ message: 'Review not found' });
+
+    const remaining = await Review.find({ productId: removed.productId }).select('rating').lean();
+    const reviewCount = remaining.length;
+    const rating = reviewCount
+      ? Number((remaining.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(2))
+      : 0;
+    await Product.updateOne({ _id: removed.productId }, { $set: { rating, reviewCount } });
+
+    await recordAudit({
+      action: 'ADMIN_REVIEW_DELETED',
+      severity: 'warn',
+      actor: req.user,
+      ip: req.ip,
+      resource: String(removed._id),
+      details: { productId: String(removed.productId), userName: removed.userName, rating: removed.rating }
+    });
+
+    res.json({ ok: true, productRating: rating, reviewCount });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
 });
 
