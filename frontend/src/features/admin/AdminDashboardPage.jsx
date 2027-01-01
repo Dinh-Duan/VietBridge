@@ -327,10 +327,17 @@ export default function AdminDashboardPage({ activeTab }) {
         {
           type: 'value',
           name: t('Ship/Đơn %', 'Ship/Order %'),
+          nameTextStyle: { align: 'left' },
           max: Math.max(60, Math.ceil(Math.max(50, ...rows.map((r) => r.avgShippingRatioPct || 0)) / 10) * 10 + 10),
           axisLabel: { formatter: '{value}%' }
         },
-        { type: 'value', name: t('Bỏ giỏ %', 'Abandon %'), max: 100, axisLabel: { formatter: '{value}%' } }
+        {
+          type: 'value',
+          name: t('Bỏ giỏ %', 'Abandon %'),
+          nameTextStyle: { align: 'right' },
+          max: 100,
+          axisLabel: { formatter: '{value}%' }
+        }
       ],
       series: [
         {
@@ -396,8 +403,8 @@ export default function AdminDashboardPage({ activeTab }) {
         axisLabel: { interval: 0, margin: 10 }
       },
       yAxis: [
-        { type: 'value', name: t('Thông quan (giờ)', 'Customs (hrs)') },
-        { type: 'value', name: t('Vận chuyển (ngày)', 'Transit (days)') }
+        { type: 'value', name: t('Thông quan (giờ)', 'Customs (hrs)'), nameTextStyle: { align: 'left' } },
+        { type: 'value', name: t('Vận chuyển (ngày)', 'Transit (days)'), nameTextStyle: { align: 'right' } }
       ],
       series: [
         {
@@ -454,8 +461,8 @@ export default function AdminDashboardPage({ activeTab }) {
       grid: { left: 68, right: 52, top: 38, bottom: 48 },
       xAxis: { type: 'category', data: rows.map((r) => r.period) },
       yAxis: [
-        { type: 'value', name: t('Doanh thu ($)', 'Revenue ($)'), axisLabel: { formatter: '${value}' } },
-        { type: 'value', name: t('Số đơn', 'Orders') }
+        { type: 'value', name: t('Doanh thu ($)', 'Revenue ($)'), nameTextStyle: { align: 'left' }, axisLabel: { formatter: '${value}' } },
+        { type: 'value', name: t('Số đơn', 'Orders'), nameTextStyle: { align: 'right' } }
       ],
       series: [
         {
@@ -1044,44 +1051,89 @@ export default function AdminDashboardPage({ activeTab }) {
                 </div>
 
                 <div className="w-full overflow-x-auto max-h-72 border border-slate-200 rounded-xl">
-                  <table className="w-full min-w-[760px] text-left text-xs">
+                  <table className="w-full min-w-[780px] text-left text-xs">
                     <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-600 font-medium">
                       <tr>
                         <th className="p-2.5">{t('Mức độ', 'Severity')}</th>
-                        <th className="p-2.5">{t('Hành động', 'Action')}</th>
-                        <th className="p-2.5">{t('Tác nhân', 'Actor')}</th>
+                        <th className="p-2.5">{t('Tài khoản', 'Account')}</th>
                         <th className="p-2.5">{t('IP / Quốc gia', 'IP / Country')}</th>
-                        <th className="p-2.5">{t('Tài nguyên & Chi tiết', 'Resource & Details')}</th>
+                        <th className="p-2.5">{t('Sự kiện & Chi tiết', 'Event & Summary')}</th>
                         <th className="p-2.5 whitespace-nowrap">{t('Thời gian', 'Timestamp')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.securityMonitor.recentAudits?.map((a, idx) => (
-                        <tr key={a._id || idx} className="hover:bg-slate-50">
-                          <td className="p-2.5 whitespace-nowrap">
-                            <span
-                              className={`px-2 py-0.5 rounded-full font-medium text-xs ${
-                                a.severity === 'critical'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : a.severity === 'warn'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-emerald-100 text-emerald-800'
-                              }`}
-                            >
-                              {a.severity}
-                            </span>
-                          </td>
-                          <td className="p-2.5 font-mono font-medium text-slate-900 whitespace-nowrap">{a.action}</td>
-                          <td className="p-2.5 text-slate-600 max-w-[160px] truncate">{a.actorEmail} ({a.actorRole})</td>
-                          <td className="p-2.5 font-mono text-slate-500 whitespace-nowrap">{a.ip} / {a.country}</td>
-                          <td className="p-2.5 text-slate-600 max-w-[200px] truncate" title={`${a.resource} — ${JSON.stringify(a.details)}`}>
-                            {a.resource} — {JSON.stringify(a.details)}
-                          </td>
-                          <td className="p-2.5 text-slate-500 whitespace-nowrap tabular-nums">
-                            {new Date(a.createdAt).toLocaleString(locale)}
-                          </td>
-                        </tr>
-                      ))}
+                      {data.securityMonitor.recentAudits?.map((a, idx) => {
+                        const sevMeta =
+                          a.severity === 'critical'
+                            ? [t('Nghiêm trọng', 'Critical'), 'bg-rose-100 text-rose-800']
+                            : a.severity === 'warn'
+                            ? [t('Cảnh báo', 'Warning'), 'bg-amber-100 text-amber-800']
+                            : [t('Thông tin', 'Info'), 'bg-emerald-100 text-emerald-800'];
+                        const d = a.details && typeof a.details === 'object' ? a.details : {};
+                        const summaryParts = [];
+                        if (a.resource) summaryParts.push(a.resource);
+                        const claimedUSD = d.clientClaimedTotalUSD ?? d.clientClaimedUSD;
+                        const serverUSD = d.serverAuthoritativeUSD ?? d.serverCalculatedUSD;
+                        if (claimedUSD !== undefined && serverUSD !== undefined) {
+                          summaryParts.push(
+                            `${t('Gửi lên', 'Claimed')} $${Number(claimedUSD).toFixed(2)} ≠ ${t('Hệ thống', 'Server')} $${Number(serverUSD).toFixed(2)}`
+                          );
+                        }
+                        if (d.status) summaryParts.push(`${t('Trạng thái', 'Status')}: ${d.status}`);
+                        if (d.role) summaryParts.push(`${t('Vai trò', 'Role')}: ${d.role}`);
+                        if (d.actualRole && Array.isArray(d.requiredRoles)) {
+                          summaryParts.push(`${d.actualRole} → ${d.requiredRoles.join('/')}`);
+                        }
+                        if (d.failedAttempts !== undefined) {
+                          summaryParts.push(
+                            t(
+                              `${d.failedAttempts} lần sai${d.lockedMinutes ? `, khóa ${d.lockedMinutes} phút` : ''}`,
+                              `${d.failedAttempts} failed attempts${d.lockedMinutes ? `, locked ${d.lockedMinutes}m` : ''}`
+                            )
+                          );
+                        } else if (d.attempt !== undefined) {
+                          summaryParts.push(t(`Lần thử #${d.attempt}`, `Attempt #${d.attempt}`));
+                        }
+                        if (d.clicksIn2Min !== undefined) {
+                          summaryParts.push(t(`${d.clicksIn2Min} lượt nhấp/2 phút`, `${d.clicksIn2Min} clicks/2m`));
+                        }
+                        if (d.partnerCode && d.recentClicks10m !== undefined) {
+                          summaryParts.push(`${d.partnerCode}: ${t(`${d.recentClicks10m} nhấp/10 phút`, `${d.recentClicks10m} clicks/10m`)}`);
+                        }
+                        if (d.amountUSD !== undefined) summaryParts.push(`$${Number(d.amountUSD).toFixed(2)}`);
+                        if (d.recentCancels24h !== undefined) {
+                          summaryParts.push(t(`${d.recentCancels24h} đơn hủy/24h`, `${d.recentCancels24h} cancels/24h`));
+                        }
+                        if (d.deMinimisUSD !== undefined) summaryParts.push(`De Minimis $${d.deMinimisUSD}`);
+                        if (d.batchCount !== undefined) summaryParts.push(t(`${d.batchCount} chứng từ`, `${d.batchCount} docs`));
+                        if (d.reason) summaryParts.push(`${t('Lý do', 'Reason')}: ${d.reason}`);
+                        if (d.reviewNote) summaryParts.push(d.reviewNote);
+                        else if (d.note) summaryParts.push(d.note);
+                        const summaryText = summaryParts.join(' · ') || '—';
+                        return (
+                          <tr key={a._id || idx} className="hover:bg-slate-50">
+                            <td className="p-2.5 whitespace-nowrap">
+                              <span className={`px-2 py-0.5 rounded-full font-medium text-xs ${sevMeta[1]}`}>
+                                {sevMeta[0]}
+                              </span>
+                            </td>
+                            <td className="p-2.5 text-slate-700 max-w-[190px] truncate" title={`${a.actorEmail || '—'} (${a.actorRole || '—'})`}>
+                              <div className="font-medium text-slate-900 truncate">{a.actorEmail || t('Hệ thống', 'System')}</div>
+                              <div className="text-[11px] text-slate-500">{a.actorRole || 'system'}</div>
+                            </td>
+                            <td className="p-2.5 font-mono text-slate-600 whitespace-nowrap">
+                              {a.ip || '—'} · {a.country || '—'}
+                            </td>
+                            <td className="p-2.5 text-slate-600 max-w-[260px]">
+                              <div className="font-mono text-[11px] font-semibold text-slate-900 truncate">{a.action}</div>
+                              <div className="truncate text-slate-600" title={summaryText}>{summaryText}</div>
+                            </td>
+                            <td className="p-2.5 text-slate-500 whitespace-nowrap tabular-nums">
+                              {new Date(a.createdAt).toLocaleString(locale)}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1123,13 +1175,13 @@ export default function AdminDashboardPage({ activeTab }) {
                 value={emailForm.campaignName}
                 onChange={(e) => setEmailForm({ ...emailForm, campaignName: e.target.value })}
                 placeholder={t('Tên chiến dịch', 'Campaign name')}
-                className="border border-slate-300 rounded-xl px-3 py-2 sm:col-span-2"
+                className="border border-slate-300 rounded-lg px-3 py-2 sm:col-span-2"
               />
               <select
                 aria-label={t('Loại chiến dịch email', 'Email campaign trigger')}
                 value={emailForm.triggerType}
                 onChange={(e) => setEmailForm({ ...emailForm, triggerType: e.target.value })}
-                className="border border-slate-300 rounded-xl px-3 py-2 font-semibold"
+                className="border border-slate-300 rounded-lg px-3 py-2 font-semibold"
               >
                 <option value="cart_recovery">{t('Nhắc giỏ hàng bị bỏ quên', 'Abandoned cart recovery')}</option>
                 <option value="seasonal_promo">{t('Giới thiệu sản phẩm theo mùa', 'Seasonal product promotion')}</option>
@@ -1191,13 +1243,19 @@ export default function AdminDashboardPage({ activeTab }) {
 
           {/* Scheduled & Sent Queue */}
           <div className="card-glass overflow-x-auto">
+            <div className="border-b border-slate-100 px-3 py-2 text-[11px] text-slate-500">
+              {t(
+                'Trạng thái phản ánh tiến độ xử lý của bộ lập lịch nội bộ theo múi giờ người nhận.',
+                'Statuses reflect internal timezone scheduler queue state.'
+              )}
+            </div>
             <table className="w-full min-w-[740px] text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
                 <tr>
                   <th className="p-3">{t('Người nhận / Chiến dịch', 'Recipient / Campaign')}</th>
                   <th className="p-3">{t('Múi giờ khách hàng', 'Recipient timezone')}</th>
                   <th className="p-3">{t('Giờ địa phương → UTC', 'Local time → UTC')}</th>
-                  <th className="p-3">{t('Trạng thái', 'Status')}</th>
+                  <th className="p-3">{t('Trạng thái lịch gửi', 'Queue status')}</th>
                   <th className="p-3">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
@@ -1217,10 +1275,10 @@ export default function AdminDashboardPage({ activeTab }) {
                       {(() => {
                         const emailStatusMap = {
                           scheduled: [t('Đã lên lịch', 'Scheduled'), 'bg-sky-100 text-sky-800'],
-                          sent: [t('Đã gửi', 'Sent'), 'bg-slate-100 text-slate-800'],
-                          opened: [t('Đã mở', 'Opened'), 'bg-amber-100 text-amber-800'],
-                          clicked: [t('Đã bấm', 'Clicked'), 'bg-emerald-100 text-emerald-800'],
-                          cancelled: [t('Đã hủy', 'Cancelled'), 'bg-rose-100 text-rose-800']
+                          sent: [t('Đã xử lý gửi', 'Processed'), 'bg-slate-100 text-slate-800'],
+                          opened: [t('Ghi nhận mở', 'Open logged'), 'bg-amber-100 text-amber-800'],
+                          clicked: [t('Ghi nhận nhấp', 'Click logged'), 'bg-emerald-100 text-emerald-800'],
+                          cancelled: [t('Đã hủy lịch', 'Cancelled'), 'bg-rose-100 text-rose-800']
                         };
                         const [lbl, cls] = emailStatusMap[em.status] || [em.status, 'bg-slate-100 text-slate-700'];
                         return <span className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${cls}`}>{lbl}</span>;
